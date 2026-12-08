@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { KeyRound, Layers, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Layers, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import {
   authForgotPassword,
   authLogin,
@@ -26,8 +26,10 @@ export function LoginPage({
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -158,16 +160,26 @@ export function LoginPage({
                   <label htmlFor="login-password" className="mb-1 block text-xs font-medium text-muted">
                     Senha
                   </label>
-                  <input
-                    id="login-password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Sua senha"
-                    className="field-input"
-                  />
+                  <div className="relative">
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Sua senha"
+                      className="field-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                    >
+                      {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
                   {busy ? 'Enviando código...' : 'Entrar e receber código'}
@@ -224,17 +236,27 @@ export function LoginPage({
                   <label htmlFor="register-password" className="mb-1 block text-xs font-medium text-muted">
                     Senha (mínimo 8 caracteres)
                   </label>
-                  <input
-                    id="register-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Crie uma senha"
-                    className="field-input"
-                  />
+                  <div className="relative">
+                    <input
+                      id="register-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Crie uma senha"
+                      className="field-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                    >
+                      {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
                   {busy ? 'Criando conta...' : 'Criar conta'}
@@ -384,17 +406,27 @@ export function LoginPage({
                   <label htmlFor="reset-password" className="mb-1 block text-xs font-medium text-muted">
                     Nova senha (mínimo 8 caracteres)
                   </label>
-                  <input
-                    id="reset-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={8}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Nova senha"
-                    className="field-input"
-                  />
+                  <div className="relative">
+                    <input
+                      id="reset-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Nova senha"
+                      className="field-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                    >
+                      {showNewPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" disabled={busy || code.length !== 6} className="btn-primary w-full">
                   {busy ? 'Redefinindo...' : 'Redefinir senha'}
