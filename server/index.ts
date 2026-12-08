@@ -1,11 +1,10 @@
-import dns from 'node:dns/promises';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
+import { fetchSafePublicUrl } from './safeFetch.js';
 import { CoverLetter, ExternalJob, JobInput, ResumeContent } from '../shared/types.js';
 import {
   adaptResumeWithGemini,
@@ -27,7 +26,12 @@ import {
   improveSectionLocally,
   parseResumeLocally,
 } from './localEngine.js';
-import { registerAuthRoutes } from './auth.js';
+import {
+  optionalAuth,
+  registerAuthRoutes,
+  requireAuth,
+} from './auth.js';
+import type { AuthedRequest } from './auth.js';
 import { registerGoogleAuthRoutes, isGoogleConfigured } from './googleAuth.js';
 import { registerJobsDataRoutes } from './jobsData.js';
 import { registerUserDataRoutes } from './userData.js';
@@ -37,7 +41,56 @@ dotenv.config();
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
-app.use(cors());
+// CORS restrito: só as origens do próprio site (Render e o preview
+// estático do GitHub Pages) e localhost em desenvolvimento. Qualquer outro
+// site não pode chamar a API pelo navegador do usuário.
+const ALLOWED_ORIGINS = new Set([
+  'https://vagacerta-preview.onrender.com',
+  'https://morgadoxss.github.io',
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://localhost:5173',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
+  'http://127.0.0.1:5173',
+]);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      // Sem Origin (curl, app nativo, server-to-server): permite.
+      if (!origin || ALLOWED_ORIGINS.has(origin)) return cb(null, true);
+      return cb(new Error('Origem não permitida pelo CORS.'));
+    },
+  }),
+);
+
+// Cabeçalhos de segurança (sem helmet, para não acrescentar dependência):
+// CSP estrita, sem inline scripts, sem iframes de terceiros.
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(self)',
+  );
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https:",
+      "font-src 'self' data:",
+      "connect-src 'self' https://generativelanguage.googleapis.com https://api.remotar.com.br https://api.github.com https://remotive.com https://jobicy.com",
+      "worker-src 'self'",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "form-action 'self' https://accounts.google.com",
+    ].join('; '),
+  );
+  next();
+});
 app.use(express.json({ limit: '2mb' }));
 
 // Login com código por e-mail + dados por usuário + painel do dono.
@@ -47,12 +100,54 @@ registerUserDataRoutes(app);
 // Vagas salvas e alertas de vaga nova por e-mail.
 registerJobsDataRoutes(app);
 
-function resolveRequestAi(req: Request) {
+/**
+ * Chave do Gemini para a requisição: a chave do próprio usuário (header)
+ * sempre vale; a chave do servidor (env) só é usada quando o chamador
+ * está autenticado (useEnvKey=true). Anônimo nunca gasta a chave do
+ * servidor — é o que impedia o abuso das rotas de IA por qualquer um.
+ */
+function resolveRequestAi(req: Request, useEnvKey = true) {
   const headerKey = req.header('x-gemini-api-key')?.trim();
-  const envKey = process.env.GEMINI_API_KEY?.trim();
+  const envKey = useEnvKey ? process.env.GEMINI_API_KEY?.trim() : '';
   const apiKey = headerKey || envKey || '';
   const model = resolveModel(req.header('x-gemini-model')?.trim());
   return { apiKey, model };
+}
+
+/**
+ * Normaliza um currículo vindo do cliente: o tipo exige todos os campos,
+ * mas um cliente pode mandar só parte deles — sem isso, o motor local
+ * quebra (ex.: content.education undefined derrubava o servidor).
+ */
+function normalizeResumeContent(raw: unknown): ResumeContent {
+  const c = (raw ?? {}) as Partial<ResumeContent>;
+  return {
+    summary: typeof c.summary === 'string' ? c.summary : '',
+    experiences: Array.isArray(c.experiences) ? c.experiences : [],
+    education: Array.isArray(c.education) ? c.education : [],
+    skills: Array.isArray(c.skills) ? c.skills : [],
+    languages: Array.isArray(c.languages) ? c.languages : [],
+    certifications: Array.isArray(c.certifications) ? c.certifications : [],
+    sectionOrder: Array.isArray(c.sectionOrder) ? c.sectionOrder : [],
+    ...(typeof c.includeExperiences === 'boolean'
+      ? { includeExperiences: c.includeExperiences }
+      : {}),
+  };
+}
+
+/** Mesmo motivo: o motor local lê job.title/company/description sem ?. */
+function normalizeJobInput(raw: unknown): JobInput {
+  const j = (raw ?? {}) as Partial<JobInput>;
+  return {
+    title: typeof j.title === 'string' ? j.title : '',
+    company: typeof j.company === 'string' ? j.company : '',
+    location: typeof j.location === 'string' ? j.location : '',
+    workMode: j.workMode ?? '',
+    url: typeof j.url === 'string' ? j.url : undefined,
+    description: typeof j.description === 'string' ? j.description : '',
+    language: j.language ?? 'pt-BR',
+    tone: j.tone ?? 'equilibrado',
+  };
 }
 
 function handleAiError(res: Response, error: unknown) {
@@ -86,56 +181,6 @@ function handleAiError(res: Response, error: unknown) {
     code: 'GEMINI_ERROR',
     error: `Não foi possível concluir com o Gemini: ${message}`,
   });
-}
-
-function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    return false;
-  }
-  if (net.isIPv6(ip)) {
-    const norm = ip.toLowerCase();
-    return (
-      norm === '::1' ||
-      norm === '::' ||
-      norm.startsWith('fe80:') ||
-      norm.startsWith('fc') ||
-      norm.startsWith('fd')
-    );
-  }
-  return true;
-}
-
-async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Use apenas links iniciados por http:// ou https://.');
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal') ||
-    hostname === '0.0.0.0'
-  ) {
-    throw new Error('Endereços locais ou internos não são permitidos.');
-  }
-  if (net.isIP(hostname)) {
-    if (isPrivateIp(hostname)) {
-      throw new Error('IPs privados ou locais não são permitidos.');
-    }
-    return parsed;
-  }
-  const records = await dns.lookup(hostname, { all: true });
-  if (!records.length || records.some((r) => isPrivateIp(r.address))) {
-    throw new Error('O endereço informado aponta para uma rede interna não permitida.');
-  }
-  return parsed;
 }
 
 function htmlToCleanText(html: string): { title: string; text: string } {
@@ -175,7 +220,7 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.post('/api/ai/test-key', async (req, res) => {
+app.post('/api/ai/test-key', requireAuth, async (req, res) => {
   const { apiKey, model } = resolveRequestAi(req);
   if (!apiKey) {
     return res.status(400).json({
@@ -197,37 +242,28 @@ app.post('/api/fetch-job-url', async (req, res) => {
     return res.status(400).json({ error: 'Informe o link da vaga.' });
   }
   try {
-    const safeUrl = await assertSafePublicUrl(url);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
-    try {
-      const response = await fetch(safeUrl.toString(), {
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml',
-          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
-        },
+    const response = await fetchSafePublicUrl(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+      },
+    });
+    if (!response.ok) {
+      return res.status(422).json({
+        error: `O site respondeu com status ${response.status}. Cole o texto da vaga manualmente abaixo.`,
       });
-      if (!response.ok) {
-        return res.status(422).json({
-          error: `O site respondeu com status ${response.status}. Cole o texto da vaga manualmente abaixo.`,
-        });
-      }
-      const html = await response.text();
-      const { title, text } = htmlToCleanText(html);
-      if (text.length < 120) {
-        return res.status(422).json({
-          error:
-            'Esse site carrega a vaga dinamicamente ou exige login. Copie e cole a descrição da vaga no campo abaixo.',
-        });
-      }
-      return res.json({ title, text });
-    } finally {
-      clearTimeout(timeout);
     }
+    const html = await response.text();
+    const { title, text } = htmlToCleanText(html);
+    if (text.length < 120) {
+      return res.status(422).json({
+        error:
+          'Esse site carrega a vaga dinamicamente ou exige login. Copie e cole a descrição da vaga no campo abaixo.',
+      });
+    }
+    return res.json({ title, text });
   } catch (error) {
     const msg =
       error instanceof Error ? error.message : 'Não foi possível acessar o link.';
@@ -237,7 +273,7 @@ app.post('/api/fetch-job-url', async (req, res) => {
   }
 });
 
-app.post('/api/ai/parse-resume', async (req, res) => {
+app.post('/api/ai/parse-resume', requireAuth, async (req, res) => {
   const rawText = String(req.body?.rawText ?? '').trim();
   if (rawText.length < 30) {
     return res.status(400).json({
@@ -256,11 +292,12 @@ app.post('/api/ai/parse-resume', async (req, res) => {
   }
 });
 
-app.post('/api/ai/analyze-resume', async (req, res) => {
-  const content = req.body?.content as ResumeContent | undefined;
-  if (!content) {
+app.post('/api/ai/analyze-resume', requireAuth, async (req, res) => {
+  const rawContent = req.body?.content as ResumeContent | undefined;
+  if (!rawContent) {
     return res.status(400).json({ error: 'Conteúdo do currículo não enviado.' });
   }
+  const content = normalizeResumeContent(rawContent);
   const { apiKey, model } = resolveRequestAi(req);
   if (!apiKey) {
     return res.json(analyzeResumeLocally(content));
@@ -273,14 +310,16 @@ app.post('/api/ai/analyze-resume', async (req, res) => {
   }
 });
 
-app.post('/api/ai/adapt-resume', async (req, res) => {
-  const content = req.body?.content as ResumeContent | undefined;
-  const job = req.body?.job as JobInput | undefined;
-  if (!content || (!job?.title?.trim() && !job?.description?.trim())) {
+app.post('/api/ai/adapt-resume', requireAuth, async (req, res) => {
+  const rawContent = req.body?.content as ResumeContent | undefined;
+  const rawJob = req.body?.job as JobInput | undefined;
+  if (!rawContent || (!rawJob?.title?.trim() && !rawJob?.description?.trim())) {
     return res.status(400).json({
       error: 'Informe ao menos o cargo ou a descrição da vaga para gerar a adaptação.',
     });
   }
+  const content = normalizeResumeContent(rawContent);
+  const job = normalizeJobInput(rawJob);
   const { apiKey, model } = resolveRequestAi(req);
   if (!apiKey) {
     return res.json(adaptResumeLocally(content, job));
@@ -293,7 +332,7 @@ app.post('/api/ai/adapt-resume', async (req, res) => {
   }
 });
 
-app.post('/api/ai/improve-section', async (req, res) => {
+app.post('/api/ai/improve-section', requireAuth, async (req, res) => {
   const section = req.body?.section === 'bullets' ? 'bullets' : 'summary';
   const text = String(req.body?.text ?? '');
   const instruction = req.body?.instruction ? String(req.body.instruction) : undefined;
@@ -310,16 +349,18 @@ app.post('/api/ai/improve-section', async (req, res) => {
   }
 });
 
-app.post('/api/ai/generate-letter', async (req, res) => {
-  const content = req.body?.content as ResumeContent | undefined;
-  const job = req.body?.job as Pick<JobInput, 'title' | 'company' | 'description' | 'language'> | undefined;
+app.post('/api/ai/generate-letter', requireAuth, async (req, res) => {
+  const rawContent = req.body?.content as ResumeContent | undefined;
+  const rawJob = req.body?.job as Pick<JobInput, 'title' | 'company' | 'description' | 'language'> | undefined;
   const tone = (req.body?.tone as CoverLetter['tone']) || 'profissional';
 
-  if (!content || !job?.title?.trim()) {
+  if (!rawContent || !rawJob?.title?.trim()) {
     return res.status(400).json({
       error: 'Informe ao menos o cargo da vaga e seu currículo para gerar a carta.',
     });
   }
+  const content = normalizeResumeContent(rawContent);
+  const job = normalizeJobInput(rawJob);
   const { apiKey, model } = resolveRequestAi(req);
   if (!apiKey) {
     return res.json(generateCoverLetterLocally(content, job, tone));
@@ -332,11 +373,12 @@ app.post('/api/ai/generate-letter', async (req, res) => {
   }
 });
 
-app.post('/api/jobs/search', async (req, res) => {
+app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
   const query = String(req.body?.query ?? '').trim();
   const location = String(req.body?.location ?? 'Brasil').trim();
   const workMode = (req.body?.workMode as ExternalJob['workMode']) || '';
-  const resumeContent = req.body?.resumeContent as ResumeContent | undefined;
+  const rawResume = req.body?.resumeContent as ResumeContent | undefined;
+  const resumeContent = rawResume ? normalizeResumeContent(rawResume) : undefined;
 
   if (query.length < 2) {
     return res.status(400).json({
@@ -344,7 +386,10 @@ app.post('/api/jobs/search', async (req, res) => {
     });
   }
 
-  const { apiKey, model } = resolveRequestAi(req);
+  // Visitante sem login continua buscando nos portais, mas SÓ usa a chave
+  // do servidor se estiver autenticado; sem login, só vale a chave que
+  // ele mesmo informar no header (ou nenhuma — busca sem IA).
+  const { apiKey, model } = resolveRequestAi(req, Boolean(req.authUser));
   try {
     const results = await searchAllExternalJobs({
       query,
@@ -378,9 +423,7 @@ app.post('/api/jobs/details', async (req, res) => {
     if (!url) {
       return res.status(400).json({ error: 'Link da vaga não informado.' });
     }
-    const safeUrl = await assertSafePublicUrl(url);
-    const response = await fetch(safeUrl.toString(), {
-      signal: AbortSignal.timeout(7000),
+    const response = await fetchSafePublicUrl(url, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',

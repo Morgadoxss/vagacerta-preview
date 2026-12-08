@@ -18,7 +18,7 @@ import {
   clientSearchJobs,
   clientTestGeminiKey,
 } from './clientEngine';
-import { apiUrl } from './auth';
+import { apiUrl, getStoredToken } from './auth';
 
 let backendAvailablePromise: Promise<boolean> | null = null;
 
@@ -44,6 +44,10 @@ function buildHeaders(aiSettings: AiSettings): HeadersInit {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
+  // As rotas /api/ai/* exigem login: envia a sessão junto. Sem token,
+  // o chamador usa o motor local em vez do servidor (ver hasServerAi).
+  const token = getStoredToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   if (aiSettings.apiKey.trim()) {
     headers['x-gemini-api-key'] = aiSettings.apiKey.trim();
   }
@@ -51,6 +55,11 @@ function buildHeaders(aiSettings: AiSettings): HeadersInit {
     headers['x-gemini-model'] = aiSettings.model;
   }
   return headers;
+}
+
+/** true quando dá para usar a IA do servidor: backend no ar + logado. */
+async function hasServerAi(): Promise<boolean> {
+  return (await isBackendAvailable()) && Boolean(getStoredToken());
 }
 
 async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
@@ -85,7 +94,7 @@ export async function testGeminiConnection(aiSettings: AiSettings): Promise<{
   valid: boolean;
   model: string;
 }> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/test-key', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
@@ -120,7 +129,7 @@ export async function parseResumeText(
   engine: 'gemini' | 'local';
   model?: string;
 }> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/parse-resume', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
@@ -134,7 +143,7 @@ export async function analyzeResume(
   content: ResumeContent,
   aiSettings: AiSettings,
 ): Promise<ResumeAnalysis> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/analyze-resume', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
@@ -149,7 +158,7 @@ export async function adaptResumeForJob(
   job: JobInput,
   aiSettings: AiSettings,
 ): Promise<Omit<AdaptedResumeResult, 'id' | 'createdAt'>> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/adapt-resume', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
@@ -170,7 +179,7 @@ export async function improveResumeSection(
   engine: 'gemini' | 'local';
   model?: string;
 }> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/improve-section', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
@@ -186,7 +195,7 @@ export async function generateCoverLetter(
   tone: CoverLetter['tone'],
   aiSettings: AiSettings,
 ): Promise<Omit<CoverLetter, 'id' | 'createdAt'>> {
-  if (await isBackendAvailable()) {
+  if (await hasServerAi()) {
     return requestJson('/api/ai/generate-letter', {
       method: 'POST',
       headers: buildHeaders(aiSettings),

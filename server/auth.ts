@@ -377,6 +377,26 @@ export async function requireAuth(
   next();
 }
 
+/**
+ * Auth opcional: se houver um token válido, preenche req.authUser; sem
+ * token (ou com token inválido), segue sem usuário em vez de dar 401.
+ * Usado pela busca de vagas, que funciona para visitantes mas só usa a
+ * chave do servidor quando o chamador está autenticado.
+ */
+export async function optionalAuth(
+  req: AuthedRequest,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const header = req.header('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (token) {
+    const user = await resolveSession(token).catch(() => null);
+    if (user) req.authUser = user;
+  }
+  next();
+}
+
 export function requireAdmin(
   req: AuthedRequest,
   res: Response,
@@ -527,6 +547,12 @@ export function registerAuthRoutes(app: Express): void {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
       return;
     }
+    if (rateLimited(`verify-code:${clientIp(req)}:${email}`, 10, 15 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Muitas tentativas de código. Aguarde 15 minutos e tente novamente.',
+      });
+      return;
+    }
     const db = await getDb();
     const user = await db.get<UserRow>('SELECT * FROM users WHERE email = ?', [
       email,
@@ -597,6 +623,12 @@ export function registerAuthRoutes(app: Express): void {
       res.json(generic);
       return;
     }
+    if (rateLimited(`forgot:${clientIp(req)}:${email}`, 5, 60 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Você já pediu vários códigos de redefinição. Aguarde uma hora e tente novamente.',
+      });
+      return;
+    }
     const db = await getDb();
     const user = await db.get<UserRow>('SELECT * FROM users WHERE email = ?', [
       email,
@@ -619,6 +651,12 @@ export function registerAuthRoutes(app: Express): void {
     const password = String(req.body?.password ?? '');
     if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
+      return;
+    }
+    if (rateLimited(`reset-password:${clientIp(req)}:${email}`, 10, 15 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Muitas tentativas de redefinição. Aguarde 15 minutos e tente novamente.',
+      });
       return;
     }
     if (password.length < 8) {

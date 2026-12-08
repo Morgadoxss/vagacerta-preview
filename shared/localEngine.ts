@@ -196,17 +196,17 @@ export function extractKeywords(text: string, limit = 24): string[] {
 
 function flattenResumeText(content: ResumeContent): string {
   const parts: string[] = [
-    content.summary,
-    ...content.skills,
-    ...content.experiences.flatMap((exp) => [
+    content.summary ?? '',
+    ...(content.skills ?? []),
+    ...(content.experiences ?? []).flatMap((exp) => [
       exp.role,
       exp.company,
       exp.location,
-      ...exp.bullets,
+      ...(exp.bullets ?? []),
     ]),
-    ...content.education.map((edu) => `${edu.degree} ${edu.institution} ${edu.details ?? ''}`),
-    ...content.languages.map((lang) => `${lang.name} ${lang.level}`),
-    ...content.certifications.map((cert) => `${cert.title} ${cert.issuer} ${cert.description}`),
+    ...(content.education ?? []).map((edu) => `${edu.degree} ${edu.institution} ${edu.details ?? ''}`),
+    ...(content.languages ?? []).map((lang) => `${lang.name} ${lang.level}`),
+    ...(content.certifications ?? []).map((cert) => `${cert.title} ${cert.issuer} ${cert.description}`),
   ];
   return parts.join('\n');
 }

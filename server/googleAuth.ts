@@ -32,28 +32,33 @@ export function isGoogleConfigured(): boolean {
   );
 }
 
-function googleSecret(): string {
-  // Reusa o segredo de sessão para assinar o state; sem ele, usa um
-  // temporário (o fluxo só funciona bem com AUTH_SECRET configurado).
-  return process.env.AUTH_SECRET?.trim() || 'vagacerta-google-state-dev';
+function googleSecret(): string | null {
+  // O state é assinado com AUTH_SECRET. Sem ele, o login com Google é
+  // recusado (503) em vez de cair num segredo fixo fraco — um segredo
+  // conhecido permitiria forjar o state (CSRF no login).
+  return process.env.AUTH_SECRET?.trim() || null;
 }
 
 function b64url(input: Buffer | string): string {
   return Buffer.from(input).toString('base64url');
 }
 
-function signState(): string {
+function signState(): string | null {
+  const secret = googleSecret();
+  if (!secret) return null;
   const body = b64url(
     JSON.stringify({ n: crypto.randomBytes(16).toString('hex'), exp: Date.now() + STATE_TTL_MS }),
   );
-  const sig = crypto.createHmac('sha256', googleSecret()).update(body).digest();
+  const sig = crypto.createHmac('sha256', secret).update(body).digest();
   return `${body}.${b64url(sig)}`;
 }
 
 function verifyState(state: string): boolean {
+  const secret = googleSecret();
+  if (!secret) return false;
   const [body, sig] = state.split('.');
   if (!body || !sig) return false;
-  const expected = crypto.createHmac('sha256', googleSecret()).update(body).digest();
+  const expected = crypto.createHmac('sha256', secret).update(body).digest();
   const given = Buffer.from(sig, 'base64url');
   if (given.length !== expected.length) return false;
   if (!crypto.timingSafeEqual(given, expected)) return false;
@@ -147,12 +152,20 @@ export function registerGoogleAuthRoutes(app: Express): void {
       });
       return;
     }
+    const state = signState();
+    if (!state) {
+      res.status(503).json({
+        error:
+          'Login com Google indisponível: configure AUTH_SECRET no servidor.',
+      });
+      return;
+    }
     const params = new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
       redirect_uri: getRedirectUri(req),
       response_type: 'code',
       scope: 'openid email profile',
-      state: signState(),
+      state,
       prompt: 'select_account',
     });
     res.redirect(`${GOOGLE_AUTH_URL}?${params.toString()}`);
