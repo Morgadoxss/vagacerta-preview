@@ -458,7 +458,10 @@ export function ResumePreview({
         accent: preset.id,
         fileNameBase,
       });
-      onNotify?.('success', `PDF "${savedName}" baixado no visual ${activeMeta.name}!`);
+      onNotify?.(
+        'success',
+        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
+      );
     } catch (err) {
       onNotify?.(
         'error',
@@ -2013,6 +2016,29 @@ export function ResumePreview({
 
       {/* Folha A4 renderizada */}
       {renderDocumentPaper()}
+
+      {/* Barra fixa de download no celular: sem precisar rolar até em cima */}
+      <div className="no-print fixed inset-x-3 bottom-3 z-40 lg:hidden">
+        <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
+          <div className="min-w-0 flex-1 px-1">
+            <div className="truncate text-xs font-semibold text-ink">
+              Currículo pronto · {activeMeta.name}
+            </div>
+            <div className="text-[11px] text-muted">
+              O PDF vai para a pasta Downloads
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={downloading}
+            className="btn-primary shrink-0 px-4 py-2.5 text-sm"
+          >
+            <Download className="h-4 w-4" />
+            {downloading ? 'Gerando...' : 'Baixar PDF'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

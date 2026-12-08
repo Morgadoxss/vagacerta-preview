@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import {
+  Banknote,
   BookmarkPlus,
   ExternalLink,
   Loader2,
@@ -7,6 +8,7 @@ import {
   Search,
   Sparkles,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   AiSettings,
@@ -15,6 +17,11 @@ import {
   JobSource,
   ResumeDocument,
 } from '@shared/types';
+import {
+  displayLocation,
+  jobDistanceKm,
+  locationMatches,
+} from '@shared/jobFilters';
 import { searchExternalJobs } from '../services/api';
 
 interface JobsPageProps {
@@ -39,6 +46,37 @@ const SOURCE_BADGE_STYLES: Record<JobSource, string> = {
   web: 'bg-neutral-soft text-neutral',
 };
 
+const MAX_PROXIMITY_KM = 150;
+
+type PcdFilter = 'todos' | 'pcd' | 'nao-pcd';
+type ContractFilter = '' | 'Estágio' | 'Jovem Aprendiz' | 'CLT';
+type ShiftFilter = '' | 'Diurno' | 'Matutino' | 'Vespertino' | 'Noturno';
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+        active
+          ? 'border-accent bg-accent-soft text-accent-strong'
+          : 'border-line bg-card text-muted hover:text-ink'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function JobsPage({
   resume,
   hasResumeContent,
@@ -60,6 +98,10 @@ export function JobsPage({
   const [location, setLocation] = useState('Brasil');
   const [workModeFilter, setWorkModeFilter] = useState<ExternalJob['workMode']>('');
   const [sourceFilter, setSourceFilter] = useState<'todas' | JobSource>('todas');
+  const [proximityKm, setProximityKm] = useState(MAX_PROXIMITY_KM);
+  const [pcdFilter, setPcdFilter] = useState<PcdFilter>('todos');
+  const [contractFilter, setContractFilter] = useState<ContractFilter>('');
+  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>('');
   const [searching, setSearching] = useState(false);
   const [adaptingJobId, setAdaptingJobId] = useState<string | null>(null);
   const [result, setResult] = useState<JobSearchResponse | null>(null);
@@ -127,9 +169,33 @@ export function JobsPage({
     }
   };
 
-  const visibleJobs = useMemo(() => {
+  /** Vagas com a distância aproximada até a cidade digitada (quando calculável). */
+  const jobsWithDistance = useMemo(() => {
     if (!result) return [];
-    return result.jobs.filter((job) => {
+    return result.jobs.map((job) => {
+      if (job.workMode === 'Remoto') return { ...job, distanceKm: undefined };
+      const km = jobDistanceKm(job.location, location);
+      return { ...job, distanceKm: km ?? undefined };
+    });
+  }, [result, location]);
+
+  const hasActiveQuickFilters =
+    pcdFilter !== 'todos' ||
+    contractFilter !== '' ||
+    shiftFilter !== '' ||
+    workModeFilter !== '' ||
+    proximityKm < MAX_PROXIMITY_KM;
+
+  const clearQuickFilters = () => {
+    setPcdFilter('todos');
+    setContractFilter('');
+    setShiftFilter('');
+    setWorkModeFilter('');
+    setProximityKm(MAX_PROXIMITY_KM);
+  };
+
+  const visibleJobs = useMemo(() => {
+    return jobsWithDistance.filter((job) => {
       const matchSource =
         sourceFilter === 'todas'
           ? true
@@ -137,9 +203,67 @@ export function JobsPage({
             ? job.source === 'indeed' || job.source === 'ciee'
             : job.source === sourceFilter;
       const matchMode = !workModeFilter || job.workMode === workModeFilter;
-      return matchSource && matchMode;
+      // A localidade digitada filtra aqui também, em tempo real, sem nova busca.
+      const matchLocation = locationMatches(job.location, location);
+      // Proximidade: vagas remotas não entram no limite; sem coordenada
+      // conhecida a vaga não é excluída por falta de dado.
+      const matchProximity =
+        job.workMode === 'Remoto' ||
+        job.distanceKm === undefined ||
+        job.distanceKm <= proximityKm;
+      const matchPcd =
+        pcdFilter === 'todos'
+          ? true
+          : pcdFilter === 'pcd'
+            ? job.isPcd === true
+            : job.isPcd !== true;
+      // Contrato e turno só mostram vagas com o valor confirmado quando o
+      // filtro está ativo; vagas sem essa informação ficam de fora e a
+      // mensagem de "nenhuma vaga" explica isso.
+      const matchContract =
+        !contractFilter || job.contractType === contractFilter;
+      const matchShift = !shiftFilter || job.shift === shiftFilter;
+      return (
+        matchSource &&
+        matchMode &&
+        matchLocation &&
+        matchProximity &&
+        matchPcd &&
+        matchContract &&
+        matchShift
+      );
     });
-  }, [result, sourceFilter, workModeFilter]);
+  }, [
+    jobsWithDistance,
+    sourceFilter,
+    workModeFilter,
+    location,
+    proximityKm,
+    pcdFilter,
+    contractFilter,
+    shiftFilter,
+  ]);
+
+  const activeFilterLabels = useMemo(() => {
+    const labels: string[] = [];
+    if (sourceFilter !== 'todas') labels.push(`portal ${sourceFilter}`);
+    if (workModeFilter) labels.push(workModeFilter);
+    if (proximityKm < MAX_PROXIMITY_KM)
+      labels.push(`até ${proximityKm} km de ${location || 'sua cidade'}`);
+    if (pcdFilter === 'pcd') labels.push('PCD');
+    if (pcdFilter === 'nao-pcd') labels.push('não PCD');
+    if (contractFilter) labels.push(contractFilter);
+    if (shiftFilter) labels.push(`turno ${shiftFilter.toLowerCase()}`);
+    return labels;
+  }, [
+    sourceFilter,
+    workModeFilter,
+    proximityKm,
+    location,
+    pcdFilter,
+    contractFilter,
+    shiftFilter,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -212,6 +336,9 @@ export function JobsPage({
                 className="field-input pl-9"
               />
             </div>
+            <p className="mt-1 text-[11px] text-muted">
+              Vale cidade, UF ou estado — ex.: Mogi das Cruzes, Mogi, SP ou São Paulo.
+            </p>
           </div>
 
           <div className="flex items-end sm:col-span-3">
@@ -329,7 +456,7 @@ export function JobsPage({
               ))}
             </div>
 
-            {/* Filtros */}
+            {/* Filtros por portal / modalidade */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
               <div className="flex flex-wrap gap-1.5">
                 {(
@@ -372,12 +499,190 @@ export function JobsPage({
                 <option value="Presencial">Presencial</option>
               </select>
             </div>
+
+            {/* Proximidade */}
+            <div className="border-t border-line pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <label
+                  htmlFor="jobs-proximity-range"
+                  className="text-xs font-medium text-ink"
+                >
+                  Proximidade — até{' '}
+                  <strong className="text-accent-strong tabular-nums">
+                    {proximityKm} km
+                  </strong>{' '}
+                  de {location.trim() || 'sua cidade'}
+                </label>
+                <span className="text-[11px] text-muted">
+                  Vagas remotas não entram no limite de distância.
+                </span>
+              </div>
+              <input
+                id="jobs-proximity-range"
+                type="range"
+                min={0}
+                max={MAX_PROXIMITY_KM}
+                step={5}
+                value={proximityKm}
+                onChange={(e) => setProximityKm(Number(e.target.value))}
+                className="mt-2 w-full accent-[#2563eb]"
+                aria-label="Distância máxima em quilômetros"
+              />
+              <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                <span>0 km (só a cidade)</span>
+                <span>75 km</span>
+                <span>150 km</span>
+              </div>
+            </div>
+
+            {/* Filtros rápidos */}
+            <div className="space-y-3 border-t border-line pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-20 shrink-0 text-xs font-medium text-muted">PCD</span>
+                <FilterChip
+                  active={pcdFilter === 'todos'}
+                  onClick={() => setPcdFilter('todos')}
+                >
+                  Todas
+                </FilterChip>
+                <FilterChip
+                  active={pcdFilter === 'pcd'}
+                  onClick={() => setPcdFilter('pcd')}
+                >
+                  PCD
+                </FilterChip>
+                <FilterChip
+                  active={pcdFilter === 'nao-pcd'}
+                  onClick={() => setPcdFilter('nao-pcd')}
+                >
+                  Não PCD
+                </FilterChip>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-20 shrink-0 text-xs font-medium text-muted">Modalidade</span>
+                <FilterChip
+                  active={workModeFilter === ''}
+                  onClick={() => setWorkModeFilter('')}
+                >
+                  Todas
+                </FilterChip>
+                <FilterChip
+                  active={workModeFilter === 'Remoto'}
+                  onClick={() => setWorkModeFilter('Remoto')}
+                >
+                  Home Office / Remoto
+                </FilterChip>
+                <FilterChip
+                  active={workModeFilter === 'Híbrido'}
+                  onClick={() => setWorkModeFilter('Híbrido')}
+                >
+                  Híbrido
+                </FilterChip>
+                <FilterChip
+                  active={workModeFilter === 'Presencial'}
+                  onClick={() => setWorkModeFilter('Presencial')}
+                >
+                  Presencial
+                </FilterChip>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-20 shrink-0 text-xs font-medium text-muted">Contrato</span>
+                <FilterChip
+                  active={contractFilter === ''}
+                  onClick={() => setContractFilter('')}
+                >
+                  Todos
+                </FilterChip>
+                <FilterChip
+                  active={contractFilter === 'Estágio'}
+                  onClick={() => setContractFilter('Estágio')}
+                >
+                  Estágio
+                </FilterChip>
+                <FilterChip
+                  active={contractFilter === 'Jovem Aprendiz'}
+                  onClick={() => setContractFilter('Jovem Aprendiz')}
+                >
+                  Jovem Aprendiz
+                </FilterChip>
+                <FilterChip
+                  active={contractFilter === 'CLT'}
+                  onClick={() => setContractFilter('CLT')}
+                >
+                  CLT
+                </FilterChip>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-20 shrink-0 text-xs font-medium text-muted">Turno</span>
+                <FilterChip
+                  active={shiftFilter === ''}
+                  onClick={() => setShiftFilter('')}
+                >
+                  Todos
+                </FilterChip>
+                {(['Diurno', 'Matutino', 'Vespertino', 'Noturno'] as const).map(
+                  (shift) => (
+                    <FilterChip
+                      key={shift}
+                      active={shiftFilter === shift}
+                      onClick={() => setShiftFilter(shift)}
+                    >
+                      {shift}
+                    </FilterChip>
+                  ),
+                )}
+              </div>
+
+              {hasActiveQuickFilters && (
+                <button
+                  type="button"
+                  onClick={clearQuickFilters}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Limpar filtros rápidos
+                </button>
+              )}
+              <p className="text-[11px] text-muted">
+                Contrato e turno só mostram vagas que informam esse dado — vagas sem essa informação ficam de fora quando o filtro está ativo.
+              </p>
+            </div>
           </section>
+
+          {/* Contador */}
+          <p className="text-xs text-muted" aria-live="polite">
+            {visibleJobs.length} de {jobsWithDistance.length} vaga(s) exibida(s)
+            {activeFilterLabels.length > 0 &&
+              ` · filtros: ${activeFilterLabels.join(' · ')}`}
+          </p>
 
           {/* Lista de vagas */}
           {visibleJobs.length === 0 ? (
-            <div className="editorial-card p-8 text-center text-sm text-muted">
-              Nenhuma vaga encontrada com esses filtros. Tente limpar o filtro de portal ou buscar outro termo.
+            <div className="editorial-card space-y-2 p-8 text-center text-sm text-muted">
+              <p className="font-medium text-ink">
+                Nenhuma vaga encontrada com esses filtros.
+              </p>
+              <p>
+                {activeFilterLabels.length > 0
+                  ? `Filtros ativos: ${activeFilterLabels.join(' · ')}. `
+                  : ''}
+                Contrato e turno só exibem vagas com o valor confirmado — muitas vagas não informam esses dados.
+              </p>
+              <p>
+                Tente limpar os filtros rápidos, aumentar a distância ou buscar outro termo.
+              </p>
+              {hasActiveQuickFilters && (
+                <button
+                  type="button"
+                  onClick={clearQuickFilters}
+                  className="btn-secondary mx-auto mt-1 min-h-0 px-3 py-2 text-xs"
+                >
+                  Limpar filtros rápidos
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -395,12 +700,28 @@ export function JobsPage({
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               SOURCE_BADGE_STYLES[job.source]
                             }`}
+                            title={`Vaga publicada no portal ${job.sourceLabel}`}
                           >
                             {job.sourceLabel}
                           </span>
                           {job.workMode && (
                             <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
                               {job.workMode}
+                            </span>
+                          )}
+                          {job.isPcd && (
+                            <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-[11px] font-semibold text-info">
+                              PCD
+                            </span>
+                          )}
+                          {job.contractType && (
+                            <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                              {job.contractType}
+                            </span>
+                          )}
+                          {job.shift && (
+                            <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                              {job.shift}
                             </span>
                           )}
                           {job.publishedAt && (
@@ -420,9 +741,24 @@ export function JobsPage({
                       <h2 className="mt-3 text-lg text-ink leading-snug">
                         {job.title}
                       </h2>
-                      <p className="mt-0.5 text-xs font-medium text-muted">
-                        {job.company} · {job.location}
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-muted">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {job.company} · {displayLocation(job.location)}
+                        </span>
+                        {job.distanceKm !== undefined && (
+                          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong tabular-nums">
+                            ≈ {job.distanceKm} km de {location.trim() || 'você'}
+                          </span>
+                        )}
                       </p>
+
+                      {job.salary && (
+                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-2.5 py-1 text-sm font-bold text-success-strong tabular-nums">
+                          <Banknote className="h-4 w-4" />
+                          {job.salary}
+                        </p>
+                      )}
 
                       <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-ink/85">
                         {job.description}

@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Download,
   Globe,
   Lightbulb,
   Loader2,
@@ -27,6 +28,7 @@ import { ResumePreview } from '../components/resume/ResumePreview';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { SAMPLE_JOBS } from '../data/samples';
 import { adaptResumeForJob, fetchJobFromUrl } from '../services/api';
+import { downloadResumePdf, slugifyFileName } from '../utils/pdfExport';
 
 interface AdaptPageProps {
   resume: ResumeDocument;
@@ -207,6 +209,37 @@ export function AdaptPage({
 
   const handleGenerate = () => {
     void runAdaptation(job);
+  };
+
+  const handleDownloadAdaptedPdf = () => {
+    if (!activeAdapted) return;
+    try {
+      const savedName = downloadResumePdf({
+        contact: {
+          ...resume.contact,
+          headline:
+            activeAdapted.tailoredHeadline ||
+            activeAdapted.job.title ||
+            resume.contact.headline,
+        },
+        content: activeAdapted.tailoredContent,
+        template: activeAdapted.template ?? resume.template,
+        accent: activeAdapted.accent ?? resume.accent,
+        fileNameBase: slugifyFileName(
+          `${resume.contact.fullName || 'curriculo'}-${activeAdapted.job.company || activeAdapted.job.title}`,
+          'curriculo',
+        ),
+      });
+      onNotify(
+        'success',
+        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Não foi possível gerar o arquivo PDF.',
+      );
+    }
   };
 
   const handleAddMissingKeyword = (kw: string) => {
@@ -556,6 +589,14 @@ export function AdaptPage({
               <div className="mt-5 flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={handleDownloadAdaptedPdf}
+                  className="btn-primary flex-1"
+                >
+                  <Download className="h-4 w-4" />
+                  Baixar PDF
+                </button>
+                <button
+                  type="button"
                   onClick={() => onSaveAsApplication(activeAdapted)}
                   className="btn-secondary flex-1"
                 >
@@ -571,6 +612,9 @@ export function AdaptPage({
                   Gerar carta
                 </button>
               </div>
+              <p className="mt-2 text-[11px] text-muted">
+                O PDF é salvo na pasta Downloads do seu celular ou computador — no celular ele também aparece na barra fixa no rodapé da tela.
+              </p>
             </section>
 
             {/* Painel único com 3 abas para reduzir poluição visual */}

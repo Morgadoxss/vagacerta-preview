@@ -1,5 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
 import {
+  enrichJobInfo,
+  extractSalary,
+  locationMatches,
+} from '@shared/jobFilters';
+import {
   adaptResumeLocally,
   analyzeResumeLocally,
   generateCoverLetterLocally,
@@ -627,6 +632,7 @@ async function fetchRemotarBrowser(query: string): Promise<ExternalJob[]> {
       hasFullDescription: cleanDesc.length >= 100,
       matchScore: 0,
       matchedKeywords: [],
+      ...enrichJobInfo(item.title || 'Vaga Remota', cleanDesc),
     };
   });
 }
@@ -666,6 +672,7 @@ async function fetchGitHubJobsBrowser(query: string): Promise<ExternalJob[]> {
       hasFullDescription: body.length >= 100,
       matchScore: 0,
       matchedKeywords: [],
+      ...enrichJobInfo(issue.title, body),
     };
   });
 }
@@ -684,6 +691,8 @@ async function fetchRemotiveBrowser(query: string): Promise<ExternalJob[]> {
     url?: string;
     publication_date?: string;
     description?: string;
+    salary_min?: number | null;
+    salary_max?: number | null;
   };
   const json = (await res.json()) as { jobs?: RemotiveItem[] };
   return (json.jobs ?? []).slice(0, 6).map((item) => {
@@ -702,6 +711,15 @@ async function fetchRemotiveBrowser(query: string): Promise<ExternalJob[]> {
       hasFullDescription: cleanDesc.length >= 100,
       matchScore: 0,
       matchedKeywords: [],
+      ...enrichJobInfo(
+        item.title || 'Remote Job',
+        cleanDesc,
+        item.salary_min
+          ? item.salary_max && item.salary_max !== item.salary_min
+            ? `US$ ${item.salary_min} – US$ ${item.salary_max}`
+            : `US$ ${item.salary_min}`
+          : undefined,
+      ),
     };
   });
 }
@@ -738,6 +756,7 @@ async function fetchJobicyBrowser(): Promise<ExternalJob[]> {
       hasFullDescription: cleanDesc.length >= 100,
       matchScore: 0,
       matchedKeywords: [],
+      ...enrichJobInfo(item.jobTitle || 'Remote Opportunity', cleanDesc),
     };
   });
 }
@@ -758,7 +777,7 @@ async function searchPortalsViaBrowserGemini(
       'Você pesquisa vagas reais abertas no Brasil usando Google Search em Gupy, LinkedIn, Indeed Brasil e CIEE. Nunca invente URLs. Retorne somente um array JSON válido.',
     input: `Pesquise até 8 vagas reais abertas recentemente para "${query}" em "${locText}" nos portais Gupy, LinkedIn, Indeed Brasil (br.indeed.com) e CIEE.
 Responda APENAS com JSON array neste formato:
-[{"title":"...","company":"...","location":"...","portal":"gupy"|"linkedin"|"indeed"|"ciee","workMode":"Remoto"|"Híbrido"|"Presencial"|"","summary":"Resumo dos requisitos","url":"https://..."}]`,
+[{"title":"...","company":"...","location":"...","portal":"gupy"|"linkedin"|"indeed"|"ciee","workMode":"Remoto"|"Híbrido"|"Presencial"|"","salary":"R$ 2.000 ou R$ 2.000 – R$ 3.000 quando a vaga informar o valor, ou vazio quando não informar","summary":"Resumo dos requisitos","url":"https://..."}]`,
   });
 
   const raw = interaction.output_text ?? '';
@@ -771,6 +790,7 @@ Responda APENAS com JSON array neste formato:
     location?: string;
     portal?: JobSource;
     workMode?: string;
+    salary?: string;
     summary?: string;
     url?: string;
   }>;
@@ -800,6 +820,11 @@ Responda APENAS com JSON array neste formato:
         hasFullDescription: false,
         matchScore: 0,
         matchedKeywords: [],
+        ...enrichJobInfo(
+          row.title!.trim(),
+          row.summary ?? '',
+          extractSalary(row.salary ?? '') || undefined,
+        ),
       };
     });
 }
@@ -920,7 +945,15 @@ export async function clientSearchJobs(
   }
 
   const scored = interleaved
-    .filter((job) => !params.workMode || job.workMode === params.workMode)
+    // A localidade digitada filtra as fontes públicas: vagas presenciais/
+    // híbridas de outra cidade/UF saem; vagas remotas e sem local definido
+    // valem para qualquer lugar e são mantidas.
+    .filter(
+      (job) =>
+        !params.workMode ||
+        job.workMode === params.workMode,
+    )
+    .filter((job) => locationMatches(job.location, cleanLocation))
     .map((job) => {
       const { matchScore, matchedKeywords } = scoreJobMatch(
         `${job.title}\n${job.description}`,

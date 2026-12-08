@@ -226,6 +226,16 @@ export interface ExternalJob {
   matchScore: number;
   matchedKeywords: string[];
   externalId?: string;
+  /** Salário informado pela fonte (ex.: "R$ 2.000" ou "R$ 2.000 – R$ 3.000"). Só existe quando há valor numérico. */
+  salary?: string;
+  /** Verdadeiro quando a vaga é voltada a PCD (inferido do título/descrição). */
+  isPcd?: boolean;
+  /** Tipo de contrato inferido do título/descrição, quando informado. */
+  contractType?: 'Estágio' | 'Jovem Aprendiz' | 'CLT' | '';
+  /** Turno inferido do título/descrição, quando informado. */
+  shift?: 'Diurno' | 'Matutino' | 'Vespertino' | 'Noturno' | '';
+  /** Distância aproximada (km) da vaga até a cidade de referência, calculada no cliente. */
+  distanceKm?: number;
 }
 
 export interface JobSourceStatus {
