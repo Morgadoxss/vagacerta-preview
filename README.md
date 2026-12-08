@@ -27,6 +27,43 @@ Para potencializar com o **Google Gemini** (`gemini-4-hydrogen`, `gemini-4-argon
 - **Direto no site**: clique no botão **"Modo Local · IA"** no topo do site, cole sua `GEMINI_API_KEY` e clique em **Testar chave Gemini**.
 - **Ou via arquivo `.env`**: copie `.env.example` para `.env` na raiz do projeto e preencha `GEMINI_API_KEY=...`.
 
+## Login com código por e-mail + banco de dados
+
+O site tem login de verdade: cada pessoa cria sua conta com e-mail e senha, e depois de digitar a senha recebe um **código de 6 dígitos por e-mail** (vale 10 minutos, só vale uma vez). Só com o código a pessoa entra. Cada conta é única por e-mail e os dados de cada usuário (currículo, adaptações, cartas, candidaturas) ficam separados por conta — ninguém vê os dados de outra pessoa, e tentar acessar dado alheio dá erro 403.
+
+### O que fica guardado e onde
+
+- **Banco de dados real** (tabelas criadas sozinhas ao subir o servidor):
+  - `users` (id, e-mail único, hash da senha, data de cadastro, último login, dona/admin ou não)
+  - `otps` (códigos com hash, expiração, tentativas, uso único)
+  - `sessions` (tokens de sessão, só o hash é guardado — dá para sair e invalidar)
+  - `user_data` (currículo, adaptações, cartas e candidaturas de cada usuário, com chave estrangeira para `users.id` — nenhum registro existe sem dono)
+- **Padrão: SQLite** em `server/data/vagacerta.db` (arquivo local, ignorado pelo git — nunca sobe para o GitHub). Para **Postgres**, configure `DATABASE_URL` e o servidor usa Postgres.
+- Senhas ficam só como hash (bcrypt). Códigos OTP ficam só como hash. O painel **Usuários** (só para a conta dona — a primeira conta criada, ou o e-mail em `ADMIN_EMAIL`) mostra e-mail, cadastro, último login e quantidades de uso. **Nunca** mostra senha, hash ou código de ninguém, nem o conteúdo do currículo de outros usuários.
+- **Backup do banco (SQLite):** com o servidor parado, copie `server/data/vagacerta.db` (e o `-wal`, se existir). No Postgres, use `pg_dump`.
+- **Aviso honesto:** hospedagem gratuita com disco efêmero pode perder o arquivo SQLite num reinício. Para produção, use Postgres.
+
+### Para o código chegar de verdade no e-mail
+
+O site estático no GitHub Pages **não tem servidor**, então lá o login com código não funciona — a tela de login avisa isso e oferece o modo local (sem conta). Para ativar de verdade, de graça:
+
+1. **E-mail (grátis):** no Gmail, crie uma **senha de app** (Conta Google > Segurança > Verificação em duas etapas > Senhas de app). Nunca use a senha normal do Gmail.
+2. **Servidor (grátis):** crie uma conta no [Render](https://render.com) (plano gratuito, sem cartão), New > Web Service, conecte o repositório e use o `render.yaml` do projeto. No painel do Render, configure as variáveis: `AUTH_SECRET` (Generate), `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` (seu Gmail), `SMTP_PASS` (a senha de app), `SMTP_FROM` (seu Gmail) e `ADMIN_EMAIL` (seu e-mail).
+3. Abra o endereço que o Render der (ex.: `https://vagacerta.onrender.com`): o servidor serve o site e a API juntos, e o login com código passa a funcionar. O plano gratuito "dorme" sem uso e demora ~1 minuto para acordar no primeiro acesso.
+
+Sem SMTP configurado, o servidor recusa o envio com erro claro. Em desenvolvimento local (`npm run dev`, sem `NODE_ENV=production`), o código aparece só no log do servidor, para teste — nunca no navegador.
+
+### Localmente (desenvolvimento)
+
+```powershell
+Copy-Item .env.example .env
+# preencha AUTH_SECRET e o SMTP no .env
+npm.cmd install
+npm.cmd run dev
+```
+
+O site fica em `http://localhost:5173` e a API em `http://localhost:3001`.
+
 ## Principais funcionalidades
 
 - **Vagas Reais**: busca ao vivo na **Gupy**, **LinkedIn**, **Remotar** e **Remotive**, cálculo de `% match` contra seu currículo, atalhos pré-filtrados para **Indeed Brasil** e **CIEE** (mais busca via Google Search quando o Gemini estiver configurado) e adaptação em 1 clique.

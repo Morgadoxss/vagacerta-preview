@@ -18,12 +18,13 @@ import {
   clientSearchJobs,
   clientTestGeminiKey,
 } from './clientEngine';
+import { apiUrl } from './auth';
 
 let backendAvailablePromise: Promise<boolean> | null = null;
 
 async function isBackendAvailable(): Promise<boolean> {
   if (!backendAvailablePromise) {
-    backendAvailablePromise = fetch('/api/health', {
+    backendAvailablePromise = fetch(apiUrl('/api/health'), {
       method: 'GET',
       signal: AbortSignal.timeout(1800),
     })
@@ -53,7 +54,7 @@ function buildHeaders(aiSettings: AiSettings): HeadersInit {
 }
 
 async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
-  const response = await fetch(url, options);
+  const response = await fetch(url.startsWith('/') ? apiUrl(url) : url, options);
   const data = (await response.json().catch(() => ({}))) as {
     error?: string;
   } & T;

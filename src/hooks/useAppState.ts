@@ -15,7 +15,14 @@ import {
   SAMPLE_RESUME,
 } from '../data/samples';
 
-const STATE_KEY = 'vc-state-v1';
+const STATE_KEY_PREFIX = 'vc-state-v1';
+
+function stateKey(storageKey: string): string {
+  // Isolamento no navegador: cada conta tem sua própria chave; o modo
+  // local sem login usa a chave 'local'. Trocar de conta nunca mostra os
+  // dados da conta anterior.
+  return `${STATE_KEY_PREFIX}:${storageKey}`;
+}
 const THEME_KEY = 'vc-theme';
 
 export type AppTab =
@@ -24,7 +31,8 @@ export type AppTab =
   | 'vagas'
   | 'adaptar'
   | 'cartas'
-  | 'candidaturas';
+  | 'candidaturas'
+  | 'usuarios';
 export type ThemeMode = 'light' | 'dark';
 
 export interface PersistedState {
@@ -48,9 +56,9 @@ const DEFAULT_PERSISTED_STATE: PersistedState = {
   },
 };
 
-function loadInitialState(): PersistedState {
+function loadInitialState(storageKey: string): PersistedState {
   try {
-    const raw = localStorage.getItem(STATE_KEY);
+    const raw = localStorage.getItem(stateKey(storageKey));
     if (!raw) return DEFAULT_PERSISTED_STATE;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const resume: ResumeDocument = parsed.resume
@@ -96,17 +104,25 @@ function loadInitialTheme(): ThemeMode {
   return 'light';
 }
 
-export function useAppState() {
-  const [state, setState] = useState<PersistedState>(loadInitialState);
+export function useAppState(storageKey: string) {
+  const [state, setState] = useState<PersistedState>(() =>
+    loadInitialState(storageKey),
+  );
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
+
+  // Troca de conta (ou entrada/saída do modo local): carrega só os dados
+  // daquela chave — nunca os da conta anterior.
+  useEffect(() => {
+    setState(loadInitialState(storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+      localStorage.setItem(stateKey(storageKey), JSON.stringify(state));
     } catch {
       // ignorar erro de cota
     }
-  }, [state]);
+  }, [state, storageKey]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -243,6 +259,11 @@ export function useAppState() {
     setState(DEFAULT_PERSISTED_STATE);
   }, []);
 
+  /** Substitui o estado inteiro (usado ao carregar os dados da conta do servidor). */
+  const replaceState = useCallback((next: PersistedState) => {
+    setState(next);
+  }, []);
+
   const hasResumeContent = Boolean(
     state.resume.contact.fullName.trim() ||
       state.resume.content.summary.trim() ||
@@ -269,5 +290,6 @@ export function useAppState() {
     loadSampleProfile,
     exportBackupJson,
     clearAllData,
+    replaceState,
   };
 }

@@ -1,0 +1,38 @@
+# Render — hospedagem gratuita do VagaCerta (servidor + site juntos).
+# Como ativar (grátis, sem cartão): crie uma conta no Render, New > Web
+# Service, conecte o repositório Morgadoxss/vagacerta-preview, e o Render
+# usa este arquivo. Depois, configure as variáveis de ambiente no painel
+# do Render (Environment): AUTH_SECRET (Generate), SMTP_HOST/USER/PASS/
+# FROM (Gmail com senha de app) e ADMIN_EMAIL (seu e-mail). Sem SMTP, o
+# login com código não envia e-mail — o site avisa isso na tela de login.
+# Atenção: no plano gratuito o disco é efêmero — o SQLite pode se perder
+# num reinício. Para produção, crie um PostgreSQL gratuito no Render e
+# configure DATABASE_URL (o servidor passa a usar Postgres).
+services:
+  - type: web
+    name: vagacerta
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: '587'
+      - key: SMTP_SECURE
+        value: 'false'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false

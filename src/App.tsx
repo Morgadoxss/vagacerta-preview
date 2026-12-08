@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Briefcase,
   Download,
   FileText,
   Home,
   Layers,
+  LogOut,
   Mail,
   Moon,
   RotateCcw,
   Search,
   Sun,
+  Users,
   Wand2,
 } from 'lucide-react';
 import {
@@ -22,13 +24,17 @@ import { ResumeImportModal } from './components/resume/ResumeImportModal';
 import { AiConfigModal } from './components/ui/AiConfigModal';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
 import { AppTab, useAppState } from './hooks/useAppState';
+import { useAuth } from './hooks/useAuth';
 import { AdaptPage } from './pages/AdaptPage';
+import { AdminPage } from './pages/AdminPage';
 import { ApplicationsPage } from './pages/ApplicationsPage';
 import { HomePage } from './pages/HomePage';
 import { JobsPage } from './pages/JobsPage';
 import { LettersPage } from './pages/LettersPage';
+import { LoginPage } from './pages/LoginPage';
 import { ResumePage } from './pages/ResumePage';
 import { checkApiHealth, fetchExternalJobDetails } from './services/api';
+import { fetchServerUserData, saveServerUserData } from './services/auth';
 
 const NAV_ITEMS: Array<{
   id: AppTab;
@@ -44,6 +50,13 @@ const NAV_ITEMS: Array<{
 ];
 
 export function App() {
+  const auth = useAuth();
+
+  // Isolamento no navegador: cada conta tem sua chave de dados; o modo
+  // local sem login usa a chave 'local'.
+  const storageKey =
+    auth.status === 'logged-in' && auth.user ? `user:${auth.user.id}` : 'local';
+
   const {
     state,
     theme,
@@ -63,7 +76,8 @@ export function App() {
     loadSampleProfile,
     exportBackupJson,
     clearAllData,
-  } = useAppState();
+    replaceState,
+  } = useAppState(storageKey);
 
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
   const [importOpen, setImportOpen] = useState(false);
@@ -88,6 +102,75 @@ export function App() {
         // servidor pode ainda estar iniciando
       });
   }, []);
+
+  // Sincronização com o servidor quando há conta logada: ao entrar,
+  // baixa os dados da conta (se houver) ou envia os dados locais desta
+  // conta; depois, salva as mudanças com debounce. A chave da API do
+  // Gemini nunca vai para o servidor (fica só no navegador).
+  const serverSyncedRef = useRef(false);
+  useEffect(() => {
+    if (auth.status !== 'logged-in' || !auth.user || !auth.token) return;
+    serverSyncedRef.current = false;
+    let cancelled = false;
+    (async () => {
+      try {
+        const serverData = await fetchServerUserData(auth.token as string);
+        if (cancelled) return;
+        const serverResume = serverData.resume as {
+          contact?: { fullName?: string };
+          content?: { summary?: string; experiences?: unknown[] };
+        };
+        const serverHasContent = Boolean(
+          serverResume?.contact?.fullName ||
+            serverResume?.content?.summary ||
+            (Array.isArray(serverResume?.content?.experiences) &&
+              serverResume.content.experiences.length > 0),
+        );
+        if (serverHasContent) {
+          replaceState({
+            resume: serverData.resume as never,
+            analysis: null,
+            adaptedResumes: serverData.adaptedResumes as never,
+            coverLetters: serverData.coverLetters as never,
+            applications: serverData.applications as never,
+            aiSettings: state.aiSettings,
+          });
+        } else {
+          await saveServerUserData(auth.token as string, {
+            resume: state.resume,
+            adaptedResumes: state.adaptedResumes,
+            coverLetters: state.coverLetters,
+            applications: state.applications,
+          });
+        }
+      } catch {
+        // sem servidor de dados: segue só com os dados locais da conta
+      } finally {
+        if (!cancelled) serverSyncedRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.status, auth.user?.id]);
+
+  useEffect(() => {
+    if (auth.status !== 'logged-in' || !auth.token || !serverSyncedRef.current) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void saveServerUserData(auth.token as string, {
+        resume: state.resume,
+        adaptedResumes: state.adaptedResumes,
+        coverLetters: state.coverLetters,
+        applications: state.applications,
+      }).catch(() => {
+        // falha de rede não bloqueia o uso local
+      });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [state, auth.status, auth.token]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -228,6 +311,37 @@ export function App() {
 
   const geminiReady = Boolean(state.aiSettings.apiKey.trim() || envKeyConfigured);
 
+  // A aba "Usuários" só existe para a conta dona/admin.
+  const navItems: Array<{ id: AppTab; label: string; icon: typeof Home }> =
+    auth.user?.isAdmin
+      ? [...NAV_ITEMS, { id: 'usuarios' as AppTab, label: 'Usuários', icon: Users }]
+      : NAV_ITEMS;
+
+  const handleSignOut = useCallback(() => {
+    setActiveTab('inicio');
+    auth.signOut();
+  }, [auth]);
+
+  // Verificando sessão...
+  if (auth.status === 'checking') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bg text-muted">
+        <p className="text-sm">Carregando VagaCerta...</p>
+      </div>
+    );
+  }
+
+  // Sem sessão: só a tela de login (o resto do site fica bloqueado).
+  if (auth.status === 'logged-out') {
+    return (
+      <LoginPage
+        backendAvailable={auth.backendAvailable}
+        onAuthenticated={(user, token) => auth.signIn(user, token)}
+        onEnterLocalMode={auth.enterLocalMode}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-bg text-ink pb-24 md:pb-12">
       {/* Cabeçalho clean futurista (oculto na impressão) */}
@@ -256,7 +370,7 @@ export function App() {
             className="hidden items-center gap-0.5 rounded-full border border-line bg-card/85 p-1 md:flex"
             aria-label="Navegação principal"
           >
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -313,6 +427,33 @@ export function App() {
                 <Moon className="h-4 w-4 text-ink" />
               )}
             </button>
+
+            {auth.status === 'logged-in' && auth.user ? (
+              <span className="flex items-center gap-2">
+                <span
+                  className="hidden max-w-44 truncate rounded-full border border-line bg-card/90 px-3 py-1.5 text-xs font-medium text-ink sm:inline"
+                  title={auth.user.email}
+                >
+                  {auth.user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs"
+                  title="Sair da conta"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span className="hidden sm:inline">Sair</span>
+                </button>
+              </span>
+            ) : (
+              <span
+                className="hidden rounded-full border border-line bg-card/90 px-3 py-1.5 text-xs font-medium text-muted sm:inline"
+                title="Sem conta: os dados ficam só neste navegador"
+              >
+                Modo local
+              </span>
+            )}
           </div>
         </div>
       </header>
@@ -418,6 +559,10 @@ export function App() {
             onNotify={notify}
           />
         )}
+
+        {activeTab === 'usuarios' && auth.user?.isAdmin && auth.token && (
+          <AdminPage token={auth.token} onNotify={notify} />
+        )}
       </main>
 
       {/* Rodapé minimalista */}
@@ -436,7 +581,10 @@ export function App() {
             >
               © 2026 Morgadoxss
             </a>{' '}
-            · Seus dados ficam salvos localmente no navegador.
+            ·{' '}
+            {auth.status === 'logged-in' && auth.user
+              ? `Conta: ${auth.user.email} · seus dados ficam separados por conta.`
+              : 'Modo local: seus dados ficam salvos localmente no navegador.'}
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <button
@@ -475,7 +623,7 @@ export function App() {
         className="no-print fixed bottom-0 left-0 right-0 z-30 flex border-t border-line bg-card/95 backdrop-blur-md md:hidden"
         aria-label="Navegação móvel"
       >
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (

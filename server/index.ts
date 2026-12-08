@@ -27,6 +27,8 @@ import {
   improveSectionLocally,
   parseResumeLocally,
 } from './localEngine.js';
+import { registerAuthRoutes } from './auth.js';
+import { registerUserDataRoutes } from './userData.js';
 
 dotenv.config();
 
@@ -35,6 +37,10 @@ const PORT = Number(process.env.PORT || 3001);
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
+
+// Login com código por e-mail + dados por usuário + painel do dono.
+registerAuthRoutes(app);
+registerUserDataRoutes(app);
 
 function resolveRequestAi(req: Request) {
   const headerKey = req.header('x-gemini-api-key')?.trim();
