@@ -9,11 +9,13 @@ import {
   LogOut,
   Mail,
   Moon,
+  MoreHorizontal,
   RotateCcw,
   Search,
   Sun,
   Users,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   AdaptedResumeResult,
@@ -49,19 +51,30 @@ import {
   updateAlert,
 } from './services/jobsData';
 
-const NAV_ITEMS: Array<{
-  id: AppTab;
-  label: string;
-  icon: typeof Home;
-}> = [
+type NavItem = { id: AppTab; label: string; icon: typeof Home };
+
+// Abas principais (uso diário): as únicas na barra inferior do celular.
+// As demais ficam no menu "Mais" para a barra não ficar apertada.
+const PRIMARY_NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'curriculo', label: 'Currículo', icon: FileText },
   { id: 'vagas', label: 'Vagas', icon: Search },
   { id: 'adaptar', label: 'Adaptar', icon: Wand2 },
   { id: 'cartas', label: 'Cartas', icon: Mail },
+];
+
+// Abas secundárias: vivem no menu "Mais" no celular (e na pílula do
+// desktop, junto com as principais, como antes).
+const OVERFLOW_NAV_ITEMS: NavItem[] = [
   { id: 'candidaturas', label: 'Candidaturas', icon: Briefcase },
   { id: 'alertas', label: 'Alertas', icon: Bell },
 ];
+
+const ADMIN_NAV_ITEM: NavItem = {
+  id: 'usuarios' as AppTab,
+  label: 'Usuários',
+  icon: Users,
+};
 
 export function App() {
   const auth = useAuth();
@@ -99,6 +112,8 @@ export function App() {
   } = useAppState(storageKey);
 
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
+  // Menu "Mais" da navegação móvel (Candidaturas, Alertas, Usuários).
+  const [moreOpen, setMoreOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<'pdf' | 'paste'>('pdf');
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -443,11 +458,34 @@ export function App() {
 
   const geminiReady = Boolean(state.aiSettings.apiKey.trim() || envKeyConfigured);
 
-  // A aba "Usuários" só existe para a conta dono/admin.
-  const navItems: Array<{ id: AppTab; label: string; icon: typeof Home }> =
-    auth.user?.isAdmin
-      ? [...NAV_ITEMS, { id: 'usuarios' as AppTab, label: 'Usuários', icon: Users }]
-      : NAV_ITEMS;
+  // A aba "Usuários" só existe para a conta dono/admin — e só aparece
+  // para ela, inclusive dentro do menu "Mais" (nunca para outros usuários).
+  // Desktop mostra todas as abas na pílula do cabeçalho, como antes.
+  const allNavItems: NavItem[] = auth.user?.isAdmin
+    ? [...PRIMARY_NAV_ITEMS, ...OVERFLOW_NAV_ITEMS, ADMIN_NAV_ITEM]
+    : [...PRIMARY_NAV_ITEMS, ...OVERFLOW_NAV_ITEMS];
+  const overflowNavItems: NavItem[] = auth.user?.isAdmin
+    ? [...OVERFLOW_NAV_ITEMS, ADMIN_NAV_ITEM]
+    : OVERFLOW_NAV_ITEMS;
+  const isOverflowActive = overflowNavItems.some(
+    (item) => item.id === activeTab,
+  );
+  const activeAlertsCount = state.alerts.filter((a) => a.active).length;
+
+  // Fecha o menu "Mais" com Escape e quando a aba muda por outro caminho
+  // (ex.: um botão "Ver candidaturas" dentro de outra página).
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreOpen]);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [activeTab]);
 
   const handleSignOut = useCallback(() => {
     setActiveTab('inicio');
@@ -503,7 +541,7 @@ export function App() {
             className="hidden items-center gap-0.5 rounded-full border border-line bg-card/85 p-1 md:flex"
             aria-label="Navegação principal"
           >
-            {navItems.map((item) => {
+            {allNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -764,12 +802,12 @@ export function App() {
         </div>
       </footer>
 
-      {/* Navegação inferior no celular */}
+      {/* Navegação inferior no celular: 5 abas principais + "Mais" */}
       <nav
         className="no-print fixed bottom-0 left-0 right-0 z-30 flex border-t border-line bg-card/95 backdrop-blur-md md:hidden"
         aria-label="Navegação móvel"
       >
-        {navItems.map((item) => {
+        {PRIMARY_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
@@ -777,6 +815,7 @@ export function App() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
+              aria-current={isActive ? 'page' : undefined}
               className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
                 isActive ? 'text-accent' : 'text-muted'
               }`}
@@ -786,7 +825,90 @@ export function App() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMoreOpen(true)}
+          aria-expanded={moreOpen}
+          aria-haspopup="dialog"
+          aria-label="Mais opções: Candidaturas, Alertas e Usuários"
+          aria-current={isOverflowActive ? 'page' : undefined}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
+            isOverflowActive ? 'text-accent' : 'text-muted'
+          }`}
+        >
+          <span className="relative">
+            <MoreHorizontal className="h-4 w-4" />
+            {activeAlertsCount > 0 && (
+              <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
+                {activeAlertsCount}
+              </span>
+            )}
+          </span>
+          <span className="truncate">Mais</span>
+        </button>
       </nav>
+
+      {/* Menu "Mais": Candidaturas, Alertas e (só para o dono) Usuários */}
+      {moreOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mais opções"
+        >
+          <button
+            type="button"
+            aria-label="Fechar menu"
+            onClick={() => setMoreOpen(false)}
+            className="absolute inset-0 bg-black/60"
+          />
+          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-line bg-card px-4 pb-6 pt-2 shadow-[0_-8px_30px_-12px_rgb(0_0_0/0.5)]">
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" />
+            <div className="mb-1 flex items-center justify-between">
+              <span className="font-display text-sm font-semibold text-ink">
+                Mais opções
+              </span>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Fechar menu"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {overflowNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMoreOpen(false);
+                  }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-accent-soft text-accent-strong'
+                      : 'text-ink hover:bg-accent-soft/60'
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  <span className="flex-1">{item.label}</span>
+                  {item.id === 'alertas' && activeAlertsCount > 0 && (
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-strong">
+                      {activeAlertsCount} ativo
+                      {activeAlertsCount === 1 ? '' : 's'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <ResumeImportModal
         open={importOpen}
