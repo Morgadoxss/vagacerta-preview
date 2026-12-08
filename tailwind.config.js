@@ -1,0 +1,46 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  darkMode: 'class',
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        bg: 'rgb(var(--bg) / <alpha-value>)',
+        card: 'rgb(var(--card) / <alpha-value>)',
+        ink: 'rgb(var(--ink) / <alpha-value>)',
+        muted: 'rgb(var(--muted) / <alpha-value>)',
+        line: 'rgb(var(--line) / <alpha-value>)',
+        'line-strong': 'rgb(var(--line-strong) / <alpha-value>)',
+        track: 'rgb(var(--track) / <alpha-value>)',
+        accent: 'rgb(var(--accent) / <alpha-value>)',
+        'accent-strong': 'rgb(var(--accent-strong) / <alpha-value>)',
+        'accent-soft': 'rgb(var(--accent-soft) / <alpha-value>)',
+        cyan: 'rgb(var(--cyan) / <alpha-value>)',
+        'cyan-soft': 'rgb(var(--cyan-soft) / <alpha-value>)',
+        success: 'rgb(var(--success) / <alpha-value>)',
+        'success-strong': 'rgb(var(--success-strong) / <alpha-value>)',
+        'success-soft': 'rgb(var(--success-soft) / <alpha-value>)',
+        info: 'rgb(var(--info) / <alpha-value>)',
+        'info-soft': 'rgb(var(--info-soft) / <alpha-value>)',
+        danger: 'rgb(var(--danger) / <alpha-value>)',
+        'danger-soft': 'rgb(var(--danger-soft) / <alpha-value>)',
+        warn: 'rgb(var(--warn) / <alpha-value>)',
+        'warn-soft': 'rgb(var(--warn-soft) / <alpha-value>)',
+        neutral: 'rgb(var(--neutral) / <alpha-value>)',
+        'neutral-soft': 'rgb(var(--neutral-soft) / <alpha-value>)',
+        'on-accent': 'rgb(var(--on-accent) / <alpha-value>)',
+      },
+      fontFamily: {
+        display: ['Space Grotesk', 'system-ui', 'sans-serif'],
+        sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+        serif: ['Georgia', 'serif'],
+      },
+      borderRadius: {
+        card: '18px',
+        'card-sm': '14px',
+        field: '11px',
+      },
+    },
+  },
+  plugins: [],
+};

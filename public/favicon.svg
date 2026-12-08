@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="vc-grad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#vc-grad)" />
+  <rect x="18" y="15" width="26" height="34" rx="4" stroke="#FFFFFF" stroke-width="3" />
+  <path d="M24 25H38" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
+  <path d="M24 32H38" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
+  <path d="M24 39H32" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
+  <path
+    d="M46 11L47.8 15.2L52 17L47.8 18.8L46 23L44.2 18.8L40 17L44.2 15.2L46 11Z"
+    fill="#FFFFFF"
+  />
+</svg>

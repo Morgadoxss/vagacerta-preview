@@ -1,0 +1,230 @@
+import {
+  AdaptedResumeResult,
+  AiSettings,
+  ContactInfo,
+  CoverLetter,
+  ExternalJob,
+  JobInput,
+  JobSearchResponse,
+  ResumeAnalysis,
+  ResumeContent,
+} from '@shared/types';
+import {
+  clientAdaptResume,
+  clientAnalyzeResume,
+  clientGenerateLetter,
+  clientImproveSection,
+  clientParseResume,
+  clientSearchJobs,
+  clientTestGeminiKey,
+} from './clientEngine';
+
+let backendAvailablePromise: Promise<boolean> | null = null;
+
+async function isBackendAvailable(): Promise<boolean> {
+  if (!backendAvailablePromise) {
+    backendAvailablePromise = fetch('/api/health', {
+      method: 'GET',
+      signal: AbortSignal.timeout(1800),
+    })
+      .then(async (res) => {
+        if (!res.ok) return false;
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+        } | null;
+        return Boolean(data?.ok);
+      })
+      .catch(() => false);
+  }
+  return backendAvailablePromise;
+}
+
+function buildHeaders(aiSettings: AiSettings): HeadersInit {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (aiSettings.apiKey.trim()) {
+    headers['x-gemini-api-key'] = aiSettings.apiKey.trim();
+  }
+  if (aiSettings.model) {
+    headers['x-gemini-model'] = aiSettings.model;
+  }
+  return headers;
+}
+
+async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
+  const response = await fetch(url, options);
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  } & T;
+
+  if (!response.ok) {
+    throw new Error(data.error || `Erro na requisição (${response.status}).`);
+  }
+  return data;
+}
+
+export async function checkApiHealth(): Promise<{
+  ok: boolean;
+  envKeyConfigured: boolean;
+  defaultModel: string;
+}> {
+  const hasBackend = await isBackendAvailable();
+  if (!hasBackend) {
+    return {
+      ok: true,
+      envKeyConfigured: false,
+      defaultModel: 'gemini-4-hydrogen',
+    };
+  }
+  return requestJson('/api/health', { method: 'GET' });
+}
+
+export async function testGeminiConnection(aiSettings: AiSettings): Promise<{
+  valid: boolean;
+  model: string;
+}> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/test-key', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({}),
+    });
+  }
+  return clientTestGeminiKey(aiSettings);
+}
+
+export async function fetchJobFromUrl(url: string): Promise<{
+  title: string;
+  text: string;
+}> {
+  if (!(await isBackendAvailable())) {
+    throw new Error(
+      'Na versão estática online, abra o link da vaga e copie/cole a descrição no campo abaixo.',
+    );
+  }
+  return requestJson('/api/fetch-job-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+}
+
+export async function parseResumeText(
+  rawText: string,
+  aiSettings: AiSettings,
+): Promise<{
+  contact: Partial<ContactInfo>;
+  content: ResumeContent;
+  engine: 'gemini' | 'local';
+  model?: string;
+}> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/parse-resume', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({ rawText }),
+    });
+  }
+  return clientParseResume(rawText, aiSettings);
+}
+
+export async function analyzeResume(
+  content: ResumeContent,
+  aiSettings: AiSettings,
+): Promise<ResumeAnalysis> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/analyze-resume', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({ content }),
+    });
+  }
+  return clientAnalyzeResume(content, aiSettings);
+}
+
+export async function adaptResumeForJob(
+  content: ResumeContent,
+  job: JobInput,
+  aiSettings: AiSettings,
+): Promise<Omit<AdaptedResumeResult, 'id' | 'createdAt'>> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/adapt-resume', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({ content, job }),
+    });
+  }
+  return clientAdaptResume(content, job, aiSettings);
+}
+
+export async function improveResumeSection(
+  section: 'summary' | 'bullets',
+  text: string,
+  instruction: string,
+  aiSettings: AiSettings,
+): Promise<{
+  improvedText: string;
+  notes: string;
+  engine: 'gemini' | 'local';
+  model?: string;
+}> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/improve-section', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({ section, text, instruction }),
+    });
+  }
+  return clientImproveSection(section, text, instruction, aiSettings);
+}
+
+export async function generateCoverLetter(
+  content: ResumeContent,
+  job: Pick<JobInput, 'title' | 'company' | 'description' | 'language'>,
+  tone: CoverLetter['tone'],
+  aiSettings: AiSettings,
+): Promise<Omit<CoverLetter, 'id' | 'createdAt'>> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/ai/generate-letter', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify({ content, job, tone }),
+    });
+  }
+  return clientGenerateLetter(content, job, tone, aiSettings);
+}
+
+export async function searchExternalJobs(
+  params: {
+    query: string;
+    location: string;
+    workMode?: ExternalJob['workMode'];
+    resumeContent?: ResumeContent;
+  },
+  aiSettings: AiSettings,
+): Promise<JobSearchResponse> {
+  if (await isBackendAvailable()) {
+    return requestJson('/api/jobs/search', {
+      method: 'POST',
+      headers: buildHeaders(aiSettings),
+      body: JSON.stringify(params),
+    });
+  }
+  return clientSearchJobs(params, aiSettings);
+}
+
+export async function fetchExternalJobDetails(params: {
+  source: ExternalJob['source'];
+  externalId?: string;
+  url: string;
+}): Promise<{ description: string }> {
+  if (!(await isBackendAvailable())) {
+    throw new Error('Detalhes completos disponíveis no link oficial da vaga.');
+  }
+  return requestJson('/api/jobs/details', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+}

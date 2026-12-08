@@ -1,0 +1,944 @@
+import { GoogleGenAI } from '@google/genai';
+import {
+  adaptResumeLocally,
+  analyzeResumeLocally,
+  generateCoverLetterLocally,
+  improveSectionLocally,
+  parseResumeLocally,
+  scoreJobMatch,
+} from '@shared/localEngine';
+import {
+  AdaptedResumeResult,
+  AiSettings,
+  ContactInfo,
+  CoverLetter,
+  DEFAULT_SECTION_ORDER,
+  ExternalJob,
+  GeminiModelId,
+  JobInput,
+  JobSearchResponse,
+  JobSource,
+  JobSourceStatus,
+  PortalQuickLink,
+  ResumeAnalysis,
+  ResumeContent,
+} from '@shared/types';
+
+function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<\/(?:p|div|li|h1|h2|h3|h4|br|tr)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function stripMarkdownFences(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+function normalizeWorkMode(raw?: string, hint?: string): ExternalJob['workMode'] {
+  const combined = `${raw ?? ''} ${hint ?? ''}`.toLowerCase();
+  if (/remote|remoto|home\s*office|teletrabalho/.test(combined)) return 'Remoto';
+  if (/hybrid|h[íi]brido/.test(combined)) return 'Híbrido';
+  if (/on[- ]?site|presencial/.test(combined)) return 'Presencial';
+  return '';
+}
+
+async function callBrowserGeminiJson<T>({
+  apiKey,
+  model,
+  systemInstruction,
+  prompt,
+  schema,
+}: {
+  apiKey: string;
+  model: GeminiModelId;
+  systemInstruction: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+}): Promise<T> {
+  const ai = new GoogleGenAI({ apiKey });
+  const interaction = await ai.interactions.create({
+    model,
+    system_instruction: systemInstruction,
+    input: prompt,
+    store: false,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    },
+  });
+  const text = interaction.output_text;
+  if (!text) {
+    throw new Error('A resposta da IA veio vazia.');
+  }
+  return JSON.parse(stripMarkdownFences(text)) as T;
+}
+
+export async function clientTestGeminiKey(
+  aiSettings: AiSettings,
+): Promise<{ valid: boolean; model: string }> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    throw new Error('Informe uma chave da API do Gemini para testar.');
+  }
+  const ai = new GoogleGenAI({ apiKey });
+  const interaction = await ai.interactions.create({
+    model: aiSettings.model,
+    input: 'Responda apenas com a palavra OK.',
+    store: false,
+    generation_config: { max_output_tokens: 512 },
+  });
+  if (!interaction.output_text && interaction.status !== 'completed') {
+    throw new Error('Não foi possível confirmar resposta do modelo Gemini.');
+  }
+  return { valid: true, model: aiSettings.model };
+}
+
+export async function clientParseResume(
+  rawText: string,
+  aiSettings: AiSettings,
+): Promise<{
+  contact: Partial<ContactInfo>;
+  content: ResumeContent;
+  engine: 'gemini' | 'local';
+  model?: string;
+}> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return parseResumeLocally(rawText);
+  }
+
+  const schema = {
+    type: 'object',
+    properties: {
+      contact: {
+        type: 'object',
+        properties: {
+          fullName: { type: 'string' },
+          headline: { type: 'string' },
+          email: { type: 'string' },
+          phone: { type: 'string' },
+          location: { type: 'string' },
+          linkedin: { type: 'string' },
+          portfolio: { type: 'string' },
+        },
+        required: ['fullName', 'headline'],
+      },
+      content: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          experiences: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                role: { type: 'string' },
+                company: { type: 'string' },
+                location: { type: 'string' },
+                startDate: { type: 'string' },
+                endDate: { type: 'string' },
+                current: { type: 'boolean' },
+                bullets: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['role', 'company', 'bullets'],
+            },
+          },
+          education: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                degree: { type: 'string' },
+                institution: { type: 'string' },
+                period: { type: 'string' },
+                details: { type: 'string' },
+              },
+              required: ['degree', 'institution'],
+            },
+          },
+          skills: { type: 'array', items: { type: 'string' } },
+          languages: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                level: { type: 'string' },
+              },
+              required: ['name', 'level'],
+            },
+          },
+          certifications: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                issuer: { type: 'string' },
+                year: { type: 'string' },
+                description: { type: 'string' },
+              },
+              required: ['title'],
+            },
+          },
+        },
+        required: ['summary', 'experiences', 'education', 'skills'],
+      },
+    },
+    required: ['contact', 'content'],
+  };
+
+  type RawParsed = {
+    contact: Partial<ContactInfo>;
+    content: {
+      summary: string;
+      experiences: Array<{
+        role: string;
+        company: string;
+        location?: string;
+        startDate?: string;
+        endDate?: string;
+        current?: boolean;
+        bullets: string[];
+      }>;
+      education: Array<{
+        degree: string;
+        institution: string;
+        period?: string;
+        details?: string;
+      }>;
+      skills: string[];
+      languages?: Array<{ name: string; level: string }>;
+      certifications?: Array<{
+        title: string;
+        issuer?: string;
+        year?: string;
+        description?: string;
+      }>;
+    };
+  };
+
+  const parsed = await callBrowserGeminiJson<RawParsed>({
+    apiKey,
+    model: aiSettings.model,
+    systemInstruction:
+      'Você é um especialista em recrutamento e extração estruturada de currículos em português. Extraia apenas fatos presentes no texto enviado, sem inventar cargos, datas ou habilidades.',
+    prompt: `Organize o texto abaixo em JSON estruturado de currículo:\n\n${rawText.slice(0, 18000)}`,
+    schema,
+  });
+
+  const now = Date.now();
+  return {
+    contact: parsed.contact,
+    content: {
+      summary: parsed.content.summary ?? '',
+      experiences: (parsed.content.experiences ?? []).map((e, i) => ({
+        id: `exp-${now}-${i}`,
+        role: e.role,
+        company: e.company,
+        location: e.location ?? '',
+        startDate: e.startDate ?? '',
+        endDate: e.endDate ?? (e.current ? 'Atual' : ''),
+        current: Boolean(e.current),
+        bullets: e.bullets ?? [],
+      })),
+      education: (parsed.content.education ?? []).map((edu, i) => ({
+        id: `edu-${now}-${i}`,
+        degree: edu.degree,
+        institution: edu.institution,
+        period: edu.period ?? '',
+        details: edu.details ?? '',
+      })),
+      skills: parsed.content.skills ?? [],
+      languages: (parsed.content.languages ?? []).map((l, i) => ({
+        id: `lang-${now}-${i}`,
+        name: l.name,
+        level: l.level,
+      })),
+      certifications: (parsed.content.certifications ?? []).map((c, i) => ({
+        id: `cert-${now}-${i}`,
+        title: c.title,
+        issuer: c.issuer ?? '',
+        year: c.year ?? '',
+        description: c.description ?? '',
+      })),
+      sectionOrder: [...DEFAULT_SECTION_ORDER],
+    },
+    engine: 'gemini',
+    model: aiSettings.model,
+  };
+}
+
+export async function clientAnalyzeResume(
+  content: ResumeContent,
+  aiSettings: AiSettings,
+): Promise<ResumeAnalysis> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return analyzeResumeLocally(content);
+  }
+
+  const schema = {
+    type: 'object',
+    properties: {
+      overallScore: { type: 'integer' },
+      subScores: {
+        type: 'object',
+        properties: {
+          keywords: { type: 'integer' },
+          structure: { type: 'integer' },
+          clarity: { type: 'integer' },
+        },
+        required: ['keywords', 'structure', 'clarity'],
+      },
+      strengths: { type: 'array', items: { type: 'string' } },
+      suggestions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            section: {
+              type: 'string',
+              enum: [
+                'summary',
+                'experiences',
+                'skills',
+                'education',
+                'languages',
+                'certifications',
+                'geral',
+              ],
+            },
+            title: { type: 'string' },
+            reason: { type: 'string' },
+            actionText: { type: 'string' },
+          },
+          required: ['section', 'title', 'reason', 'actionText'],
+        },
+      },
+      summaryFeedback: { type: 'string' },
+    },
+    required: [
+      'overallScore',
+      'subScores',
+      'strengths',
+      'suggestions',
+      'summaryFeedback',
+    ],
+  };
+
+  type RawAnalysis = Omit<
+    ResumeAnalysis,
+    'engine' | 'model' | 'analyzedAt' | 'suggestions'
+  > & {
+    suggestions: Array<{
+      section: ResumeAnalysis['suggestions'][number]['section'];
+      title: string;
+      reason: string;
+      actionText: string;
+    }>;
+  };
+
+  const result = await callBrowserGeminiJson<RawAnalysis>({
+    apiKey,
+    model: aiSettings.model,
+    systemInstruction:
+      'Você é um consultor sênior de carreira e especialista em sistemas ATS no Brasil. Avalie o currículo de forma honesta, construtiva e prática em português do Brasil.',
+    prompt: `Analise o conteúdo de currículo abaixo (sem dados pessoais de contato) e devolva pontuação ATS, pontos fortes e sugestões acionáveis:\n\n${JSON.stringify(content)}`,
+    schema,
+  });
+
+  return {
+    overallScore: Math.max(0, Math.min(100, result.overallScore)),
+    subScores: {
+      keywords: Math.max(0, Math.min(100, result.subScores.keywords)),
+      structure: Math.max(0, Math.min(100, result.subScores.structure)),
+      clarity: Math.max(0, Math.min(100, result.subScores.clarity)),
+    },
+    strengths: result.strengths,
+    suggestions: result.suggestions.map((s, idx) => ({
+      ...s,
+      id: `sug-${Date.now()}-${idx}`,
+    })),
+    summaryFeedback: result.summaryFeedback,
+    engine: 'gemini',
+    model: aiSettings.model,
+    analyzedAt: new Date().toISOString(),
+  };
+}
+
+export async function clientAdaptResume(
+  content: ResumeContent,
+  job: JobInput,
+  aiSettings: AiSettings,
+): Promise<Omit<AdaptedResumeResult, 'id' | 'createdAt'>> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return adaptResumeLocally(content, job);
+  }
+
+  const schema = {
+    type: 'object',
+    properties: {
+      beforeScore: { type: 'integer' },
+      afterScore: { type: 'integer' },
+      subScores: {
+        type: 'object',
+        properties: {
+          keywords: { type: 'integer' },
+          structure: { type: 'integer' },
+          clarity: { type: 'integer' },
+        },
+        required: ['keywords', 'structure', 'clarity'],
+      },
+      matchedKeywords: { type: 'array', items: { type: 'string' } },
+      missingKeywords: { type: 'array', items: { type: 'string' } },
+      changesSummary: { type: 'array', items: { type: 'string' } },
+      interviewTips: { type: 'array', items: { type: 'string' } },
+      tailoredSummary: { type: 'string' },
+      tailoredSkills: { type: 'array', items: { type: 'string' } },
+      tailoredExperiences: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            role: { type: 'string' },
+            company: { type: 'string' },
+            location: { type: 'string' },
+            startDate: { type: 'string' },
+            endDate: { type: 'string' },
+            current: { type: 'boolean' },
+            bullets: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['id', 'role', 'company', 'bullets'],
+        },
+      },
+    },
+    required: [
+      'beforeScore',
+      'afterScore',
+      'subScores',
+      'matchedKeywords',
+      'missingKeywords',
+      'changesSummary',
+      'interviewTips',
+      'tailoredSummary',
+      'tailoredSkills',
+      'tailoredExperiences',
+    ],
+  };
+
+  type RawAdapted = {
+    beforeScore: number;
+    afterScore: number;
+    subScores: { keywords: number; structure: number; clarity: number };
+    matchedKeywords: string[];
+    missingKeywords: string[];
+    changesSummary: string[];
+    interviewTips: string[];
+    tailoredSummary: string;
+    tailoredSkills: string[];
+    tailoredExperiences: ResumeContent['experiences'];
+  };
+
+  const result = await callBrowserGeminiJson<RawAdapted>({
+    apiKey,
+    model: aiSettings.model,
+    systemInstruction: `Você é um estrategista de carreira e otimizador de currículos para sistemas ATS.
+REGRAS INVIOLÁVEIS:
+1. NUNCA invente empregos, empresas, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original.
+2. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}).
+3. Coloque em matchedKeywords os termos da vaga que já existem no currículo e em missingKeywords os requisitos da vaga que o candidato ainda não demonstrou (sem adicioná-los falsamente).
+4. Escreva changesSummary e interviewTips sempre em português do Brasil.`,
+    prompt: `VAGA ALVO:
+Cargo: ${job.title}
+Empresa: ${job.company}
+Modalidade: ${job.workMode || 'Não informada'}
+Idioma: ${job.language}
+Tom: ${job.tone}
+Descrição da vaga:
+${job.description.trim() ? job.description.slice(0, 12000) : `(Não informada — adapte com base nas boas práticas e requisitos típicos para o cargo "${job.title}".)`}
+
+CURRÍCULO BASE (sem dados pessoais):
+${JSON.stringify(content)}`,
+    schema,
+  });
+
+  const beforeScore = Math.max(0, Math.min(100, result.beforeScore));
+  const afterScore = Math.max(beforeScore, Math.min(100, result.afterScore));
+
+  return {
+    job,
+    tailoredContent: {
+      ...content,
+      summary: result.tailoredSummary,
+      skills: result.tailoredSkills,
+      experiences: result.tailoredExperiences.map((exp, idx) => ({
+        id: exp.id || content.experiences[idx]?.id || `exp-${idx}`,
+        role: exp.role,
+        company: exp.company,
+        location: exp.location ?? content.experiences[idx]?.location ?? '',
+        startDate: exp.startDate ?? content.experiences[idx]?.startDate ?? '',
+        endDate: exp.endDate ?? content.experiences[idx]?.endDate ?? '',
+        current: Boolean(exp.current),
+        bullets: exp.bullets,
+      })),
+    },
+    beforeScore,
+    afterScore,
+    subScores: result.subScores,
+    matchedKeywords: result.matchedKeywords,
+    missingKeywords: result.missingKeywords,
+    changesSummary: result.changesSummary,
+    interviewTips: result.interviewTips,
+    engine: 'gemini',
+    model: aiSettings.model,
+  };
+}
+
+export async function clientImproveSection(
+  section: 'summary' | 'bullets',
+  text: string,
+  instruction: string,
+  aiSettings: AiSettings,
+): Promise<{
+  improvedText: string;
+  notes: string;
+  engine: 'gemini' | 'local';
+  model?: string;
+}> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return improveSectionLocally(section, text, instruction);
+  }
+  const schema = {
+    type: 'object',
+    properties: {
+      improvedText: { type: 'string' },
+      notes: { type: 'string' },
+    },
+    required: ['improvedText', 'notes'],
+  };
+  const res = await callBrowserGeminiJson<{
+    improvedText: string;
+    notes: string;
+  }>({
+    apiKey,
+    model: aiSettings.model,
+    systemInstruction:
+      'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos.',
+    prompt: `Seção: ${section}\nInstrução: ${instruction}\nTexto:\n${text}`,
+    schema,
+  });
+  return { ...res, engine: 'gemini', model: aiSettings.model };
+}
+
+export async function clientGenerateLetter(
+  content: ResumeContent,
+  job: Pick<JobInput, 'title' | 'company' | 'description' | 'language'>,
+  tone: CoverLetter['tone'],
+  aiSettings: AiSettings,
+): Promise<Omit<CoverLetter, 'id' | 'createdAt'>> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return generateCoverLetterLocally(content, job, tone);
+  }
+  const schema = {
+    type: 'object',
+    properties: {
+      subject: { type: 'string' },
+      body: { type: 'string' },
+    },
+    required: ['subject', 'body'],
+  };
+  const res = await callBrowserGeminiJson<{ subject: string; body: string }>({
+    apiKey,
+    model: aiSettings.model,
+    systemInstruction:
+      'Escreva uma carta de apresentação autêntica e concisa (3 a 4 parágrafos) conectando experiências reais do candidato à vaga. Assine com "[Seu Nome]".',
+    prompt: `Idioma: ${job.language}. Tom: ${tone}. Cargo: ${job.title}. Empresa: ${job.company}.\nVaga: ${job.description.slice(0, 6000)}\nExperiências/Habilidades: ${JSON.stringify({ summary: content.summary, experiences: content.experiences.slice(0, 3), skills: content.skills.slice(0, 12) })}`,
+    schema,
+  });
+  return {
+    jobTitle: job.title,
+    company: job.company,
+    tone,
+    subject: res.subject,
+    body: res.body,
+    engine: 'gemini',
+    model: aiSettings.model,
+  };
+}
+
+async function fetchRemotarBrowser(query: string): Promise<ExternalJob[]> {
+  const res = await fetch(
+    `https://api.remotar.com.br/jobs?search=${encodeURIComponent(query)}&limit=8`,
+    { signal: AbortSignal.timeout(7000) },
+  );
+  if (!res.ok) throw new Error(`Remotar HTTP ${res.status}`);
+  type RemotarItem = {
+    id: number | string;
+    title?: string;
+    subtitle?: string;
+    description?: string;
+    companyDisplayName?: string | null;
+    company?: { name?: string | null } | null;
+    city?: string | null;
+    state?: string | null;
+    externalLink?: string | null;
+    createdAt?: string | null;
+  };
+  const json = (await res.json()) as { data?: RemotarItem[] };
+  return (json.data ?? []).slice(0, 8).map((item) => {
+    const cleanDesc = stripHtmlToText(
+      [item.subtitle, item.description].filter(Boolean).join('\n\n'),
+    );
+    return {
+      id: `remotar-${item.id}`,
+      source: 'remotar',
+      sourceLabel: 'Remotar',
+      title: item.title || 'Vaga Remota',
+      company:
+        item.companyDisplayName || item.company?.name || 'Empresa no Remotar',
+      location:
+        [item.city, item.state].filter(Boolean).join(', ') || 'Remoto · Brasil',
+      workMode: 'Remoto',
+      url: item.externalLink || `https://remotar.com.br/job/${item.id}`,
+      publishedAt: item.createdAt?.slice(0, 10),
+      description: cleanDesc,
+      hasFullDescription: cleanDesc.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+    };
+  });
+}
+
+async function fetchGitHubJobsBrowser(query: string): Promise<ExternalJob[]> {
+  const q = `${query} repo:frontendbr/vagas repo:backend-br/vagas repo:react-brasil/vagas repo:uxbrasil/vagas state:open`;
+  const res = await fetch(
+    `https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=8`,
+    { signal: AbortSignal.timeout(7000) },
+  );
+  if (!res.ok) throw new Error(`GitHub Vagas HTTP ${res.status}`);
+  type GhIssue = {
+    id: number;
+    title: string;
+    body?: string | null;
+    html_url: string;
+    repository_url: string;
+    created_at?: string;
+  };
+  const json = (await res.json()) as { items?: GhIssue[] };
+  return (json.items ?? []).map((issue) => {
+    const repoSlug = issue.repository_url.split('/').slice(-2).join('/');
+    const body = stripHtmlToText(issue.body ?? '').slice(0, 3000);
+    const locMatch = issue.title.match(/\[([^\]]+)\]/);
+    const companyMatch = issue.title.match(/@\s*([^\s|\-–\]]+)/);
+    return {
+      id: `gh-${issue.id}`,
+      source: 'web',
+      sourceLabel: 'GitHub Vagas BR',
+      title: issue.title,
+      company: companyMatch?.[1] || repoSlug,
+      location: locMatch?.[1] || 'Brasil',
+      workMode: normalizeWorkMode('', `${issue.title} ${body}`),
+      url: issue.html_url,
+      publishedAt: issue.created_at?.slice(0, 10),
+      description: body || issue.title,
+      hasFullDescription: body.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+    };
+  });
+}
+
+async function fetchRemotiveBrowser(query: string): Promise<ExternalJob[]> {
+  const res = await fetch(
+    `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(query)}&limit=6`,
+    { signal: AbortSignal.timeout(7000) },
+  );
+  if (!res.ok) throw new Error(`Remotive HTTP ${res.status}`);
+  type RemotiveItem = {
+    id: number | string;
+    title?: string;
+    company_name?: string;
+    candidate_required_location?: string;
+    url?: string;
+    publication_date?: string;
+    description?: string;
+  };
+  const json = (await res.json()) as { jobs?: RemotiveItem[] };
+  return (json.jobs ?? []).slice(0, 6).map((item) => {
+    const cleanDesc = stripHtmlToText(item.description ?? '');
+    return {
+      id: `remotive-${item.id}`,
+      source: 'remotive',
+      sourceLabel: 'Remotive',
+      title: item.title || 'Remote Job',
+      company: item.company_name || 'Empresa Internacional',
+      location: item.candidate_required_location || 'Remote',
+      workMode: 'Remoto',
+      url: item.url || 'https://remotive.com',
+      publishedAt: item.publication_date?.slice(0, 10),
+      description: cleanDesc,
+      hasFullDescription: cleanDesc.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+    };
+  });
+}
+
+async function fetchJobicyBrowser(): Promise<ExternalJob[]> {
+  const res = await fetch(
+    'https://jobicy.com/api/v2/remote-jobs?count=6',
+    { signal: AbortSignal.timeout(7000) },
+  );
+  if (!res.ok) throw new Error(`Jobicy HTTP ${res.status}`);
+  type JobicyItem = {
+    id: number | string;
+    jobTitle?: string;
+    companyName?: string;
+    jobGeo?: string;
+    url?: string;
+    pubDate?: string;
+    jobDescription?: string;
+  };
+  const json = (await res.json()) as { jobs?: JobicyItem[] };
+  return (json.jobs ?? []).slice(0, 6).map((item) => {
+    const cleanDesc = stripHtmlToText(item.jobDescription ?? '');
+    return {
+      id: `jobicy-${item.id}`,
+      source: 'web',
+      sourceLabel: 'Jobicy',
+      title: item.jobTitle || 'Remote Opportunity',
+      company: item.companyName || 'Global Company',
+      location: item.jobGeo || 'Remote',
+      workMode: 'Remoto',
+      url: item.url || 'https://jobicy.com',
+      publishedAt: item.pubDate?.slice(0, 10),
+      description: cleanDesc,
+      hasFullDescription: cleanDesc.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+    };
+  });
+}
+
+async function searchPortalsViaBrowserGemini(
+  apiKey: string,
+  model: GeminiModelId,
+  query: string,
+  location: string,
+): Promise<ExternalJob[]> {
+  const ai = new GoogleGenAI({ apiKey });
+  const locText = location.trim() || 'Brasil';
+  const interaction = await ai.interactions.create({
+    model,
+    store: false,
+    tools: [{ type: 'google_search' }],
+    system_instruction:
+      'Você pesquisa vagas reais abertas no Brasil usando Google Search em Gupy, LinkedIn, Indeed Brasil e CIEE. Nunca invente URLs. Retorne somente um array JSON válido.',
+    input: `Pesquise até 8 vagas reais abertas recentemente para "${query}" em "${locText}" nos portais Gupy, LinkedIn, Indeed Brasil (br.indeed.com) e CIEE.
+Responda APENAS com JSON array neste formato:
+[{"title":"...","company":"...","location":"...","portal":"gupy"|"linkedin"|"indeed"|"ciee","workMode":"Remoto"|"Híbrido"|"Presencial"|"","summary":"Resumo dos requisitos","url":"https://..."}]`,
+  });
+
+  const raw = interaction.output_text ?? '';
+  const arrMatch = stripMarkdownFences(raw).match(/\[[\s\S]*\]/);
+  if (!arrMatch) return [];
+
+  const parsed = JSON.parse(arrMatch[0]) as Array<{
+    title?: string;
+    company?: string;
+    location?: string;
+    portal?: JobSource;
+    workMode?: string;
+    summary?: string;
+    url?: string;
+  }>;
+
+  const labelMap: Record<string, string> = {
+    gupy: 'Gupy',
+    linkedin: 'LinkedIn',
+    indeed: 'Indeed',
+    ciee: 'CIEE',
+  };
+
+  return parsed
+    .filter((row) => row.title && row.url && /^https:\/\//i.test(row.url))
+    .map((row, idx) => {
+      const source: JobSource =
+        row.portal && labelMap[row.portal] ? row.portal : 'web';
+      return {
+        id: `${source}-web-${Date.now()}-${idx}`,
+        source,
+        sourceLabel: labelMap[source] || 'Web',
+        title: row.title!.trim(),
+        company: row.company?.trim() || 'Empresa contratante',
+        location: row.location?.trim() || locText,
+        workMode: normalizeWorkMode(row.workMode, row.summary),
+        url: row.url!.trim(),
+        description: row.summary?.trim() || row.title!.trim(),
+        hasFullDescription: false,
+        matchScore: 0,
+        matchedKeywords: [],
+      };
+    });
+}
+
+function buildPortalLinks(query: string, location: string): PortalQuickLink[] {
+  const q = query.trim();
+  const loc = location.trim() || 'Brasil';
+  return [
+    {
+      source: 'indeed',
+      label: 'Indeed Brasil',
+      url: `https://br.indeed.com/jobs?q=${encodeURIComponent(q)}&l=${encodeURIComponent(loc)}`,
+      note: 'Abrir busca direta filtrada no Indeed',
+    },
+    {
+      source: 'ciee',
+      label: 'CIEE',
+      url: 'https://portal.ciee.org.br/quero-uma-vaga/',
+      note: 'Portal oficial de estágios e aprendiz CIEE',
+    },
+    {
+      source: 'linkedin',
+      label: 'LinkedIn',
+      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&location=${encodeURIComponent(loc)}`,
+      note: 'Ver todas as vagas no LinkedIn',
+    },
+    {
+      source: 'gupy',
+      label: 'Gupy',
+      url: `https://portal.gupy.io/job-search/term=${encodeURIComponent(q)}`,
+      note: 'Ver todas as vagas na Gupy',
+    },
+  ];
+}
+
+export async function clientSearchJobs(
+  params: {
+    query: string;
+    location: string;
+    workMode?: ExternalJob['workMode'];
+    resumeContent?: ResumeContent;
+  },
+  aiSettings: AiSettings,
+): Promise<JobSearchResponse> {
+  const cleanQuery = params.query.trim();
+  const cleanLocation = params.location.trim() || 'Brasil';
+  const apiKey = aiSettings.apiKey.trim();
+
+  const [remotarRes, githubRes, remotiveRes, jobicyRes, geminiSearchRes] =
+    await Promise.allSettled([
+      fetchRemotarBrowser(cleanQuery),
+      fetchGitHubJobsBrowser(cleanQuery),
+      fetchRemotiveBrowser(cleanQuery),
+      fetchJobicyBrowser(),
+      apiKey
+        ? searchPortalsViaBrowserGemini(
+            apiKey,
+            aiSettings.model,
+            cleanQuery,
+            cleanLocation,
+          )
+        : Promise.resolve<ExternalJob[]>([]),
+    ]);
+
+  const sources: JobSourceStatus[] = [];
+  const buckets: ExternalJob[][] = [];
+
+  const collect = (
+    source: JobSource,
+    label: string,
+    settled: PromiseSettledResult<ExternalJob[]>,
+  ) => {
+    if (settled.status === 'fulfilled') {
+      buckets.push(settled.value);
+      sources.push({
+        source,
+        label,
+        count: settled.value.length,
+        status: 'ok',
+      });
+    } else {
+      sources.push({
+        source,
+        label,
+        count: 0,
+        status: 'error',
+        note:
+          settled.reason instanceof Error
+            ? settled.reason.message
+            : 'Indisponível no momento',
+      });
+    }
+  };
+
+  collect('remotar', 'Remotar', remotarRes);
+  collect('web', 'GitHub Vagas BR', githubRes);
+  collect('remotive', 'Remotive', remotiveRes);
+  collect('web', 'Jobicy', jobicyRes);
+
+  if (!apiKey) {
+    sources.push({
+      source: 'indeed',
+      label: 'Gupy / LinkedIn / Indeed / CIEE',
+      count: 0,
+      status: 'requires_gemini',
+      note: 'No GitHub Pages, conecte sua chave Gemini para buscar via Google Search ou use os atalhos diretos.',
+    });
+  } else {
+    collect('indeed', 'Portais via Gemini Search', geminiSearchRes);
+  }
+
+  const interleaved: ExternalJob[] = [];
+  const maxLen = Math.max(0, ...buckets.map((b) => b.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const bucket of buckets) {
+      if (bucket[i]) interleaved.push(bucket[i]);
+    }
+  }
+
+  const scored = interleaved
+    .filter((job) => !params.workMode || job.workMode === params.workMode)
+    .map((job) => {
+      const { matchScore, matchedKeywords } = scoreJobMatch(
+        `${job.title}\n${job.description}`,
+        params.resumeContent,
+      );
+      return { ...job, matchScore, matchedKeywords };
+    });
+
+  if (scored.some((j) => j.matchScore > 0)) {
+    scored.sort((a, b) => b.matchScore - a.matchScore);
+  }
+
+  return {
+    query: cleanQuery,
+    location: cleanLocation,
+    jobs: scored,
+    sources,
+    portalLinks: buildPortalLinks(cleanQuery, cleanLocation),
+    searchedAt: new Date().toISOString(),
+  };
+}

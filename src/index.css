@@ -1,0 +1,194 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 248 250 253;
+  --card: 255 255 255;
+  --ink: 11 19 36;
+  --muted: 92 107 132;
+  --line: 226 234 245;
+  --line-strong: 199 213 232;
+  --track: 237 243 251;
+  --accent: 37 99 235;
+  --accent-strong: 29 78 216;
+  --accent-soft: 232 241 255;
+  --cyan: 6 182 212;
+  --cyan-soft: 224 247 252;
+  --success: 16 152 110;
+  --success-strong: 13 122 88;
+  --success-soft: 225 247 239;
+  --info: 2 132 199;
+  --info-soft: 224 242 254;
+  --danger: 220 38 38;
+  --danger-soft: 254 226 226;
+  --warn: 180 83 9;
+  --warn-soft: 254 243 199;
+  --neutral: 100 116 139;
+  --neutral-soft: 241 245 249;
+  --on-accent: 255 255 255;
+}
+
+.dark {
+  --bg: 7 11 20;
+  --card: 13 20 35;
+  --ink: 240 246 255;
+  --muted: 148 163 184;
+  --line: 28 41 66;
+  --line-strong: 46 66 102;
+  --track: 20 30 50;
+  --accent: 59 130 246;
+  --accent-strong: 96 165 250;
+  --accent-soft: 20 42 82;
+  --cyan: 34 211 238;
+  --cyan-soft: 14 54 68;
+  --success: 52 211 153;
+  --success-strong: 110 231 183;
+  --success-soft: 15 54 44;
+  --info: 56 189 248;
+  --info-soft: 14 47 72;
+  --danger: 248 113 113;
+  --danger-soft: 66 24 30;
+  --warn: 251 191 36;
+  --warn-soft: 64 46 14;
+  --neutral: 148 163 184;
+  --neutral-soft: 30 41 59;
+  --on-accent: 7 11 20;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    background-color: rgb(var(--bg));
+    color: rgb(var(--ink));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-image: radial-gradient(
+        80% 38% at 50% -6%,
+        rgb(var(--accent) / 0.08),
+        transparent 70%
+      ),
+      radial-gradient(
+        45% 28% at 85% 4%,
+        rgb(var(--cyan) / 0.06),
+        transparent 70%
+      );
+    background-repeat: no-repeat;
+  }
+
+  .dark body {
+    background-image: radial-gradient(
+        80% 42% at 50% -6%,
+        rgb(var(--accent) / 0.16),
+        transparent 72%
+      ),
+      radial-gradient(
+        45% 28% at 85% 4%,
+        rgb(var(--cyan) / 0.1),
+        transparent 70%
+      );
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  *:focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .page-container {
+    max-width: 72rem;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .page-container {
+      padding-left: 1.5rem;
+      padding-right: 1.5rem;
+    }
+  }
+
+  .min-h-touch {
+    min-height: 44px;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-accent to-accent-strong px-4 py-2.5 text-sm font-medium text-on-accent shadow-[0_6px_18px_-6px_rgb(var(--accent)/0.5)] transition-all hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none min-h-touch;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-field border border-line-strong bg-card px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-track/60 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+  }
+
+  .btn-soft {
+    @apply inline-flex items-center justify-center gap-2 rounded-field bg-accent-soft px-4 py-2.5 text-sm font-medium text-accent-strong transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-field px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-track/70 hover:text-ink disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+  }
+
+  .field-input {
+    @apply w-full rounded-field border border-line-strong bg-card px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/75 transition-colors focus:border-accent focus:outline-none;
+  }
+
+  .editorial-card {
+    @apply rounded-card border border-line bg-card/95 shadow-[0_1px_3px_rgba(11,19,36,0.04)];
+  }
+}
+
+/* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro) */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  #printable-document {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

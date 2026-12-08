@@ -1,0 +1,1140 @@
+import { KeyboardEvent, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Eye,
+  Loader2,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  AccentPresetId,
+  AiSettings,
+  ResumeAnalysis,
+  ResumeDocument,
+  SECTION_LABELS,
+  SectionKey,
+  TemplateId,
+} from '@shared/types';
+import { ResumePreview } from '../components/resume/ResumePreview';
+import { ScoreRing } from '../components/ui/ScoreRing';
+import { analyzeResume, improveResumeSection } from '../services/api';
+
+interface ResumePageProps {
+  resume: ResumeDocument;
+  analysis: ResumeAnalysis | null;
+  aiSettings: AiSettings;
+  onUpdateResume: (
+    updater: ResumeDocument | ((prev: ResumeDocument) => ResumeDocument),
+  ) => void;
+  onSetAnalysis: (analysis: ResumeAnalysis | null) => void;
+  onOpenImport: (mode: 'pdf' | 'paste') => void;
+  onOpenAiConfig: () => void;
+  onNotify: (
+    type: 'success' | 'error' | 'info',
+    message: string,
+    undo?: { label?: string; onUndo: () => void },
+  ) => void;
+}
+
+export function ResumePage({
+  resume,
+  analysis,
+  aiSettings,
+  onUpdateResume,
+  onSetAnalysis,
+  onOpenImport,
+  onOpenAiConfig,
+  onNotify,
+}: ResumePageProps) {
+  const [rightTab, setRightTab] = useState<'analysis' | 'preview'>('analysis');
+  const [skillInput, setSkillInput] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [improvingKey, setImprovingKey] = useState<string | null>(null);
+  const [editingContact, setEditingContact] = useState(false);
+
+  const { contact, content } = resume;
+
+  const updateContact = (field: keyof typeof contact, value: string) => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      contact: { ...prev.contact, [field]: value },
+    }));
+  };
+
+  const handleAnalyze = async () => {
+    setAnalyzing(true);
+    try {
+      const res = await analyzeResume(content, aiSettings);
+      onSetAnalysis(res);
+      setRightTab('analysis');
+      onNotify(
+        'success',
+        `Análise concluída: nota ${res.overallScore} de 100 (${
+          res.engine === 'gemini' ? 'Gemini' : 'Modo Local'
+        }).`,
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao analisar currículo.',
+      );
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleImproveSummary = async () => {
+    const previousSummary = content.summary;
+    setImprovingKey('summary');
+    try {
+      const res = await improveResumeSection(
+        'summary',
+        content.summary,
+        'Deixar mais claro, forte em resultados e atraente para sistemas ATS.',
+        aiSettings,
+      );
+      onUpdateResume((prev) => ({
+        ...prev,
+        content: { ...prev.content, summary: res.improvedText },
+      }));
+      onNotify('success', 'Resumo profissional aprimorado.', {
+        label: 'Desfazer',
+        onUndo: () => {
+          onUpdateResume((prev) => ({
+            ...prev,
+            content: { ...prev.content, summary: previousSummary },
+          }));
+        },
+      });
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Falha ao melhorar o resumo.',
+      );
+    } finally {
+      setImprovingKey(null);
+    }
+  };
+
+  const handleImproveBullets = async (expId: string) => {
+    const target = content.experiences.find((e) => e.id === expId);
+    if (!target) return;
+    const previousBullets = [...target.bullets];
+    setImprovingKey(expId);
+    try {
+      const res = await improveResumeSection(
+        'bullets',
+        target.bullets.join('\n'),
+        `Cargo: ${target.role} na ${target.company}. Usar verbos de ação e destacar entregas mensuráveis.`,
+        aiSettings,
+      );
+      const nextBullets = res.improvedText
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[•\-*]\s*/, '').trim())
+        .filter(Boolean);
+      onUpdateResume((prev) => ({
+        ...prev,
+        content: {
+          ...prev.content,
+          experiences: prev.content.experiences.map((exp) =>
+            exp.id === expId ? { ...exp, bullets: nextBullets } : exp,
+          ),
+        },
+      }));
+      onNotify('success', `Conquistas de "${target.role}" aprimoradas.`, {
+        label: 'Desfazer',
+        onUndo: () => {
+          onUpdateResume((prev) => ({
+            ...prev,
+            content: {
+              ...prev.content,
+              experiences: prev.content.experiences.map((exp) =>
+                exp.id === expId ? { ...exp, bullets: previousBullets } : exp,
+              ),
+            },
+          }));
+        },
+      });
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Falha ao melhorar conquistas.',
+      );
+    } finally {
+      setImprovingKey(null);
+    }
+  };
+
+  const moveSection = (key: SectionKey, direction: -1 | 1) => {
+    const order = [...content.sectionOrder];
+    const index = order.indexOf(key);
+    const targetIndex = index + direction;
+    if (index < 0 || targetIndex < 0 || targetIndex >= order.length) return;
+    const [removed] = order.splice(index, 1);
+    order.splice(targetIndex, 0, removed);
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: { ...prev.content, sectionOrder: order },
+    }));
+  };
+
+  const addSkillFromInput = () => {
+    const items = skillInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length === 0) return;
+    const nextSkills = Array.from(new Set([...content.skills, ...items]));
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: { ...prev.content, skills: nextSkills },
+    }));
+    setSkillInput('');
+  };
+
+  const handleSkillKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      addSkillFromInput();
+    }
+  };
+
+  const addExperience = () => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        experiences: [
+          {
+            id: `exp-${Date.now()}`,
+            role: 'Novo cargo',
+            company: 'Empresa',
+            location: '',
+            startDate: 'Jan/2024',
+            endDate: 'Atual',
+            current: true,
+            bullets: ['Descreva sua principal entrega ou resultado mensurável aqui.'],
+          },
+          ...prev.content.experiences,
+        ],
+      },
+    }));
+  };
+
+  const addEducation = () => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        education: [
+          ...prev.content.education,
+          {
+            id: `edu-${Date.now()}`,
+            degree: 'Curso / Graduação',
+            institution: 'Instituição',
+            period: '2020 – 2024',
+            details: '',
+          },
+        ],
+      },
+    }));
+  };
+
+  const addLanguage = () => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        languages: [
+          ...prev.content.languages,
+          { id: `lang-${Date.now()}`, name: 'Inglês', level: 'Intermediário' },
+        ],
+      },
+    }));
+  };
+
+  const addCertification = () => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        certifications: [
+          ...prev.content.certifications,
+          {
+            id: `cert-${Date.now()}`,
+            title: 'Certificação ou Projeto',
+            issuer: 'Instituição / Plataforma',
+            year: '2025',
+            description: '',
+          },
+        ],
+      },
+    }));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="no-print flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl text-ink sm:text-3xl">Meu Currículo Base</h1>
+          <p className="mt-1 text-sm text-muted">
+            Mantenha suas experiências completas aqui. Quando você adaptar para uma vaga, usamos esta base sem inventar informações.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenImport('pdf')}
+            className="btn-secondary"
+          >
+            <Upload className="h-4 w-4" />
+            Importar PDF / texto
+          </button>
+          <button
+            type="button"
+            onClick={handleAnalyze}
+            disabled={analyzing}
+            className="btn-primary"
+          >
+            {analyzing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+            Analisar currículo
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Coluna Esquerda — Editor estruturado (oculta na impressão) */}
+        <div className="no-print space-y-5 lg:col-span-6">
+          {/* Cabeçalho extraído do currículo (recolhido quando já preenchido) */}
+          <section className="editorial-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xl text-ink">
+                  {contact.fullName || 'Cabeçalho do currículo'}
+                </h2>
+                {!editingContact && (contact.fullName || contact.email) && (
+                  <p className="mt-0.5 text-xs text-muted">
+                    {[
+                      contact.headline,
+                      contact.location,
+                      contact.email,
+                      contact.phone,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Extraído automaticamente do seu currículo'}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-[11px] font-medium text-success-strong">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Privado (não vai para a IA)
+                </span>
+                {(contact.fullName || contact.email) && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingContact((prev) => !prev)}
+                    className="btn-secondary min-h-0 px-3 py-1.5 text-xs"
+                  >
+                    {editingContact ? 'Concluir' : 'Editar contato'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {(editingContact || (!contact.fullName && !contact.email)) && (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Nome completo
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.fullName}
+                    onChange={(e) => updateContact('fullName', e.target.value)}
+                    placeholder="Ex.: Lucas Almeida Ferreira"
+                    className="field-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Título / Área de atuação
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.headline}
+                    onChange={(e) => updateContact('headline', e.target.value)}
+                    placeholder="Ex.: Auxiliar Administrativo"
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    E-mail
+                  </label>
+                  <input
+                    type="email"
+                    value={contact.email}
+                    onChange={(e) => updateContact('email', e.target.value)}
+                    placeholder="voce@exemplo.com.br"
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Telefone / WhatsApp
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.phone}
+                    onChange={(e) => updateContact('phone', e.target.value)}
+                    placeholder="(11) 99999-9999"
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Cidade e estado
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.location}
+                    onChange={(e) => updateContact('location', e.target.value)}
+                    placeholder="São Paulo, SP"
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    LinkedIn
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.linkedin}
+                    onChange={(e) => updateContact('linkedin', e.target.value)}
+                    placeholder="linkedin.com/in/seu-perfil"
+                    className="field-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Portfólio / GitHub (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={contact.portfolio}
+                    onChange={(e) => updateContact('portfolio', e.target.value)}
+                    placeholder="github.com/seu-usuario"
+                    className="field-input"
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Resumo profissional */}
+          <section className="editorial-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl text-ink">Resumo profissional</h2>
+              <button
+                type="button"
+                onClick={handleImproveSummary}
+                disabled={improvingKey === 'summary'}
+                className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+              >
+                {improvingKey === 'summary' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                Melhorar com IA
+              </button>
+            </div>
+            <textarea
+              rows={4}
+              value={content.summary}
+              onChange={(e) =>
+                onUpdateResume((prev) => ({
+                  ...prev,
+                  content: { ...prev.content, summary: e.target.value },
+                }))
+              }
+              placeholder="Escreva em 3 ou 4 linhas seu perfil, tempo de experiência, principais especialidades e impacto gerado..."
+              className="field-input mt-3 resize-y leading-relaxed"
+            />
+          </section>
+
+          {/* Experiências */}
+          <section className="editorial-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xl text-ink">Experiências profissionais</h2>
+              <button
+                type="button"
+                onClick={addExperience}
+                className="btn-secondary min-h-0 px-3 py-1.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Adicionar
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {content.experiences.length === 0 && (
+                <p className="rounded-field border border-dashed border-line-strong p-4 text-center text-xs text-muted">
+                  Nenhuma experiência adicionada ainda. Clique em “Adicionar” acima ou importe um PDF.
+                </p>
+              )}
+
+              {content.experiences.map((exp, idx) => (
+                <div
+                  key={exp.id}
+                  className="space-y-3 rounded-card-sm border border-line bg-track/20 p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted">
+                      Experiência #{idx + 1}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleImproveBullets(exp.id)}
+                        disabled={improvingKey === exp.id}
+                        className="btn-soft min-h-0 px-2.5 py-1 text-xs"
+                      >
+                        {improvingKey === exp.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        Melhorar conquistas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateResume((prev) => ({
+                            ...prev,
+                            content: {
+                              ...prev.content,
+                              experiences: prev.content.experiences.filter(
+                                (item) => item.id !== exp.id,
+                              ),
+                            },
+                          }))
+                        }
+                        className="rounded p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
+                        title="Remover experiência"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={exp.role}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id ? { ...item, role: e.target.value } : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Cargo"
+                      className="field-input"
+                    />
+                    <input
+                      type="text"
+                      value={exp.company}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id ? { ...item, company: e.target.value } : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Empresa"
+                      className="field-input"
+                    />
+                    <input
+                      type="text"
+                      value={exp.startDate}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id
+                                ? { ...item, startDate: e.target.value }
+                                : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Início (ex.: Mar/2023)"
+                      className="field-input"
+                    />
+                    <input
+                      type="text"
+                      value={exp.endDate}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id
+                                ? {
+                                    ...item,
+                                    endDate: e.target.value,
+                                    current: /atual/i.test(e.target.value),
+                                  }
+                                : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Fim (ou Atual)"
+                      className="field-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-muted">
+                      Principais entregas e resultados (um tópico por linha)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={exp.bullets.join('\n')}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id
+                                ? {
+                                    ...item,
+                                    bullets: e.target.value.split('\n'),
+                                  }
+                                : item,
+                            ),
+                          },
+                        }))
+                      }
+                      className="field-input resize-y text-xs leading-relaxed"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Habilidades */}
+          <section className="editorial-card p-5">
+            <h2 className="text-xl text-ink">Habilidades e ferramentas</h2>
+            <div className="mt-3 flex gap-2">
+              <input
+                type="text"
+                value={skillInput}
+                onChange={(e) => setSkillInput(e.target.value)}
+                onKeyDown={handleSkillKeyDown}
+                placeholder="Digite uma habilidade e pressione Enter (ex.: TypeScript, SQL)"
+                className="field-input"
+              />
+              <button
+                type="button"
+                onClick={addSkillFromInput}
+                className="btn-secondary shrink-0"
+              >
+                Incluir
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {content.skills.map((skill) => (
+                <span
+                  key={skill}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-track/60 px-3 py-1 text-xs font-medium text-ink"
+                >
+                  {skill}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateResume((prev) => ({
+                        ...prev,
+                        content: {
+                          ...prev.content,
+                          skills: prev.content.skills.filter((s) => s !== skill),
+                        },
+                      }))
+                    }
+                    className="text-muted hover:text-danger"
+                    aria-label={`Remover ${skill}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </section>
+
+          {/* Formação, Idiomas & Certificações */}
+          <section className="editorial-card space-y-5 p-5">
+            <div>
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl text-ink">Formação acadêmica</h2>
+                <button
+                  type="button"
+                  onClick={addEducation}
+                  className="btn-secondary min-h-0 px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Adicionar
+                </button>
+              </div>
+              <div className="mt-3 space-y-2.5">
+                {content.education.map((edu) => (
+                  <div
+                    key={edu.id}
+                    className="grid grid-cols-1 gap-2 rounded-field border border-line p-3 sm:grid-cols-12"
+                  >
+                    <input
+                      type="text"
+                      value={edu.degree}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            education: prev.content.education.map((item) =>
+                              item.id === edu.id ? { ...item, degree: e.target.value } : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Curso"
+                      className="field-input sm:col-span-5"
+                    />
+                    <input
+                      type="text"
+                      value={edu.institution}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            education: prev.content.education.map((item) =>
+                              item.id === edu.id
+                                ? { ...item, institution: e.target.value }
+                                : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Instituição"
+                      className="field-input sm:col-span-4"
+                    />
+                    <div className="flex gap-1.5 sm:col-span-3">
+                      <input
+                        type="text"
+                        value={edu.period}
+                        onChange={(e) =>
+                          onUpdateResume((prev) => ({
+                            ...prev,
+                            content: {
+                              ...prev.content,
+                              education: prev.content.education.map((item) =>
+                                item.id === edu.id ? { ...item, period: e.target.value } : item,
+                              ),
+                            },
+                          }))
+                        }
+                        placeholder="Período"
+                        className="field-input"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateResume((prev) => ({
+                            ...prev,
+                            content: {
+                              ...prev.content,
+                              education: prev.content.education.filter((i) => i.id !== edu.id),
+                            },
+                          }))
+                        }
+                        className="rounded px-2 text-muted hover:text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg text-ink">Idiomas</h3>
+                <button
+                  type="button"
+                  onClick={addLanguage}
+                  className="btn-secondary min-h-0 px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Adicionar
+                </button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {content.languages.map((lang) => (
+                  <div key={lang.id} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={lang.name}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            languages: prev.content.languages.map((item) =>
+                              item.id === lang.id ? { ...item, name: e.target.value } : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Idioma"
+                      className="field-input"
+                    />
+                    <input
+                      type="text"
+                      value={lang.level}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            languages: prev.content.languages.map((item) =>
+                              item.id === lang.id ? { ...item, level: e.target.value } : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Nível (ex.: Avançado C1)"
+                      className="field-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            languages: prev.content.languages.filter((i) => i.id !== lang.id),
+                          },
+                        }))
+                      }
+                      className="rounded p-2 text-muted hover:text-danger"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg text-ink">Projetos e certificações</h3>
+                <button
+                  type="button"
+                  onClick={addCertification}
+                  className="btn-secondary min-h-0 px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Adicionar
+                </button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {content.certifications.map((cert) => (
+                  <div
+                    key={cert.id}
+                    className="grid grid-cols-1 gap-2 rounded-field border border-line p-3 sm:grid-cols-12"
+                  >
+                    <input
+                      type="text"
+                      value={cert.title}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            certifications: prev.content.certifications.map((i) =>
+                              i.id === cert.id ? { ...i, title: e.target.value } : i,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Título"
+                      className="field-input sm:col-span-5"
+                    />
+                    <input
+                      type="text"
+                      value={cert.issuer}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            certifications: prev.content.certifications.map((i) =>
+                              i.id === cert.id ? { ...i, issuer: e.target.value } : i,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Emissor"
+                      className="field-input sm:col-span-4"
+                    />
+                    <div className="flex gap-1.5 sm:col-span-3">
+                      <input
+                        type="text"
+                        value={cert.year}
+                        onChange={(e) =>
+                          onUpdateResume((prev) => ({
+                            ...prev,
+                            content: {
+                              ...prev.content,
+                              certifications: prev.content.certifications.map((i) =>
+                                i.id === cert.id ? { ...i, year: e.target.value } : i,
+                              ),
+                            },
+                          }))
+                        }
+                        placeholder="Ano"
+                        className="field-input"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateResume((prev) => ({
+                            ...prev,
+                            content: {
+                              ...prev.content,
+                              certifications: prev.content.certifications.filter(
+                                (i) => i.id !== cert.id,
+                              ),
+                            },
+                          }))
+                        }
+                        className="rounded px-2 text-muted hover:text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Ordem das seções */}
+          <section className="editorial-card p-5">
+            <h3 className="text-lg text-ink">Ordem das seções no PDF</h3>
+            <div className="mt-3 space-y-1.5">
+              {content.sectionOrder.map((key, idx) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between rounded-field border border-line px-3 py-2 text-sm"
+                >
+                  <span className="text-ink">{SECTION_LABELS[key]}</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveSection(key, -1)}
+                      className="rounded p-1 text-muted hover:bg-track hover:text-ink disabled:opacity-35"
+                      aria-label={`Subir ${SECTION_LABELS[key]}`}
+                    >
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === content.sectionOrder.length - 1}
+                      onClick={() => moveSection(key, 1)}
+                      className="rounded p-1 text-muted hover:bg-track hover:text-ink disabled:opacity-35"
+                      aria-label={`Descer ${SECTION_LABELS[key]}`}
+                    >
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Coluna Direita — Nota ATS & Prévia do PDF */}
+        <div className="space-y-4 lg:sticky lg:top-20 lg:col-span-6">
+          <div className="no-print flex rounded-field border border-line bg-track p-1">
+            <button
+              type="button"
+              onClick={() => setRightTab('analysis')}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors ${
+                rightTab === 'analysis'
+                  ? 'bg-card text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Sparkles className="h-4 w-4 text-accent" />
+              Nota & Dicas ATS
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('preview')}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors ${
+                rightTab === 'preview'
+                  ? 'bg-card text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Eye className="h-4 w-4 text-accent" />
+              Prévia do PDF
+            </button>
+          </div>
+
+          {rightTab === 'analysis' && (
+            <div className="no-print editorial-card space-y-5 p-6">
+              {!analysis ? (
+                <div className="py-6 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent-strong">
+                    <Sparkles className="h-6 w-6" />
+                  </div>
+                  <h2 className="mt-3 text-xl text-ink">
+                    Avalie seu currículo antes de enviar
+                  </h2>
+                  <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
+                    Analisamos clareza, estrutura e palavras-chave para mostrar onde sua nota pode subir.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAnalyze}
+                    disabled={analyzing}
+                    className="btn-primary mt-4"
+                  >
+                    {analyzing ? 'Analisando...' : 'Calcular nota do currículo'}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl text-ink">Diagnóstico do currículo</h2>
+                    <button
+                      type="button"
+                      onClick={onOpenAiConfig}
+                      className="rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-muted hover:border-accent hover:text-ink"
+                    >
+                      {analysis.engine === 'gemini'
+                        ? `Motor: Gemini (${analysis.model})`
+                        : 'Modo Local · Conectar Gemini'}
+                    </button>
+                  </div>
+
+                  <ScoreRing
+                    score={analysis.overallScore}
+                    subScores={analysis.subScores}
+                  />
+
+                  <p className="rounded-field border border-line bg-track/40 p-3.5 text-sm text-ink">
+                    {analysis.summaryFeedback}
+                  </p>
+
+                  {analysis.strengths.length > 0 && (
+                    <div>
+                      <h3 className="text-base text-ink">Pontos fortes</h3>
+                      <ul className="mt-2 space-y-1.5">
+                        {analysis.strengths.map((item, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-2 text-xs leading-relaxed text-ink"
+                          >
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {analysis.suggestions.length > 0 && (
+                    <div>
+                      <h3 className="text-base text-ink">O que vale melhorar</h3>
+                      <div className="mt-2 space-y-2.5">
+                        {analysis.suggestions.map((sug) => (
+                          <div
+                            key={sug.id}
+                            className="rounded-card-sm border border-line p-3.5"
+                          >
+                            <div className="text-sm font-medium text-ink">
+                              {sug.title}
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-muted">
+                              {sug.reason}
+                            </p>
+                            <div className="mt-2 text-xs font-medium text-accent-strong">
+                              → {sug.actionText}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          <div className={rightTab === 'preview' ? 'block' : 'hidden print:block'}>
+            <ResumePreview
+              contact={contact}
+              content={content}
+              template={resume.template}
+              accent={resume.accent}
+              onChangeTemplate={(template: TemplateId) =>
+                onUpdateResume((prev) => ({ ...prev, template }))
+              }
+              onChangeAccent={(accent: AccentPresetId) =>
+                onUpdateResume((prev) => ({ ...prev, accent }))
+              }
+              onToggleIncludeExperiences={(include) =>
+                onUpdateResume((prev) => ({
+                  ...prev,
+                  content: { ...prev.content, includeExperiences: include },
+                }))
+              }
+              onNotify={onNotify}
+              fileNameBase={contact.fullName || 'meu-curriculo'}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

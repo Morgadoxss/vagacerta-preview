@@ -1,0 +1,271 @@
+export type TemplateId =
+  | 'lateral'
+  | 'executivo'
+  | 'futurista'
+  | 'timeline'
+  | 'criativo'
+  | 'suico'
+  | 'editorial'
+  | 'cards'
+  | 'faixa'
+  | 'industrial'
+  | 'academico'
+  | 'bicolor'
+  | 'moderno'
+  | 'classico'
+  | 'compacto'
+  | 'minimalista';
+
+export type AccentPresetId =
+  | 'azul'
+  | 'marinho'
+  | 'esmeralda'
+  | 'roxo'
+  | 'grafite'
+  | 'borgonha'
+  | 'terracota'
+  | 'petroleo';
+
+export type SectionKey =
+  | 'summary'
+  | 'experiences'
+  | 'skills'
+  | 'education'
+  | 'languages'
+  | 'certifications';
+
+export type ApplicationStatus =
+  | 'preparacao'
+  | 'enviada'
+  | 'entrevista'
+  | 'oferta'
+  | 'recusada';
+
+export type AiEngine = 'gemini' | 'local';
+
+export type GeminiModelId =
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-carbon'
+  | 'gemini-3.5-flash-lite';
+
+export interface ContactInfo {
+  fullName: string;
+  headline: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin: string;
+  portfolio: string;
+}
+
+export interface ExperienceItem {
+  id: string;
+  role: string;
+  company: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  current: boolean;
+  bullets: string[];
+}
+
+export interface EducationItem {
+  id: string;
+  degree: string;
+  institution: string;
+  period: string;
+  details?: string;
+}
+
+export interface LanguageItem {
+  id: string;
+  name: string;
+  level: string;
+}
+
+export interface ProjectOrCertItem {
+  id: string;
+  title: string;
+  issuer: string;
+  year: string;
+  description: string;
+}
+
+export interface ResumeContent {
+  summary: string;
+  experiences: ExperienceItem[];
+  education: EducationItem[];
+  skills: string[];
+  languages: LanguageItem[];
+  certifications: ProjectOrCertItem[];
+  sectionOrder: SectionKey[];
+  includeExperiences?: boolean;
+}
+
+export interface ResumeDocument {
+  id: string;
+  name: string;
+  updatedAt: string;
+  contact: ContactInfo;
+  content: ResumeContent;
+  template: TemplateId;
+  accent: AccentPresetId;
+}
+
+export interface SubScores {
+  keywords: number;
+  structure: number;
+  clarity: number;
+}
+
+export interface AnalysisSuggestion {
+  id: string;
+  section: SectionKey | 'geral';
+  title: string;
+  reason: string;
+  actionText: string;
+}
+
+export interface ResumeAnalysis {
+  overallScore: number;
+  subScores: SubScores;
+  strengths: string[];
+  suggestions: AnalysisSuggestion[];
+  summaryFeedback: string;
+  engine: AiEngine;
+  model?: string;
+  analyzedAt: string;
+}
+
+export interface JobInput {
+  title: string;
+  company: string;
+  location: string;
+  workMode: 'Remoto' | 'Híbrido' | 'Presencial' | '';
+  url?: string;
+  description: string;
+  language: 'pt-BR' | 'en' | 'es';
+  tone: 'equilibrado' | 'executivo' | 'tecnico' | 'criativo';
+}
+
+export interface AdaptedResumeResult {
+  id: string;
+  createdAt: string;
+  job: JobInput;
+  tailoredHeadline?: string;
+  tailoredContent: ResumeContent;
+  template?: TemplateId;
+  accent?: AccentPresetId;
+  beforeScore: number;
+  afterScore: number;
+  subScores: SubScores;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  changesSummary: string[];
+  interviewTips: string[];
+  engine: AiEngine;
+  model?: string;
+}
+
+export interface CoverLetter {
+  id: string;
+  createdAt: string;
+  adaptedId?: string;
+  jobTitle: string;
+  company: string;
+  tone: 'profissional' | 'caloroso' | 'direto';
+  subject: string;
+  body: string;
+  engine: AiEngine;
+  model?: string;
+}
+
+export interface ApplicationRecord {
+  id: string;
+  company: string;
+  role: string;
+  location: string;
+  workMode: 'Remoto' | 'Híbrido' | 'Presencial' | '';
+  url: string;
+  status: ApplicationStatus;
+  matchScore: number;
+  sentDate: string;
+  followUpDate: string;
+  notes: string;
+  adaptedResumeId?: string;
+  coverLetterId?: string;
+  updatedAt: string;
+}
+
+export interface AiSettings {
+  apiKey: string;
+  model: GeminiModelId;
+}
+
+export type JobSource =
+  | 'gupy'
+  | 'linkedin'
+  | 'remotar'
+  | 'remotive'
+  | 'indeed'
+  | 'ciee'
+  | 'web';
+
+export interface ExternalJob {
+  id: string;
+  source: JobSource;
+  sourceLabel: string;
+  title: string;
+  company: string;
+  location: string;
+  workMode: 'Remoto' | 'Híbrido' | 'Presencial' | '';
+  url: string;
+  publishedAt?: string;
+  description: string;
+  hasFullDescription: boolean;
+  matchScore: number;
+  matchedKeywords: string[];
+  externalId?: string;
+}
+
+export interface JobSourceStatus {
+  source: JobSource;
+  label: string;
+  count: number;
+  status: 'ok' | 'requires_gemini' | 'error';
+  note?: string;
+}
+
+export interface PortalQuickLink {
+  source: JobSource;
+  label: string;
+  url: string;
+  note: string;
+}
+
+export interface JobSearchResponse {
+  query: string;
+  location: string;
+  jobs: ExternalJob[];
+  sources: JobSourceStatus[];
+  portalLinks: PortalQuickLink[];
+  searchedAt: string;
+}
+
+export const DEFAULT_SECTION_ORDER: SectionKey[] = [
+  'summary',
+  'experiences',
+  'skills',
+  'education',
+  'languages',
+  'certifications',
+];
+
+export const SECTION_LABELS: Record<SectionKey, string> = {
+  summary: 'Resumo profissional',
+  experiences: 'Experiência profissional',
+  skills: 'Habilidades e ferramentas',
+  education: 'Formação acadêmica',
+  languages: 'Idiomas',
+  certifications: 'Projetos e certificações',
+};
