@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Briefcase,
   Download,
   FileText,
@@ -18,6 +19,7 @@ import {
   AdaptedResumeResult,
   ApplicationRecord,
   ExternalJob,
+  JobAlert,
   JobInput,
 } from '@shared/types';
 import { ResumeImportModal } from './components/resume/ResumeImportModal';
@@ -27,6 +29,7 @@ import { AppTab, useAppState } from './hooks/useAppState';
 import { useAuth } from './hooks/useAuth';
 import { AdaptPage } from './pages/AdaptPage';
 import { AdminPage } from './pages/AdminPage';
+import { AlertsPage } from './pages/AlertsPage';
 import { ApplicationsPage } from './pages/ApplicationsPage';
 import { HomePage } from './pages/HomePage';
 import { JobsPage } from './pages/JobsPage';
@@ -35,6 +38,16 @@ import { LoginPage } from './pages/LoginPage';
 import { ResumePage } from './pages/ResumePage';
 import { checkApiHealth, fetchExternalJobDetails } from './services/api';
 import { fetchServerUserData, saveServerUserData } from './services/auth';
+import {
+  checkMyAlerts,
+  createAlert,
+  deleteAlert,
+  fetchAlerts,
+  fetchSavedJobs,
+  removeSavedJobServer,
+  saveJobServer,
+  updateAlert,
+} from './services/jobsData';
 
 const NAV_ITEMS: Array<{
   id: AppTab;
@@ -47,6 +60,7 @@ const NAV_ITEMS: Array<{
   { id: 'adaptar', label: 'Adaptar', icon: Wand2 },
   { id: 'cartas', label: 'Cartas', icon: Mail },
   { id: 'candidaturas', label: 'Candidaturas', icon: Briefcase },
+  { id: 'alertas', label: 'Alertas', icon: Bell },
 ];
 
 export function App() {
@@ -72,6 +86,11 @@ export function App() {
     removeCoverLetter,
     upsertApplication,
     removeApplication,
+    toggleSavedJob,
+    setSavedJobs,
+    upsertAlert,
+    removeAlert,
+    setAlerts,
     setAiSettings,
     loadSampleProfile,
     exportBackupJson,
@@ -133,6 +152,8 @@ export function App() {
             adaptedResumes: serverData.adaptedResumes as never,
             coverLetters: serverData.coverLetters as never,
             applications: serverData.applications as never,
+            savedJobs: state.savedJobs,
+            alerts: state.alerts,
             aiSettings: state.aiSettings,
           });
         } else {
@@ -142,6 +163,34 @@ export function App() {
             coverLetters: state.coverLetters,
             applications: state.applications,
           });
+        }
+        // Vagas salvas e alertas: o servidor manda quando tem; se o
+        // servidor está vazio e o navegador tem, sobe o que está local.
+        try {
+          const [serverSaved, serverAlerts] = await Promise.all([
+            fetchSavedJobs(auth.token as string),
+            fetchAlerts(auth.token as string),
+          ]);
+          if (serverSaved.savedJobs.length > 0) {
+            setSavedJobs(serverSaved.savedJobs);
+          } else {
+            for (const s of state.savedJobs) {
+              await saveJobServer(auth.token as string, s.job).catch(() => {});
+            }
+          }
+          if (serverAlerts.alerts.length > 0) {
+            setAlerts(serverAlerts.alerts);
+          } else {
+            for (const a of state.alerts) {
+              await createAlert(auth.token as string, {
+                query: a.query,
+                location: a.location,
+                minSalary: a.minSalary,
+              }).catch(() => {});
+            }
+          }
+        } catch {
+          // sem servidor: segue só com os dados locais da conta
         }
       } catch {
         // sem servidor de dados: segue só com os dados locais da conta
@@ -297,6 +346,89 @@ export function App() {
     notify('success', `"${externalJob.title}" salva em Candidaturas.`);
   };
 
+  const handleToggleSaveJob = useCallback(
+    async (job: ExternalJob) => {
+      const already = state.savedJobs.some((s) => s.job.id === job.id);
+      toggleSavedJob(job);
+      notify(
+        'success',
+        already ? 'Vaga removida das salvas.' : 'Vaga salva! Veja na aba Salvas.',
+      );
+      if (!auth.token) return; // modo local: fica só no navegador
+      try {
+        if (already) {
+          await removeSavedJobServer(auth.token, job.id);
+        } else {
+          await saveJobServer(auth.token, job);
+        }
+      } catch {
+        notify(
+          'error',
+          'Não foi possível sincronizar a vaga salva com o servidor — ela ficou só neste navegador.',
+        );
+      }
+    },
+    [state.savedJobs, auth.token, toggleSavedJob, notify],
+  );
+
+  const handleCreateAlert = useCallback(
+    async (payload: { query: string; location: string; minSalary: number }) => {
+      if (!auth.token) {
+        // Modo local: alerta só neste navegador (sem envio de e-mail).
+        upsertAlert({
+          id: `alr-local-${Date.now().toString(36)}`,
+          ...payload,
+          active: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      const { alert } = await createAlert(auth.token, payload);
+      upsertAlert(alert);
+    },
+    [auth.token, upsertAlert],
+  );
+
+  const handleToggleAlert = useCallback(
+    async (alert: JobAlert) => {
+      const next = { ...alert, active: !alert.active };
+      upsertAlert(next);
+      if (!auth.token) return;
+      try {
+        const { alert: saved } = await updateAlert(auth.token, alert.id, {
+          active: next.active,
+        });
+        upsertAlert(saved);
+      } catch {
+        upsertAlert(alert);
+        notify('error', 'Não foi possível atualizar o alerta no servidor.');
+      }
+    },
+    [auth.token, upsertAlert, notify],
+  );
+
+  const handleDeleteAlert = useCallback(
+    async (id: string) => {
+      removeAlert(id);
+      if (!auth.token) return;
+      try {
+        await deleteAlert(auth.token, id);
+      } catch {
+        notify('error', 'Não foi possível excluir o alerta no servidor.');
+      }
+    },
+    [auth.token, removeAlert, notify],
+  );
+
+  const handleCheckAlerts = useCallback(async (): Promise<string> => {
+    if (!auth.token) {
+      throw new Error('Entre com uma conta para verificar alertas por e-mail.');
+    }
+    const result = await checkMyAlerts(auth.token);
+    return result.message;
+  }, [auth.token]);
+
   const handleExportBackup = () => {
     const json = exportBackupJson();
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
@@ -336,6 +468,7 @@ export function App() {
     return (
       <LoginPage
         backendAvailable={auth.backendAvailable}
+        googleError={auth.googleError}
         onAuthenticated={(user, token) => auth.signIn(user, token)}
         onEnterLocalMode={auth.enterLocalMode}
       />
@@ -492,11 +625,24 @@ export function App() {
             resume={state.resume}
             hasResumeContent={hasResumeContent}
             aiSettings={state.aiSettings}
+            savedJobs={state.savedJobs}
             onAdaptFromExternalJob={handleAdaptFromExternalJob}
             onSaveJobToApplications={handleSaveExternalJob}
+            onToggleSaveJob={handleToggleSaveJob}
             onOpenAiConfig={() => setAiModalOpen(true)}
             onOpenImport={() => handleOpenImport('pdf')}
             onUseSampleProfile={handleUseSample}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'alertas' && (
+          <AlertsPage
+            alerts={state.alerts}
+            onCreateAlert={handleCreateAlert}
+            onToggleAlert={handleToggleAlert}
+            onDeleteAlert={handleDeleteAlert}
+            onCheckAlerts={handleCheckAlerts}
             onNotify={notify}
           />
         )}

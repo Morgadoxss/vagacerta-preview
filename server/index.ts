@@ -28,6 +28,8 @@ import {
   parseResumeLocally,
 } from './localEngine.js';
 import { registerAuthRoutes } from './auth.js';
+import { registerGoogleAuthRoutes, isGoogleConfigured } from './googleAuth.js';
+import { registerJobsDataRoutes } from './jobsData.js';
 import { registerUserDataRoutes } from './userData.js';
 
 dotenv.config();
@@ -40,7 +42,10 @@ app.use(express.json({ limit: '2mb' }));
 
 // Login com código por e-mail + dados por usuário + painel do dono.
 registerAuthRoutes(app);
+registerGoogleAuthRoutes(app);
 registerUserDataRoutes(app);
+// Vagas salvas e alertas de vaga nova por e-mail.
+registerJobsDataRoutes(app);
 
 function resolveRequestAi(req: Request) {
   const headerKey = req.header('x-gemini-api-key')?.trim();
@@ -165,6 +170,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     envKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    googleConfigured: isGoogleConfigured(),
     defaultModel: resolveModel(),
   });
 });

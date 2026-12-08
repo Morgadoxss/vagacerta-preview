@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ShieldAlert, Users } from 'lucide-react';
+import { BellRing, Loader2, ShieldAlert, Users } from 'lucide-react';
 import {
   fetchAdminStats,
   fetchAdminUsers,
   type AdminUserRow,
 } from '../services/auth';
+import { checkAllAlertsAdmin } from '../services/jobsData';
 
 interface AdminPageProps {
   token: string;
@@ -33,6 +34,23 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [checkingAlerts, setCheckingAlerts] = useState(false);
+  const [alertsResult, setAlertsResult] = useState('');
+
+  const handleCheckAllAlerts = async () => {
+    setCheckingAlerts(true);
+    try {
+      const result = await checkAllAlertsAdmin(token);
+      setAlertsResult(result.message);
+      onNotify('success', result.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível verificar os alertas.';
+      setAlertsResult(msg);
+      onNotify('error', msg);
+    } finally {
+      setCheckingAlerts(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +90,42 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
           candidaturas de ninguém, nem senhas ou códigos.
         </p>
       </div>
+
+      <section className="editorial-card space-y-2 p-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <BellRing className="h-4 w-4 text-accent" />
+          Alertas de vagas de todos os usuários
+        </h2>
+        <p className="text-xs text-muted">
+          Verifica os alertas ativos de todos os usuários e envia e-mail só
+          para quem tem vaga nova (cada vaga é avisada uma única vez).
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleCheckAllAlerts}
+            disabled={checkingAlerts}
+            className="btn-secondary"
+          >
+            {checkingAlerts ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Verificando...
+              </>
+            ) : (
+              <>
+                <BellRing className="h-4 w-4" />
+                Verificar alertas de todos agora
+              </>
+            )}
+          </button>
+          {alertsResult && (
+            <p className="text-xs font-medium text-ink" aria-live="polite">
+              {alertsResult}
+            </p>
+          )}
+        </div>
+      </section>
 
       {stats && (
         <section className="grid grid-cols-3 gap-3">

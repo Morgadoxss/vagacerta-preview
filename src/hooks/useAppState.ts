@@ -5,8 +5,10 @@ import {
   ApplicationRecord,
   CoverLetter,
   GeminiModelId,
+  JobAlert,
   ResumeAnalysis,
   ResumeDocument,
+  SavedJob,
 } from '@shared/types';
 import { getAccentPreset, getTemplateMeta } from '@shared/resumeThemes';
 import {
@@ -32,6 +34,7 @@ export type AppTab =
   | 'adaptar'
   | 'cartas'
   | 'candidaturas'
+  | 'alertas'
   | 'usuarios';
 export type ThemeMode = 'light' | 'dark';
 
@@ -41,6 +44,8 @@ export interface PersistedState {
   adaptedResumes: AdaptedResumeResult[];
   coverLetters: CoverLetter[];
   applications: ApplicationRecord[];
+  savedJobs: SavedJob[];
+  alerts: JobAlert[];
   aiSettings: AiSettings;
 }
 
@@ -50,6 +55,8 @@ const DEFAULT_PERSISTED_STATE: PersistedState = {
   adaptedResumes: [],
   coverLetters: [],
   applications: [],
+  savedJobs: [],
+  alerts: [],
   aiSettings: {
     apiKey: '',
     model: 'gemini-4-hydrogen',
@@ -84,6 +91,8 @@ function loadInitialState(storageKey: string): PersistedState {
       adaptedResumes: Array.isArray(parsed.adaptedResumes) ? parsed.adaptedResumes : [],
       coverLetters: Array.isArray(parsed.coverLetters) ? parsed.coverLetters : [],
       applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+      savedJobs: Array.isArray(parsed.savedJobs) ? parsed.savedJobs : [],
+      alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
       aiSettings: {
         apiKey: parsed.aiSettings?.apiKey ?? '',
         model: normalizedModel,
@@ -238,6 +247,52 @@ export function useAppState(storageKey: string) {
     setState((prev) => ({ ...prev, aiSettings }));
   }, []);
 
+  const toggleSavedJob = useCallback((job: SavedJob['job']) => {
+    setState((prev) => {
+      const exists = prev.savedJobs.some((s) => s.job.id === job.id);
+      return {
+        ...prev,
+        savedJobs: exists
+          ? prev.savedJobs.filter((s) => s.job.id !== job.id)
+          : [
+              {
+                id: `svd-${Date.now().toString(36)}`,
+                job,
+                savedAt: new Date().toISOString(),
+              },
+              ...prev.savedJobs,
+            ],
+      };
+    });
+  }, []);
+
+  const setSavedJobs = useCallback((savedJobs: SavedJob[]) => {
+    setState((prev) => ({ ...prev, savedJobs }));
+  }, []);
+
+  const upsertAlert = useCallback((alert: JobAlert) => {
+    setState((prev) => {
+      const exists = prev.alerts.some((a) => a.id === alert.id);
+      return {
+        ...prev,
+        alerts: exists
+          ? prev.alerts.map((a) => (a.id === alert.id ? alert : a))
+          : [alert, ...prev.alerts],
+      };
+    });
+  }, []);
+
+  const removeAlert = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      alerts: prev.alerts.filter((a) => a.id !== id),
+    }));
+  }, []);
+
+  const setAlerts = useCallback((alerts: JobAlert[]) => {
+    setState((prev) => ({ ...prev, alerts }));
+  }, []);
+
   const loadSampleProfile = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -286,6 +341,11 @@ export function useAppState(storageKey: string) {
     removeCoverLetter,
     upsertApplication,
     removeApplication,
+    toggleSavedJob,
+    setSavedJobs,
+    upsertAlert,
+    removeAlert,
+    setAlerts,
     setAiSettings,
     loadSampleProfile,
     exportBackupJson,

@@ -38,6 +38,7 @@ O site tem login de verdade: cada pessoa cria sua conta com e-mail e senha, e de
   - `otps` (códigos com hash, expiração, tentativas, uso único)
   - `sessions` (tokens de sessão, só o hash é guardado — dá para sair e invalidar)
   - `user_data` (currículo, adaptações, cartas e candidaturas de cada usuário, com chave estrangeira para `users.id` — nenhum registro existe sem dono)
+  - `saved_jobs` (vagas salvas de cada usuário), `job_alerts` (alertas de vaga nova por e-mail de cada usuário) e `alert_notified` (vagas já avisadas por alerta, para não repetir o aviso). A tabela `users` também guarda `google_id` para vincular o login com Google à conta do mesmo e-mail.
 - **Padrão: SQLite** em `server/data/vagacerta.db` (arquivo local, ignorado pelo git — nunca sobe para o GitHub). Para **Postgres**, configure `DATABASE_URL` e o servidor usa Postgres.
 - Senhas ficam só como hash (bcrypt). Códigos OTP ficam só como hash. O painel **Usuários** (só para a conta dona — a primeira conta criada, ou o e-mail em `ADMIN_EMAIL`) mostra e-mail, cadastro, último login e quantidades de uso. **Nunca** mostra senha, hash ou código de ninguém, nem o conteúdo do currículo de outros usuários.
 - **Backup do banco (SQLite):** com o servidor parado, copie `server/data/vagacerta.db` (e o `-wal`, se existir). No Postgres, use `pg_dump`.
@@ -52,6 +53,53 @@ O site estático no GitHub Pages **não tem servidor**, então lá o login com c
 3. Abra o endereço que o Render der (ex.: `https://vagacerta.onrender.com`): o servidor serve o site e a API juntos, e o login com código passa a funcionar. O plano gratuito "dorme" sem uso e demora ~1 minuto para acordar no primeiro acesso.
 
 Sem SMTP configurado, o servidor recusa o envio com erro claro. Em desenvolvimento local (`npm run dev`, sem `NODE_ENV=production`), o código aparece só no log do servidor, para teste — nunca no navegador.
+
+### Login com Google (opcional)
+
+Na tela de login há o botão **Entrar com Google**. Ele usa o fluxo OAuth 2.0
+do Google no servidor (authorization-code): o Google confirma o e-mail e o
+servidor cria ou vincula a conta (mesmo e-mail = mesma conta) e emite a mesma
+sessão do login por código. Sem as credenciais abaixo, o botão mostra um aviso
+e o login por e-mail + código continua funcionando.
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie um
+   projeto (ou use um existente). Não é preciso ativar nenhuma API extra:
+   basta a tela de consentimento OAuth e as credenciais.
+2. **APIs e serviços > Tela de consentimento OAuth**: preencha nome do app
+   (VagaCerta), e-mail de suporte e, em "Público de teste", adicione seu
+   e-mail (enquanto o app estiver em modo de teste, só e-mails listados
+   entram).
+3. **APIs e serviços > Credenciais > Criar credencial > ID do cliente
+   OAuth > Aplicativo da Web**. Em **URIs de redirecionamento autorizados**,
+   coloque exatamente o endereço do seu servidor + o caminho:
+   `https://vagacerta-preview.onrender.com/api/auth/google/callback`
+   (troque o domínio se o seu servidor for outro; em desenvolvimento local,
+   use `http://localhost:3001/api/auth/google/callback`).
+4. Copie o **ID do cliente** e o **Segredo do cliente** e configure no
+   servidor (`.env` ou painel do Render): `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET` e `GOOGLE_REDIRECT_URI` (a mesma URI do passo 3).
+   Em desenvolvimento local com o Vite em outra porta, configure também
+   `GOOGLE_FRONTEND_URL=http://localhost:5173`.
+
+### Vagas salvas, candidaturas e alertas por e-mail
+
+- **Vagas salvas**: o coração no card da vaga favorita a guarda na aba
+  **Salvas** da página de Vagas. Fica salva na conta (servidor) e também no
+  navegador (modo local) — nunca vaza para outra conta.
+- **Candidaturas**: cada candidatura tem etapa — Preparação, Enviada,
+  **Em análise**, Entrevista, Oferta ou Recusada — que pode ser mudada na
+  hora, além de anotações e um resumo com totais por etapa.
+- **Alertas de vagas**: na aba **Alertas**, crie um alerta com cargo,
+  localidade e salário mínimo. O botão **Verificar alertas agora** busca
+  vagas novas nos portais e envia **1 e-mail por alerta, com até 5 vagas**;
+  cada vaga só é avisada uma vez. A conta dona também pode verificar os
+  alertas de todos no painel **Usuários**.
+- **Agendar a verificação (opcional)**: configure `ALERTS_CHECK_TOKEN` no
+  servidor com um valor aleatório longo e crie um agendador gratuito (ex.:
+  [cron-job.org](https://cron-job.org), 1x ao dia) fazendo
+  `POST https://seu-servidor/api/alerts/run` com o cabeçalho
+  `x-alerts-token: <o mesmo valor>`. Sem o token, o gatilho é recusado.
+  Nunca coloque esse token no código — só no servidor e no agendador.
 
 ### Localmente (desenvolvimento)
 

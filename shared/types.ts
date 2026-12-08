@@ -37,9 +37,37 @@ export type SectionKey =
 export type ApplicationStatus =
   | 'preparacao'
   | 'enviada'
+  | 'em_analise'
   | 'entrevista'
   | 'oferta'
   | 'recusada';
+
+/** Vaga salva (favorita) por um usuário. O snapshot da vaga fica guardado
+ *  para a lista de salvas funcionar mesmo sem refazer a busca. */
+export interface SavedJob {
+  id: string;
+  job: ExternalJob;
+  savedAt: string;
+}
+
+/** Alerta de vaga nova por e-mail, com critérios definidos pelo usuário. */
+export interface JobAlert {
+  id: string;
+  query: string;
+  location: string;
+  /** Salário mínimo em reais (0 = sem filtro de salário). */
+  minSalary: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertCheckResult {
+  checked: number;
+  sent: number;
+  matches: number;
+  message: string;
+}
 
 export type AiEngine = 'gemini' | 'local';
 

@@ -29,6 +29,7 @@ interface ApplicationsPageProps {
 const ALL_STATUSES: ApplicationStatus[] = [
   'preparacao',
   'enviada',
+  'em_analise',
   'entrevista',
   'oferta',
   'recusada',
@@ -67,6 +68,13 @@ export function ApplicationsPage({
     filterStatus === 'todas'
       ? applications
       : applications.filter((a) => a.status === filterStatus);
+
+  // Resumo do funil: totais por etapa, para ver de relance onde estão as
+  // candidaturas. Candidaturas antigas sem a etapa nova continuam válidas.
+  const countByStatus = (status: ApplicationStatus) =>
+    applications.filter((a) => a.status === status).length;
+  const inProgress =
+    countByStatus('enviada') + countByStatus('em_analise') + countByStatus('entrevista');
 
   const openNewModal = () => {
     setEditingId(null);
@@ -124,6 +132,21 @@ export function ApplicationsPage({
           <Plus className="h-4 w-4" />
           Nova candidatura
         </button>
+      </div>
+
+      {/* Resumo do funil */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Total', value: applications.length },
+          { label: 'Em andamento', value: inProgress },
+          { label: 'Entrevistas', value: countByStatus('entrevista') },
+          { label: 'Ofertas', value: countByStatus('oferta') },
+        ].map((item) => (
+          <div key={item.label} className="editorial-card px-4 py-3 text-center">
+            <p className="text-2xl font-bold tabular-nums text-ink">{item.value}</p>
+            <p className="text-xs text-muted">{item.label}</p>
+          </div>
+        ))}
       </div>
 
       {/* Filtros por pílula */}

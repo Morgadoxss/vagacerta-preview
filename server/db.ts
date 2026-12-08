@@ -9,6 +9,9 @@
  * - user_data: dados de cada usuário (currículo, adaptações, cartas,
  *   candidaturas) com user_id como chave primária e FK para users(id).
  *   Nenhum registro existe sem dono.
+ * - saved_jobs: vagas salvas (favoritas) de cada usuário.
+ * - job_alerts: alertas de vaga nova por e-mail de cada usuário.
+ * - alert_notified: vagas já avisadas por alerta (não repete o aviso).
  *
  * O arquivo SQLite padrão é server/data/vagacerta.db (ignorado pelo git).
  * Em hospedagem gratuita com disco efêmero o SQLite pode se perder num
@@ -34,7 +37,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   is_admin INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  last_login_at TEXT
+  last_login_at TEXT,
+  google_id TEXT UNIQUE,
+  auth_provider TEXT NOT NULL DEFAULT 'email'
 );
 CREATE TABLE IF NOT EXISTS otps (
   id TEXT PRIMARY KEY,
@@ -61,9 +66,59 @@ CREATE TABLE IF NOT EXISTS user_data (
   applications_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS saved_jobs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  job_json TEXT NOT NULL,
+  saved_at TEXT NOT NULL,
+  UNIQUE(user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS job_alerts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  query TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  min_salary INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_notified (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  alert_id TEXT NOT NULL REFERENCES job_alerts(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  notified_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, alert_id, job_id)
+);
 CREATE INDEX IF NOT EXISTS idx_otps_user ON otps(user_id, purpose, used);
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_saved_jobs_user ON saved_jobs(user_id, saved_at);
+CREATE INDEX IF NOT EXISTS idx_job_alerts_user ON job_alerts(user_id, active);
 `;
+
+// Migrações leves para bancos já criados (o CREATE TABLE IF NOT EXISTS não
+// altera tabelas existentes): contas do Google não têm senha e guardam o
+// google_id para vincular o login. Erro de "coluna já existe" é ignorado.
+const USER_MIGRATIONS = [
+  'ALTER TABLE users ADD COLUMN google_id TEXT',
+  'ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT \'email\'',
+];
+
+async function runUserMigrations(
+  execSql: (sql: string) => Promise<void> | void,
+): Promise<void> {
+  // Contas criadas só pelo Google guardam um hash aleatório inutilizável
+  // em password_hash (ninguém sabe a senha): o login por senha continua
+  // impossível para elas e a coluna segue NOT NULL nos bancos antigos.
+  for (const sql of USER_MIGRATIONS) {
+    try {
+      await execSql(sql);
+    } catch {
+      // coluna já existe: nada a fazer
+    }
+  }
+}
 
 function toPgPlaceholders(sql: string): string {
   let i = 0;
@@ -77,6 +132,9 @@ async function createSqliteDb(dbPath: string): Promise<Db> {
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA journal_mode = WAL');
   db.exec(SCHEMA);
+  await runUserMigrations(async (sql) => {
+    db.exec(sql);
+  });
   return {
     kind: 'sqlite',
     async run(sql: string, params: unknown[] = []) {
@@ -104,6 +162,9 @@ async function createPostgresDb(url: string): Promise<Db> {
   const client = await pool.connect();
   try {
     await client.query(SCHEMA);
+    await runUserMigrations(async (sql) => {
+      await client.query(sql);
+    });
   } finally {
     client.release();
   }

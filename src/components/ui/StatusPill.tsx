@@ -14,6 +14,11 @@ export const STATUS_CONFIG: Record<
     pillClass: 'bg-info-soft text-info',
     dotClass: 'bg-info',
   },
+  em_analise: {
+    label: 'Em análise',
+    pillClass: 'bg-warn-soft text-warn',
+    dotClass: 'bg-warn',
+  },
   entrevista: {
     label: 'Entrevista',
     pillClass: 'bg-success-soft text-success-strong',

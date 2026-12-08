@@ -43,6 +43,8 @@ interface UserRow {
   is_admin: number;
   created_at: string;
   last_login_at: string | null;
+  google_id?: string | null;
+  auth_provider?: string | null;
 }
 
 interface OtpRow {
@@ -152,7 +154,7 @@ function randomCode(): string {
   return String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
-function publicUser(row: UserRow): AuthUser {
+export function publicUser(row: UserRow): AuthUser {
   return { id: row.id, email: row.email, isAdmin: row.is_admin === 1 };
 }
 
@@ -180,6 +182,35 @@ function getTransporter(): Transporter | null {
 
 export function isEmailConfigured(): boolean {
   return getTransporter() !== null;
+}
+
+/**
+ * Envio genérico de e-mail pelo SMTP já configurado (mesmo transporte do
+ * código OTP). Usado pelos alertas de vagas. Sem SMTP, lança
+ * EMAIL_NOT_CONFIGURED em vez de falhar silenciosamente.
+ */
+export async function sendEmail(
+  to: string,
+  subject: string,
+  text: string,
+  html: string,
+): Promise<void> {
+  const mailer = getTransporter();
+  if (!mailer) {
+    const err = new Error(
+      'Envio de e-mail não configurado no servidor. Configure SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
+    ) as Error & { code?: string };
+    err.code = 'EMAIL_NOT_CONFIGURED';
+    throw err;
+  }
+  const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER!.trim();
+  await mailer.sendMail({
+    from: `VagaCerta <${from}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
 }
 
 async function sendOtpEmail(
@@ -283,7 +314,20 @@ async function verifyOtpCode(
   return { ok: true };
 }
 
-async function createSession(userId: string): Promise<string> {
+/** Primeira conta criada vira dona/admin; depois, só o ADMIN_EMAIL. */
+export async function computeIsAdmin(
+  db: Awaited<ReturnType<typeof getDb>>,
+  email: string,
+): Promise<boolean> {
+  const adminCount = await db.get<{ n: number }>(
+    'SELECT COUNT(*) as n FROM users WHERE is_admin = 1',
+    [],
+  );
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  return (adminCount?.n ?? 0) === 0 || (adminEmail ? email === adminEmail : false);
+}
+
+export async function createSession(userId: string): Promise<string> {
   const db = await getDb();
   const sid = newId('ses');
   const exp = Date.now() + SESSION_TTL_MS;
@@ -414,13 +458,7 @@ export function registerAuthRoutes(app: Express): void {
       });
       return;
     }
-    const adminCount = await db.get<{ n: number }>(
-      'SELECT COUNT(*) as n FROM users WHERE is_admin = 1',
-      [],
-    );
-    const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    const isAdmin =
-      (adminCount?.n ?? 0) === 0 || (adminEmail ? email === adminEmail : false);
+    const isAdmin = await computeIsAdmin(db, email);
     const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const id = newId('usr');
     await db.run(
