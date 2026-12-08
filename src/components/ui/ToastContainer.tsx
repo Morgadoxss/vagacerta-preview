@@ -19,7 +19,7 @@ export function ToastContainer({
 
   return (
     <div
-      className="no-print fixed bottom-20 right-4 z-50 flex w-full max-w-sm flex-col gap-2 md:bottom-5"
+      className="no-print fixed bottom-5 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
       role="region"
       aria-label="Notificações"
     >

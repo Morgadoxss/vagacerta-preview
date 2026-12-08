@@ -5,17 +5,14 @@ import {
   Download,
   FileText,
   Home,
-  Layers,
-  LogOut,
   Mail,
+  Menu,
   Moon,
-  MoreHorizontal,
   RotateCcw,
   Search,
   Sun,
   Users,
   Wand2,
-  X,
 } from 'lucide-react';
 import {
   AdaptedResumeResult,
@@ -26,6 +23,11 @@ import {
 } from '@shared/types';
 import { ResumeImportModal } from './components/resume/ResumeImportModal';
 import { AiConfigModal } from './components/ui/AiConfigModal';
+import {
+  AppSidebar,
+  SidebarLogo,
+  type SidebarNavItem,
+} from './components/ui/AppSidebar';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
 import { AppTab, useAppState } from './hooks/useAppState';
 import { useAuth } from './hooks/useAuth';
@@ -51,24 +53,19 @@ import {
   updateAlert,
 } from './services/jobsData';
 
-type NavItem = { id: AppTab; label: string; icon: typeof Home };
+type NavItem = SidebarNavItem;
 
-// Abas principais (uso diário, igual ao destaque da tela inicial):
-// as únicas na barra inferior do celular. Cartas NÃO fica aqui —
-// vai para o menu "Mais", junto com as demais seções.
-const PRIMARY_NAV_ITEMS: NavItem[] = [
+// Ordem da barra lateral, igual à do VagaPronta: Início, Currículo,
+// Adaptar, Cartas, Vagas, Candidaturas. Depois vêm as seções que só o
+// VagaCerta tem (Alertas e Usuários). Sem submenus: tudo por clique direto.
+const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'curriculo', label: 'Currículo', icon: FileText },
-  { id: 'vagas', label: 'Vagas', icon: Search },
   { id: 'adaptar', label: 'Adaptar', icon: Wand2 },
-];
-
-// Abas secundárias: vivem no menu "Mais" no celular (e na pílula do
-// desktop, junto com as principais, como antes).
-const OVERFLOW_NAV_ITEMS: NavItem[] = [
+  { id: 'cartas', label: 'Cartas', icon: Mail },
+  { id: 'vagas', label: 'Vagas', icon: Search },
   { id: 'candidaturas', label: 'Candidaturas', icon: Briefcase },
   { id: 'alertas', label: 'Alertas', icon: Bell },
-  { id: 'cartas', label: 'Cartas', icon: Mail },
 ];
 
 const ADMIN_NAV_ITEM: NavItem = {
@@ -113,8 +110,8 @@ export function App() {
   } = useAppState(storageKey);
 
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
-  // Menu "Mais" da navegação móvel (Candidaturas, Alertas, Usuários).
-  const [moreOpen, setMoreOpen] = useState(false);
+  // Drawer da barra lateral no celular (hambúrguer).
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<'pdf' | 'paste'>('pdf');
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -460,33 +457,37 @@ export function App() {
   const geminiReady = Boolean(state.aiSettings.apiKey.trim() || envKeyConfigured);
 
   // A aba "Usuários" só existe para a conta dono/admin — e só aparece
-  // para ela, inclusive dentro do menu "Mais" (nunca para outros usuários).
-  // Desktop mostra todas as abas na pílula do cabeçalho, como antes.
-  const allNavItems: NavItem[] = auth.user?.isAdmin
-    ? [...PRIMARY_NAV_ITEMS, ...OVERFLOW_NAV_ITEMS, ADMIN_NAV_ITEM]
-    : [...PRIMARY_NAV_ITEMS, ...OVERFLOW_NAV_ITEMS];
-  const overflowNavItems: NavItem[] = auth.user?.isAdmin
-    ? [...OVERFLOW_NAV_ITEMS, ADMIN_NAV_ITEM]
-    : OVERFLOW_NAV_ITEMS;
-  const isOverflowActive = overflowNavItems.some(
-    (item) => item.id === activeTab,
-  );
+  // para ela, inclusive no drawer do celular (nunca para outros usuários).
+  const sidebarNavItems: NavItem[] = auth.user?.isAdmin
+    ? [...SIDEBAR_NAV_ITEMS, ADMIN_NAV_ITEM]
+    : SIDEBAR_NAV_ITEMS;
   const activeAlertsCount = state.alerts.filter((a) => a.active).length;
 
-  // Fecha o menu "Mais" com Escape e quando a aba muda por outro caminho
-  // (ex.: um botão "Ver candidaturas" dentro de outra página).
+  // Fecha o drawer com Escape, trava a rolagem do fundo enquanto ele
+  // está aberto e fecha quando a aba muda por outro caminho (ex.: um
+  // botão "Ver candidaturas" dentro de outra página).
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!drawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false);
+      if (e.key === 'Escape') setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [moreOpen]);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerOpen]);
 
   useEffect(() => {
-    setMoreOpen(false);
+    setDrawerOpen(false);
   }, [activeTab]);
+
+  const handleNavigate = useCallback((tab: AppTab) => {
+    setActiveTab(tab);
+    setDrawerOpen(false);
+  }, []);
 
   const handleSignOut = useCallback(() => {
     setActiveTab('inicio');
@@ -515,123 +516,98 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-ink pb-24 md:pb-12">
-      {/* Cabeçalho clean futurista (oculto na impressão) */}
-      <header className="no-print sticky top-0 z-30 border-b border-line/80 bg-bg/85 backdrop-blur-md">
-        <div className="page-container flex h-16 items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab('inicio')}
-            className="flex shrink-0 items-center gap-2.5 text-left"
-          >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-cyan text-white shadow-[0_4px_14px_-4px_rgb(var(--accent)/0.55)]">
-              <Layers className="h-4.5 w-4.5" />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-lg font-bold tracking-tight text-ink">
-                VagaCerta
-              </span>
-              <span className="hidden rounded-md bg-accent-soft px-1.5 py-0.5 font-display text-[10px] font-semibold uppercase tracking-wider text-accent-strong lg:inline-block">
-                AI
-              </span>
-            </div>
-          </button>
+    <div className="min-h-screen bg-bg text-ink">
+      <a
+        href="#conteudo"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-on-accent"
+      >
+        Pular para o conteúdo
+      </a>
 
-          {/* Navegação em pílula central */}
-          <nav
-            className="hidden items-center gap-0.5 rounded-full border border-line bg-card/85 p-1 md:flex"
-            aria-label="Navegação principal"
-          >
-            {allNavItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors lg:gap-1.5 lg:px-3.5 lg:text-[13px] ${
-                    isActive
-                      ? 'bg-accent-soft text-accent-strong'
-                      : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Ações à direita */}
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAiModalOpen(true)}
-              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                geminiReady
-                  ? 'border-success/40 bg-success-soft text-success-strong'
-                  : 'border-line bg-card/90 text-ink hover:border-accent/50'
-              }`}
-              title="Configurar chave do Google Gemini ou ver motor ativo"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  geminiReady ? 'bg-success' : 'bg-cyan'
-                }`}
-              />
-              <span className="hidden lg:inline">
-                {geminiReady ? 'Gemini ativo' : 'Modo Local · IA'}
-              </span>
-              <span className="lg:hidden">{geminiReady ? 'Gemini' : 'IA'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="btn-secondary h-9 w-9 min-h-0 rounded-full p-0"
-              aria-label={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
-              title={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4 text-cyan" />
-              ) : (
-                <Moon className="h-4 w-4 text-ink" />
-              )}
-            </button>
-
-            {auth.status === 'logged-in' && auth.user ? (
-              <span className="flex items-center gap-2">
-                <span
-                  className="hidden max-w-44 truncate rounded-full border border-line bg-card/90 px-3 py-1.5 text-xs font-medium text-ink sm:inline"
-                  title={auth.user.email}
-                >
-                  {auth.user.email}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs"
-                  title="Sair da conta"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span className="hidden sm:inline">Sair</span>
-                </button>
-              </span>
-            ) : (
-              <span
-                className="hidden rounded-full border border-line bg-card/90 px-3 py-1.5 text-xs font-medium text-muted sm:inline"
-                title="Sem conta: os dados ficam só neste navegador"
-              >
-                Modo local
-              </span>
-            )}
-          </div>
-        </div>
+      {/* Cabeçalho móvel: hambúrguer óbvio + logo + tema */}
+      <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line/80 bg-bg/85 px-4 backdrop-blur-md md:hidden">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-expanded={drawerOpen}
+          aria-label="Abrir menu"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-strong"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <SidebarLogo onNavigate={handleNavigate} />
+        <div className="flex-1" />
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="btn-secondary h-10 w-10 min-h-0 rounded-full p-0"
+          aria-label={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
+          title={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
+        >
+          {theme === 'dark' ? (
+            <Sun className="h-4 w-4 text-cyan" />
+          ) : (
+            <Moon className="h-4 w-4 text-ink" />
+          )}
+        </button>
       </header>
 
+      {/* Barra lateral fixa (desktop), no padrão do VagaPronta */}
+      <aside
+        className="no-print fixed inset-y-0 left-0 z-40 hidden w-72 bg-card md:block"
+        aria-label="Barra lateral"
+      >
+        <AppSidebar
+          activeTab={activeTab}
+          items={sidebarNavItems}
+          activeAlertsCount={activeAlertsCount}
+          geminiReady={geminiReady}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onNavigate={handleNavigate}
+          onOpenAiConfig={() => setAiModalOpen(true)}
+          onSignOut={handleSignOut}
+          userEmail={auth.user?.email ?? null}
+          isLoggedIn={auth.status === 'logged-in' && Boolean(auth.user)}
+        />
+      </aside>
+
+      {/* Drawer móvel: a mesma lateral, deslizante */}
+      {drawerOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu"
+        >
+          <button
+            type="button"
+            aria-label="Fechar menu"
+            onClick={() => setDrawerOpen(false)}
+            className="absolute inset-0 bg-black/60"
+          />
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-card shadow-[8px_0_36px_-12px_rgb(0_0_0/0.55)]">
+            <AppSidebar
+              activeTab={activeTab}
+              items={sidebarNavItems}
+              activeAlertsCount={activeAlertsCount}
+              geminiReady={geminiReady}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onNavigate={handleNavigate}
+              onOpenAiConfig={() => setAiModalOpen(true)}
+              onSignOut={handleSignOut}
+              userEmail={auth.user?.email ?? null}
+              isLoggedIn={auth.status === 'logged-in' && Boolean(auth.user)}
+              onClose={() => setDrawerOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="md:pl-72">
       {/* Conteúdo principal */}
-      <main className="page-container pt-6 sm:pt-8">
+      <main id="conteudo" tabIndex={-1} className="page-container pt-6 outline-none sm:pt-8">
         {activeTab === 'inicio' && (
           <HomePage
             hasResumeContent={hasResumeContent}
@@ -802,131 +778,7 @@ export function App() {
           </div>
         </div>
       </footer>
-
-      {/* Navegação inferior no celular: 4 abas principais + "Mais" */}
-      <nav
-        className="no-print fixed bottom-0 left-0 right-0 z-30 flex bg-card/95 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md md:hidden"
-        aria-label="Navegação móvel"
-      >
-        {PRIMARY_NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-1 flex-col items-center justify-center py-1.5 text-[11px] font-medium ${
-                isActive ? 'text-accent' : 'text-muted'
-              }`}
-            >
-              <span
-                className={`flex flex-col items-center gap-0.5 rounded-full px-3 py-1 ${
-                  isActive ? 'bg-accent-soft' : ''
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span className="truncate">{item.label.split(' ')[0]}</span>
-              </span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMoreOpen(true)}
-          aria-expanded={moreOpen}
-          aria-haspopup="dialog"
-          aria-label="Mais opções: Candidaturas, Alertas, Cartas e Usuários"
-          aria-current={isOverflowActive ? 'page' : undefined}
-          className={`flex flex-1 flex-col items-center justify-center py-1.5 text-[11px] font-medium ${
-            isOverflowActive ? 'text-accent' : 'text-muted'
-          }`}
-        >
-          <span
-            className={`flex flex-col items-center gap-0.5 rounded-full px-3 py-1 ${
-              isOverflowActive ? 'bg-accent-soft' : ''
-            }`}
-          >
-            <span className="relative">
-              <MoreHorizontal className="h-4 w-4" />
-              {activeAlertsCount > 0 && (
-                <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
-                  {activeAlertsCount}
-                </span>
-              )}
-            </span>
-            <span className="truncate">Mais</span>
-          </span>
-        </button>
-      </nav>
-
-      {/* Menu "Mais": Candidaturas, Alertas, Cartas e (só para o dono) Usuários */}
-      {moreOpen && (
-        <div
-          className="no-print fixed inset-0 z-40 md:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mais opções"
-        >
-          <button
-            type="button"
-            aria-label="Fechar menu"
-            onClick={() => setMoreOpen(false)}
-            className="absolute inset-0 bg-black/60"
-          />
-          <div className="absolute inset-x-0 bottom-0 rounded-t-[2rem] bg-card px-5 pb-7 pt-2 shadow-[0_-12px_36px_-12px_rgb(0_0_0/0.55)]">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div>
-                <span className="font-display text-base font-bold tracking-tight text-ink">
-                  Mais opções
-                </span>
-                <p className="text-xs text-muted">
-                  Todo o resto, num só lugar.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMoreOpen(false)}
-                aria-label="Fechar menu"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {overflowNavItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setMoreOpen(false);
-                  }}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3.5 text-left text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-accent-soft text-accent-strong'
-                      : 'text-ink hover:bg-accent-soft/60'
-                  }`}
-                >
-                  <Icon className="h-5 w-5 shrink-0" />
-                  <span className="flex-1">{item.label}</span>
-                  {item.id === 'alertas' && activeAlertsCount > 0 && (
-                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-strong">
-                      {activeAlertsCount} ativo
-                      {activeAlertsCount === 1 ? '' : 's'}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      </div>
 
       <ResumeImportModal
         open={importOpen}

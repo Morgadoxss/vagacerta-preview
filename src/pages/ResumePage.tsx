@@ -1251,7 +1251,7 @@ export function ResumePage({
           inferior, visível sem rolar. Na aba "Prévia do PDF" a barra é a
           do próprio Estúdio Visual, por isso esta só aparece na análise. */}
       {rightTab === 'analysis' && hasBaseContent && (
-        <div className="no-print fixed inset-x-3 bottom-[4.25rem] z-40 lg:hidden">
+        <div className="no-print fixed inset-x-3 bottom-4 z-40 lg:hidden">
           <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
             <div className="min-w-0 flex-1 px-1">
               <div className="truncate text-xs font-semibold text-ink">

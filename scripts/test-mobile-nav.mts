@@ -1,15 +1,16 @@
 /**
- * Testes da navegação móvel com menu "Mais" (4 abas + overflow).
+ * Testes da navegação lateral (sidebar) no padrão do VagaPronta.
  * Uso: npx tsx scripts/test-mobile-nav.mts
  *
  * Verificação estática do código-fonte (sem navegador): garante que as 8
- * seções continuam alcançáveis, que o celular mostra só 4 abas + "Mais"
- * (Início, Currículo, Vagas, Adaptar — igual ao destaque da tela inicial;
- * Cartas fica no "Mais"), que Candidaturas/Alertas/Cartas/Usuários vivem
- * no menu "Mais", que "Usuários" continua só para o dono/admin (nunca
- * para outros usuários), que o menu fecha com Escape e que a barra fixa
- * "Baixar PDF" continua acima da navegação inferior (sem cobrir a barra,
- * bug antigo).
+ * seções continuam alcançáveis, que a ordem da lateral é a do VagaPronta
+ * (Início, Currículo, Adaptar, Cartas, Vagas, Candidaturas + Alertas e
+ * Usuários), que "Usuários" continua só para o dono/admin (nunca para
+ * outros usuários), que no celular a lateral vira drawer com hambúrguer
+ * óbvio (sem barra inferior), que o drawer fecha com Escape, que existe
+ * "Pular para o conteúdo", que o item ativo é pílula laranja, que o logo
+ * é serifado e que a barra fixa "Baixar PDF" não é coberta por nenhuma
+ * navegação inferior.
  */
 import fs from 'node:fs';
 
@@ -20,6 +21,7 @@ function check(name: string, ok: boolean, detail = '') {
 }
 
 const app = fs.readFileSync('src/App.tsx', 'utf8');
+const sidebar = fs.readFileSync('src/components/ui/AppSidebar.tsx', 'utf8');
 const resumePage = fs.readFileSync('src/pages/ResumePage.tsx', 'utf8');
 const resumePreview = fs.readFileSync(
   'src/components/resume/ResumePreview.tsx',
@@ -48,50 +50,49 @@ for (const tab of allTabs) {
 }
 
 // ---------------------------------------------------------------------------
-// Parte 2: 5 abas principais + overflow
+// Parte 2: ordem da lateral igual à do VagaPronta (+ Alertas e Usuários)
 // ---------------------------------------------------------------------------
-const primaryBlock =
-  app.match(/const PRIMARY_NAV_ITEMS[^;]*;/s)?.[0] ?? '';
-const overflowBlock =
-  app.match(/const OVERFLOW_NAV_ITEMS[^;]*;/s)?.[0] ?? '';
-
+const sidebarBlock =
+  app.match(/const SIDEBAR_NAV_ITEMS[^;]*;/s)?.[0] ?? '';
+const expectedOrder = [
+  'inicio',
+  'curriculo',
+  'adaptar',
+  'cartas',
+  'vagas',
+  'candidaturas',
+  'alertas',
+];
+const orderOk =
+  expectedOrder.every((id) => sidebarBlock.includes(`id: '${id}'`)) &&
+  expectedOrder
+    .map((id) => sidebarBlock.indexOf(`id: '${id}'`))
+    .every((pos, i, arr) => i === 0 || pos > arr[i - 1]);
 check(
-  'barra móvel tem 4 abas principais',
-  ['inicio', 'curriculo', 'vagas', 'adaptar'].every((id) =>
-    primaryBlock.includes(`id: '${id}'`),
-  ) &&
-    !primaryBlock.includes('candidaturas') &&
-    !primaryBlock.includes('cartas'),
-  'Início, Currículo, Vagas, Adaptar (Cartas fora da barra)',
+  'lateral segue a ordem do VagaPronta',
+  orderOk,
+  'Início, Currículo, Adaptar, Cartas, Vagas, Candidaturas, Alertas',
 );
 check(
-  'overflow tem Candidaturas, Alertas e Cartas',
-  overflowBlock.includes(`id: 'candidaturas'`) &&
-    overflowBlock.includes(`id: 'alertas'`) &&
-    overflowBlock.includes(`id: 'cartas'`),
+  'Usuários vem depois de Candidaturas e só para admin',
+  app.includes('ADMIN_NAV_ITEM') &&
+    /sidebarNavItems[^=]*=[\s\S]{0,200}ADMIN_NAV_ITEM/.test(app),
+  'dono/admin ganha Usuários no fim da lista',
 );
 check(
-  'barra móvel renderiza PRIMARY_NAV_ITEMS + botão Mais',
-  app.includes('PRIMARY_NAV_ITEMS.map') &&
-    app.includes('Mais') &&
-    app.includes('MoreHorizontal'),
-  '4 abas + Mais',
-);
-check(
-  'desktop continua com todas as abas (allNavItems)',
-  app.includes('allNavItems.map'),
-  'pílula do cabeçalho inalterada',
+  'não existe "Meu perfil" separado',
+  !app.includes('Meu perfil') && !sidebar.includes('Meu perfil'),
+  'a conta no rodapé da lateral cobre isso',
 );
 
 // ---------------------------------------------------------------------------
 // Parte 3: "Usuários" continua só para o dono/admin
 // ---------------------------------------------------------------------------
 check(
-  'Usuários só entra no menu quando isAdmin',
+  'Usuários só entra na lista quando isAdmin',
   app.includes('auth.user?.isAdmin') &&
-    /overflowNavItems[^=]*=[\s\S]{0,200}ADMIN_NAV_ITEM/.test(app) &&
-    !overflowBlock.includes('usuarios'),
-  'overflow base não tem Usuários; admin ganha ADMIN_NAV_ITEM',
+    !sidebarBlock.includes('usuarios'),
+  'lista base não tem Usuários; admin ganha ADMIN_NAV_ITEM',
 );
 check(
   'página Usuários só renderiza para admin com token',
@@ -99,98 +100,97 @@ check(
 );
 
 // ---------------------------------------------------------------------------
-// Parte 4: comportamento do menu "Mais"
+// Parte 4: sem barra inferior; drawer no celular, lateral fixa no desktop
 // ---------------------------------------------------------------------------
 check(
-  'menu "Mais" é um dialog modal com aria-label',
-  app.includes('role="dialog"') &&
-    app.includes('aria-modal="true"') &&
-    app.includes('aria-label="Mais opções"'),
+  'não há mais barra inferior nem menu "Mais"',
+  !app.includes('Navegação inferior') &&
+    !app.includes('PRIMARY_NAV_ITEMS') &&
+    !app.includes('OVERFLOW_NAV_ITEMS') &&
+    !app.includes('moreOpen'),
 );
 check(
-  'menu fecha com Escape',
+  'lateral fixa à esquerda no desktop (w-72, md:block)',
+  app.includes('fixed inset-y-0 left-0 z-40 hidden w-72') &&
+    app.includes('md:pl-72'),
+  'conteúdo deslocado com md:pl-72',
+);
+check(
+  'hambúrguer óbvio no topo do celular',
+  app.includes('aria-label="Abrir menu"') &&
+    app.includes('md:hidden') &&
+    app.includes('<Menu className="h-5 w-5"'),
+);
+check(
+  'drawer móvel é um dialog modal com o mesmo conteúdo da lateral',
+  app.includes('role="dialog"') &&
+    app.includes('aria-modal="true"') &&
+    app.includes('aria-label="Menu"') &&
+    app.includes('<AppSidebar'),
+);
+check(
+  'drawer fecha com Escape',
   app.includes(`e.key === 'Escape'`) &&
     app.includes(`window.addEventListener('keydown'`),
 );
 check(
-  'menu fecha ao tocar no fundo (backdrop)',
+  'drawer fecha ao tocar no fundo e ao trocar de aba',
   app.includes('aria-label="Fechar menu"') &&
-    app.includes('bg-black/60'),
+    app.includes('bg-black/60') &&
+    /useEffect\(\(\) => \{\s*setDrawerOpen\(false\);\s*\}, \[activeTab\]\)/.test(app),
 );
 check(
-  'menu fecha ao trocar de aba por outro caminho',
-  /useEffect\(\(\) => \{\s*setMoreOpen\(false\);\s*\}, \[activeTab\]\)/.test(app),
+  'drawer trava a rolagem do fundo enquanto aberto',
+  app.includes(`document.body.style.overflow = 'hidden'`),
 );
 check(
-  '"Mais" fica ativo quando a aba é Candidaturas, Alertas, Cartas ou Usuários',
-  app.includes('isOverflowActive') &&
-    app.includes('overflowNavItems.some'),
-);
-check(
-  'botão "Mais" tem aria-expanded e aria-haspopup',
-  app.includes('aria-expanded={moreOpen}') &&
-    app.includes('aria-haspopup="dialog"'),
-);
-check(
-  'Alertas mostra contador de alertas ativos no menu',
-  app.includes('activeAlertsCount') &&
-    app.includes(`item.id === 'alertas'`),
+  'existe "Pular para o conteúdo" e o main tem id conteudo',
+  app.includes('href="#conteudo"') &&
+    app.includes('Pular para o conteúdo') &&
+    app.includes('id="conteudo"'),
 );
 
 // ---------------------------------------------------------------------------
-// Parte 5: barra "Baixar PDF" não cobre a navegação inferior
+// Parte 5: linguagem visual do VagaPronta na navegação
 // ---------------------------------------------------------------------------
 check(
-  'barra fixa "Baixar PDF" continua acima da nav (bottom 4.25rem)',
-  resumePage.includes('bottom-[4.25rem]') &&
-    resumePreview.includes('bottom-[4.25rem]'),
+  'logo é serifado e com acento laranja',
+  sidebar.includes('font-serif') && sidebar.includes('from-orange-400'),
+);
+check(
+  'item ativo é pílula laranja (fundo quente + texto laranja)',
+  sidebar.includes('rounded-full px-4 py-2.5') &&
+    sidebar.includes('bg-orange-500/10') &&
+    sidebar.includes('text-orange-700') &&
+    sidebar.includes('dark:text-orange-300'),
+);
+check(
+  'conta fica no rodapé da lateral (e-mail + sair)',
+  sidebar.includes('Seus dados ficam separados por conta.') &&
+    sidebar.includes('Sair'),
+);
+check(
+  'Alertas mostra contador de alertas ativos na lateral',
+  sidebar.includes('activeAlertsCount') &&
+    sidebar.includes(`item.id === 'alertas'`),
+);
+check(
+  'estilo quente vale só para a navegação (sem laranja fora dela)',
+  !/from-orange|text-orange|bg-orange/.test(
+    app.replace(/<AppSidebar[\s\S]*?\/>/g, ''),
+  ),
+);
+
+// ---------------------------------------------------------------------------
+// Parte 6: barra "Baixar PDF" não é coberta por navegação inferior
+// ---------------------------------------------------------------------------
+check(
+  'barra fixa "Baixar PDF" encostada embaixo (bottom-4, sem nav embaixo)',
+  resumePage.includes('bottom-4 z-40') &&
+    resumePreview.includes('bottom-4 z-40') &&
+    !resumePage.includes('bottom-[4.25rem]') &&
+    !resumePreview.includes('bottom-[4.25rem]'),
   'ResumePage + ResumePreview',
-);
-check(
-  'navegação móvel continua fixa embaixo com mesma altura (py-1.5 + pílula)',
-  app.includes('fixed bottom-0 left-0 right-0 z-30') &&
-    app.includes('py-1.5 text-[11px]'),
-);
-
-// ---------------------------------------------------------------------------
-// Parte 6: linguagem visual VagaPronta na navegação (sem mudar as cores
-// gerais do site nem o tema escuro): pílulas, cantos bem arredondados,
-// sem bordas visíveis, sombra suave, título editorial e muito respiro.
-// ---------------------------------------------------------------------------
-check(
-  'aba ativa vira pílula suave (igual à pílula do desktop)',
-  app.includes('rounded-full px-3 py-1') &&
-    app.includes(`isActive ? 'bg-accent-soft' : ''`),
-);
-check(
-  'barra inferior sem borda visível, com sombra suave',
-  app.includes('shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.55)]') &&
-    !/fixed bottom-0 left-0 right-0 z-30 flex border-t/.test(app),
-);
-check(
-  'menu "Mais" tem cantos bem arredondados e sombra suave, sem borda',
-  app.includes('rounded-t-[2rem]') &&
-    app.includes('shadow-[0_-12px_36px_-12px_rgb(0_0_0/0.55)]') &&
-    !app.includes('rounded-t-2xl border-t border-line'),
-);
-check(
-  'título do menu é editorial (display, negrito) com subtítulo direto',
-  app.includes('font-display text-base font-bold') &&
-    app.includes('Todo o resto, num só lugar.'),
-);
-check(
-  'linhas do menu têm cantos bem arredondados e mais respiro',
-  app.includes('rounded-2xl px-3 py-3.5'),
-);
-check(
-  'estilo não introduz cor nova na navegação (só tokens do tema)',
-  !/peach|orange|laranja/i.test(app) &&
-    !/#[0-9a-fA-F]{3,8}/.test(
-      app.slice(
-        app.indexOf('Navegação inferior no celular'),
-        app.indexOf('Menu "Mais"'),
-      ),
-    ),
 );
 
 const failed = results.filter((r) => !r.ok);
