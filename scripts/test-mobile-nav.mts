@@ -147,9 +147,50 @@ check(
   'ResumePage + ResumePreview',
 );
 check(
-  'navegação móvel continua fixa embaixo com mesma altura (py-2)',
+  'navegação móvel continua fixa embaixo com mesma altura (py-1.5 + pílula)',
   app.includes('fixed bottom-0 left-0 right-0 z-30') &&
-    app.includes('py-2 text-[11px]'),
+    app.includes('py-1.5 text-[11px]'),
+);
+
+// ---------------------------------------------------------------------------
+// Parte 6: linguagem visual VagaPronta na navegação (sem mudar as cores
+// gerais do site nem o tema escuro): pílulas, cantos bem arredondados,
+// sem bordas visíveis, sombra suave, título editorial e muito respiro.
+// ---------------------------------------------------------------------------
+check(
+  'aba ativa vira pílula suave (igual à pílula do desktop)',
+  app.includes('rounded-full px-3 py-1') &&
+    app.includes(`isActive ? 'bg-accent-soft' : ''`),
+);
+check(
+  'barra inferior sem borda visível, com sombra suave',
+  app.includes('shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.55)]') &&
+    !/fixed bottom-0 left-0 right-0 z-30 flex border-t/.test(app),
+);
+check(
+  'menu "Mais" tem cantos bem arredondados e sombra suave, sem borda',
+  app.includes('rounded-t-[2rem]') &&
+    app.includes('shadow-[0_-12px_36px_-12px_rgb(0_0_0/0.55)]') &&
+    !app.includes('rounded-t-2xl border-t border-line'),
+);
+check(
+  'título do menu é editorial (display, negrito) com subtítulo direto',
+  app.includes('font-display text-base font-bold') &&
+    app.includes('Todo o resto, num só lugar.'),
+);
+check(
+  'linhas do menu têm cantos bem arredondados e mais respiro',
+  app.includes('rounded-2xl px-3 py-3.5'),
+);
+check(
+  'estilo não introduz cor nova na navegação (só tokens do tema)',
+  !/peach|orange|laranja/i.test(app) &&
+    !/#[0-9a-fA-F]{3,8}/.test(
+      app.slice(
+        app.indexOf('Navegação inferior no celular'),
+        app.indexOf('Menu "Mais"'),
+      ),
+    ),
 );
 
 const failed = results.filter((r) => !r.ok);

@@ -805,7 +805,7 @@ export function App() {
 
       {/* Navegação inferior no celular: 4 abas principais + "Mais" */}
       <nav
-        className="no-print fixed bottom-0 left-0 right-0 z-30 flex border-t border-line bg-card/95 backdrop-blur-md md:hidden"
+        className="no-print fixed bottom-0 left-0 right-0 z-30 flex bg-card/95 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md md:hidden"
         aria-label="Navegação móvel"
       >
         {PRIMARY_NAV_ITEMS.map((item) => {
@@ -817,12 +817,18 @@ export function App() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
+              className={`flex flex-1 flex-col items-center justify-center py-1.5 text-[11px] font-medium ${
                 isActive ? 'text-accent' : 'text-muted'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span className="truncate">{item.label.split(' ')[0]}</span>
+              <span
+                className={`flex flex-col items-center gap-0.5 rounded-full px-3 py-1 ${
+                  isActive ? 'bg-accent-soft' : ''
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="truncate">{item.label.split(' ')[0]}</span>
+              </span>
             </button>
           );
         })}
@@ -833,19 +839,25 @@ export function App() {
           aria-haspopup="dialog"
           aria-label="Mais opções: Candidaturas, Alertas, Cartas e Usuários"
           aria-current={isOverflowActive ? 'page' : undefined}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
+          className={`flex flex-1 flex-col items-center justify-center py-1.5 text-[11px] font-medium ${
             isOverflowActive ? 'text-accent' : 'text-muted'
           }`}
         >
-          <span className="relative">
-            <MoreHorizontal className="h-4 w-4" />
-            {activeAlertsCount > 0 && (
-              <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
-                {activeAlertsCount}
-              </span>
-            )}
+          <span
+            className={`flex flex-col items-center gap-0.5 rounded-full px-3 py-1 ${
+              isOverflowActive ? 'bg-accent-soft' : ''
+            }`}
+          >
+            <span className="relative">
+              <MoreHorizontal className="h-4 w-4" />
+              {activeAlertsCount > 0 && (
+                <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
+                  {activeAlertsCount}
+                </span>
+              )}
+            </span>
+            <span className="truncate">Mais</span>
           </span>
-          <span className="truncate">Mais</span>
         </button>
       </nav>
 
@@ -863,17 +875,22 @@ export function App() {
             onClick={() => setMoreOpen(false)}
             className="absolute inset-0 bg-black/60"
           />
-          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-line bg-card px-4 pb-6 pt-2 shadow-[0_-8px_30px_-12px_rgb(0_0_0/0.5)]">
-            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" />
-            <div className="mb-1 flex items-center justify-between">
-              <span className="font-display text-sm font-semibold text-ink">
-                Mais opções
-              </span>
+          <div className="absolute inset-x-0 bottom-0 rounded-t-[2rem] bg-card px-5 pb-7 pt-2 shadow-[0_-12px_36px_-12px_rgb(0_0_0/0.55)]">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div>
+                <span className="font-display text-base font-bold tracking-tight text-ink">
+                  Mais opções
+                </span>
+                <p className="text-xs text-muted">
+                  Todo o resto, num só lugar.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Fechar menu"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-ink"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-accent-soft hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -890,7 +907,7 @@ export function App() {
                     setMoreOpen(false);
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition-colors ${
+                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3.5 text-left text-sm font-medium transition-colors ${
                     isActive
                       ? 'bg-accent-soft text-accent-strong'
                       : 'text-ink hover:bg-accent-soft/60'
