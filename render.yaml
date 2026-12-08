@@ -2,15 +2,31 @@
 # Como ativar (grátis, sem cartão): crie uma conta no Render, New > Web
 # Service, conecte o repositório Morgadoxss/vagacerta-preview, e o Render
 # usa este arquivo. Depois, configure as variáveis de ambiente no painel
-# do Render (Environment): AUTH_SECRET (Generate), SMTP_HOST/USER/PASS/
-# FROM (Gmail com senha de app) e ADMIN_EMAIL (seu e-mail). Sem SMTP, o
-# login com código não envia e-mail — o site avisa isso na tela de login.
-# E-mail (SMTP): o servidor tenta primeiro a porta configurada
-# (SMTP_PORT=587, STARTTLS) e, se a conexão falhar com timeout, tenta a
-# porta 465 (TLS implícito) — no plano gratuito do Render a saída SMTP na
-# 587 falha com "Connection timeout" mesmo com credenciais certas. O
-# envio também força IPv4 (smtp.gmail.com resolve primeiro em IPv6).
-# SMTP_PORT/SMTP_SECURE continuam mandando na porta principal.
+# do Render (Environment): AUTH_SECRET (Generate), SENDGRID_API_KEY (ver
+# abaixo), SMTP_FROM (seu Gmail verificado no SendGrid) e ADMIN_EMAIL
+# (seu e-mail). Sem provedor de e-mail, o login com código não envia
+# e-mail — o site avisa isso na tela de login.
+# E-mail (RECOMENDADO — API do SendGrid por HTTPS): no plano gratuito do
+# Render a saída SMTP está bloqueada — TODAS as tentativas de OTP
+# falharam com "Connection timeout" na porta 587 e também na 465
+# (15:45 BRT de 2026-12-08, zero envios com sucesso). HTTPS não é
+# bloqueado, então o servidor usa a API do SendGrid quando
+# SENDGRID_API_KEY está configurada. Passos (grátis, 100 e-mails/dia):
+# 1) crie uma conta em https://sendgrid.com (plano gratuito);
+# 2) em Settings > Sender Authentication > Single Sender Verification,
+#    verifique o seu Gmail (ex.: guibroggio@gmail.com) — é o remetente;
+# 3) em Settings > API Keys, crie uma chave com permissão "Mail Send";
+# 4) no Render (Environment), configure SENDGRID_API_KEY com a chave e
+#    SMTP_FROM com o Gmail verificado no passo 2. O remetente PRECISA
+#    ser o e-mail verificado, senão o SendGrid recusa com 403.
+# E-mail (fallback SMTP): se não houver SENDGRID_API_KEY, o servidor
+# usa SMTP (SMTP_HOST/USER/PASS/FROM, Gmail com senha de app). No
+# Render gratuito o SMTP não funciona (timeout nas portas 587 e 465);
+# o fallback serve para desenvolvimento local e para hospedagens onde
+# a saída SMTP funciona. O servidor tenta a porta configurada e, se a
+# conexão falhar, a outra porta padrão do Gmail (587 <-> 465), sempre
+# forçando IPv4. SMTP_PORT/SMTP_SECURE continuam mandando na porta
+# principal.
 # Login com Google (opcional): configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 # e GOOGLE_REDIRECT_URI com as credenciais do Google Cloud Console (ver
 # README). Sem elas, o botão "Entrar com Google" mostra um aviso.
@@ -46,6 +62,8 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
+        sync: false
+      - key: SENDGRID_API_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false

@@ -37,6 +37,7 @@ import {
   optionalAuth,
   registerAuthRoutes,
   requireAuth,
+  getEmailProvider,
 } from './auth.js';
 import type { AuthedRequest } from './auth.js';
 import { registerGoogleAuthRoutes, isGoogleConfigured } from './googleAuth.js';
@@ -235,6 +236,8 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     envKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     googleConfigured: isGoogleConfigured(),
+    // 'sendgrid' | 'smtp' | 'none' — sem expor nenhum segredo.
+    emailProvider: getEmailProvider(),
     defaultModel: resolveModel(),
   });
 });

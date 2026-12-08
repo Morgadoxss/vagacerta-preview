@@ -162,9 +162,91 @@ export function publicUser(row: UserRow): AuthUser {
 }
 
 // ---------------------------------------------------------------------------
-// E-mail (nodemailer + SMTP por variáveis de ambiente)
+// E-mail (API HTTPS do SendGrid primeiro; SMTP como fallback local)
 // ---------------------------------------------------------------------------
 //
+// Por que SendGrid (HTTPS) e não só SMTP?
+// No plano gratuito do Render a saída SMTP está bloqueada: TODAS as
+// tentativas de OTP falharam com "Connection timeout" na porta 587 do
+// Gmail, e o fallback para a porta 465 (commit 101ccaeb, IPv4 forçado)
+// também falhou nas duas portas (15:45 BRT de 2026-12-08). O servidor
+// nem chegava a conectar — não era senha errada nem endereço errado.
+// HTTPS (porta 443) não é bloqueado, então o envio agora vai pela API
+// do SendGrid quando SENDGRID_API_KEY está configurada. O SMTP
+// (nodemailer, com o fallback 587 <-> 465) continua como fallback
+// quando não há chave do SendGrid — para desenvolvimento local e para
+// quem hospeda o servidor onde a saída SMTP funciona.
+// O remetente é SMTP_FROM (ou SMTP_USER) e PRECISA estar verificado no
+// SendGrid como Single Sender — o SendGrid recusa o envio (403) com
+// remetente não verificado. Nenhuma chave, senha ou credencial vai para
+// o código: tudo vem de variáveis de ambiente.
+export type EmailProvider = 'sendgrid' | 'smtp' | 'none';
+
+/** Provedor de e-mail ativo, sem expor nenhum segredo. */
+export function getEmailProvider(
+  env: NodeJS.ProcessEnv = process.env,
+): EmailProvider {
+  if (sendgridConfigured(env)) return 'sendgrid';
+  if (smtpConfigured(env)) return 'smtp';
+  return 'none';
+}
+
+export function sendgridConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(env.SENDGRID_API_KEY?.trim());
+}
+
+const SENDGRID_API_URL = 'https://api.sendgrid.com/v3/mail/send';
+
+export interface ApiMail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/**
+ * Envia um e-mail pela API HTTPS do SendGrid (sem SMTP). O SendGrid
+ * responde 202 quando aceita o envio. Erro 401 = chave inválida;
+ * 403 = remetente não verificado (Single Sender). A mensagem de erro
+ * traz só o status HTTP — nunca a chave nem o corpo da resposta.
+ * Exportada para teste (com fetch injetável).
+ */
+export async function sendViaSendGrid(
+  mail: ApiMail,
+  env: NodeJS.ProcessEnv = process.env,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  const apiKey = env.SENDGRID_API_KEY!.trim();
+  const from = env.SMTP_FROM?.trim() || env.SMTP_USER?.trim() || '';
+  if (!from) {
+    throw new Error(
+      'SendGrid configurado sem remetente: defina SMTP_FROM (e-mail verificado no SendGrid).',
+    );
+  }
+  const res = await fetchFn(SENDGRID_API_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email: mail.to }] }],
+      from: { email: from },
+      subject: mail.subject,
+      content: [
+        { type: 'text/plain', value: mail.text },
+        { type: 'text/html', value: mail.html },
+      ],
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    throw new Error(`SendGrid recusou o envio (HTTP ${res.status}).`);
+  }
+}
+
 // Por que existe fallback de porta (587 -> 465)?
 // Nos logs do Render, TODAS as tentativas de envio de OTP falharam com
 // "Connection timeout" na porta 587 do Gmail — o servidor nem chegava a
@@ -178,6 +260,9 @@ export function publicUser(row: UserRow): AuthUser {
 // mandando na porta principal — o fallback só muda a segunda tentativa.
 // SMTP customizado (porta fora de 587/465, ex.: servidor local de teste)
 // usa só a porta configurada, sem fallback.
+// ATENÇÃO: em 2026-12-08 a 465 também falhou no Render gratuito — o
+// SMTP não é viável nessa hospedagem, por isso o SendGrid (HTTPS) é o
+// caminho principal e o SMTP fica só como fallback local.
 interface SmtpCandidate {
   host: string;
   port: number;
@@ -226,16 +311,18 @@ function createSmtpTransport(
   });
 }
 
-function smtpConfigured(): boolean {
+function smtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
-    process.env.SMTP_HOST?.trim() &&
-      process.env.SMTP_USER?.trim() &&
-      process.env.SMTP_PASS?.trim(),
+    env.SMTP_HOST?.trim() &&
+      env.SMTP_USER?.trim() &&
+      env.SMTP_PASS?.trim(),
   );
 }
 
-export function isEmailConfigured(): boolean {
-  return smtpConfigured();
+export function isEmailConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return sendgridConfigured(env) || smtpConfigured(env);
 }
 
 /** Erro de conexão (vale tentar a outra porta) x erro de credencial (não vale). */
@@ -253,16 +340,34 @@ export function isRetryableSmtpError(err: unknown): boolean {
 }
 
 /**
- * Envia um e-mail tentando cada candidato SMTP em ordem (porta
- * configurada, depois o fallback 587 <-> 465). Registra cada tentativa
- * com data/hora, porta e só o domínio do destinatário — nunca o código,
- * a senha ou credenciais SMTP. Lança o último erro se todas falharem.
+ * Envia um e-mail: primeiro pela API HTTPS do SendGrid (quando
+ * SENDGRID_API_KEY está configurada — o caminho que funciona no Render
+ * gratuito, onde a saída SMTP é bloqueada); sem a chave, pelo SMTP
+ * (porta configurada, depois o fallback 587 <-> 465). Registra cada
+ * tentativa com data/hora, provedor/porta e só o domínio do
+ * destinatário — nunca o código, a senha ou credenciais. Lança o
+ * último erro se todas falharem.
  */
 async function deliverMail(
   mail: { to: string; subject: string; text: string; html: string },
   successPrefix: string,
   failurePrefix: string,
 ): Promise<void> {
+  if (sendgridConfigured()) {
+    try {
+      await sendViaSendGrid(mail);
+      console.log(
+        `[auth] ${successPrefix} para domínio ${emailDomain(mail.to)} (SendGrid) às ${new Date().toISOString()}.`,
+      );
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'erro desconhecido';
+      console.error(
+        `[auth] ${failurePrefix} para domínio ${emailDomain(mail.to)} (SendGrid) às ${new Date().toISOString()}: ${msg}`,
+      );
+      throw err instanceof Error ? err : new Error('Falha ao enviar e-mail.');
+    }
+  }
   const user = process.env.SMTP_USER!.trim();
   const pass = process.env.SMTP_PASS!.trim();
   const from = process.env.SMTP_FROM?.trim() || user;
@@ -291,8 +396,8 @@ async function deliverMail(
 }
 
 /**
- * Envio genérico de e-mail pelo SMTP já configurado (mesmo transporte do
- * código OTP). Usado pelos alertas de vagas. Sem SMTP, lança
+ * Envio genérico de e-mail pelo provedor configurado (API do SendGrid
+ * ou SMTP). Usado pelos alertas de vagas. Sem nenhum provedor, lança
  * EMAIL_NOT_CONFIGURED em vez de falhar silenciosamente.
  */
 export async function sendEmail(
@@ -301,9 +406,9 @@ export async function sendEmail(
   text: string,
   html: string,
 ): Promise<void> {
-  if (!smtpConfigured()) {
+  if (!isEmailConfigured()) {
     const err = new Error(
-      'Envio de e-mail não configurado no servidor. Configure SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
+      'Envio de e-mail não configurado no servidor. Configure SENDGRID_API_KEY (recomendado no Render) ou SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
     ) as Error & { code?: string };
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;
@@ -326,20 +431,20 @@ async function sendOtpEmail(
   code: string,
   purpose: 'login' | 'reset',
 ): Promise<void> {
-  if (!smtpConfigured()) {
-    // Sem SMTP: em desenvolvimento local, registra o código no log do
-    // servidor para teste e recusa o envio com erro claro. Em produção,
-    // nunca registra o código em lugar nenhum.
+  if (!isEmailConfigured()) {
+    // Sem nenhum provedor de e-mail: em desenvolvimento local, registra
+    // o código no log do servidor para teste e recusa o envio com erro
+    // claro. Em produção, nunca registra o código em lugar nenhum.
     if (process.env.NODE_ENV !== 'production') {
       console.log(
-        `[auth-dev] Código OTP para ${to} (${purpose}): ${code} — apenas em desenvolvimento local, sem SMTP configurado.`,
+        `[auth-dev] Código OTP para ${to} (${purpose}): ${code} — apenas em desenvolvimento local, sem e-mail configurado.`,
       );
     }
     console.error(
-      `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: SMTP não configurado (EMAIL_NOT_CONFIGURED).`,
+      `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: nenhum provedor de e-mail configurado (EMAIL_NOT_CONFIGURED).`,
     );
     const err = new Error(
-      'Envio de e-mail não configurado no servidor. Configure SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
+      'Envio de e-mail não configurado no servidor. Configure SENDGRID_API_KEY (recomendado no Render) ou SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
     ) as Error & { code?: string };
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;
