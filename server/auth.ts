@@ -4,8 +4,11 @@
  * sessão por token HMAC e isolamento total por usuário.
  *
  * Regras de privacidade aplicadas aqui:
- * - Login e recuperação de senha usam mensagem genérica: nunca revelam se
- *   um e-mail existe ou não.
+ * - Senha errada usa mensagem genérica ("E-mail ou senha incorretos.").
+ *   Já o login e a recuperação com um e-mail SEM conta respondem com o
+ *   código ACCOUNT_NOT_FOUND, para a tela poder direcionar o usuário para
+ *   criar a conta — o cadastro já revela a existência do e-mail (409), então
+ *   esse comportamento é consistente com o que o site já faz.
  * - Senhas e códigos nunca aparecem em logs, respostas ou e-mails além do
  *   próprio código OTP enviado ao dono do e-mail. O código é guardado
  *   apenas como hash SHA-256 no banco.
@@ -176,6 +179,12 @@ function getTransporter(): Transporter | null {
     port: Number(process.env.SMTP_PORT || 587),
     secure: process.env.SMTP_SECURE === 'true',
     auth: { user, pass },
+    // Sem estes timeouts, um SMTP lento/travado deixava o login pendurado
+    // no "Enviando código..." para sempre. O cliente também tem timeout
+    // próprio (30s), mas o servidor não deve ficar preso num envio.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
   return transporter;
 }
@@ -213,6 +222,12 @@ export async function sendEmail(
   });
 }
 
+/** Só o domínio do destinatário — nunca o e-mail completo, o código ou senhas. */
+function emailDomain(to: string): string {
+  const at = to.lastIndexOf('@');
+  return at >= 0 ? to.slice(at + 1) : 'inválido';
+}
+
 async function sendOtpEmail(
   to: string,
   code: string,
@@ -228,6 +243,9 @@ async function sendOtpEmail(
         `[auth-dev] Código OTP para ${to} (${purpose}): ${code} — apenas em desenvolvimento local, sem SMTP configurado.`,
       );
     }
+    console.error(
+      `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: SMTP não configurado (EMAIL_NOT_CONFIGURED).`,
+    );
     const err = new Error(
       'Envio de e-mail não configurado no servidor. Configure SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
     ) as Error & { code?: string };
@@ -243,13 +261,27 @@ async function sendOtpEmail(
     purpose === 'reset'
       ? 'Você pediu para redefinir a senha da sua conta VagaCerta.'
       : 'Você está entrando na sua conta VagaCerta.';
-  await mailer.sendMail({
-    from: `VagaCerta <${from}>`,
-    to,
-    subject,
-    text: `${intro}\n\nSeu código é: ${code}\n\nEle vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.\n\nVagaCerta`,
-    html: `<p>${intro}</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold;">${code}</p><p>Ele vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.</p><p>VagaCerta</p>`,
-  });
+  // Log de envio (sucesso e falha) com data/hora e só o domínio do
+  // destinatário — nunca o código, a senha ou credenciais SMTP. Sem este
+  // log, um login travado no "Enviando código..." não deixava nenhum
+  // rastro nos logs do Render para diagnosticar.
+  try {
+    await mailer.sendMail({
+      from: `VagaCerta <${from}>`,
+      to,
+      subject,
+      text: `${intro}\n\nSeu código é: ${code}\n\nEle vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.\n\nVagaCerta`,
+      html: `<p>${intro}</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold;">${code}</p><p>Ele vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.</p><p>VagaCerta</p>`,
+    });
+    console.log(
+      `[auth] OTP enviado (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}.`,
+    );
+  } catch (err) {
+    console.error(
+      `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: ${err instanceof Error ? err.message : 'erro desconhecido'}`,
+    );
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -515,7 +547,16 @@ export function registerAuthRoutes(app: Express): void {
     } catch {
       ok = false;
     }
-    if (!user || !ok) {
+    if (!user) {
+      // E-mail sem conta: sinal distinto para a tela direcionar o usuário
+      // para criar a conta, em vez de fingir que um código foi enviado.
+      res.status(404).json({
+        code: 'ACCOUNT_NOT_FOUND',
+        error: 'Não há conta com esse e-mail. Crie sua conta.',
+      });
+      return;
+    }
+    if (!ok) {
       res.status(401).json({ error: GENERIC_LOGIN_ERROR });
       return;
     }
@@ -634,7 +675,12 @@ export function registerAuthRoutes(app: Express): void {
       email,
     ]);
     if (!user) {
-      res.json(generic);
+      // E-mail sem conta: mesmo sinal do login, para a tela oferecer criar
+      // a conta em vez de fingir que um código foi enviado.
+      res.status(404).json({
+        code: 'ACCOUNT_NOT_FOUND',
+        error: 'Não há conta com esse e-mail. Crie sua conta.',
+      });
       return;
     }
     try {

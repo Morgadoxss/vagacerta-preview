@@ -7,8 +7,57 @@
  * há servidor — o probe abaixo detecta isso e a tela de login avisa.
  */
 export const API_BASE_URL = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
+  ((import.meta as unknown as { env?: Record<string, string | undefined> })
+    .env?.VITE_API_BASE_URL ?? '')
 ).replace(/\/$/, '');
+
+/** Erro de API com código opcional (ex.: ACCOUNT_NOT_FOUND). */
+export class ApiError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+  }
+}
+
+/**
+ * Tempo máximo de uma requisição de auth: 30s. Sem isso, um fetch para um
+ * servidor adormecido (instância gratuita do Render) ou um SMTP travado
+ * deixava a tela presa no "Enviando código..." para sempre — o botão
+ * ficava ocupado e nenhum erro aparecia.
+ */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+export async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    // AbortSignal.timeout lança TimeoutError no Node 24 e AbortError no
+    // navegador — os dois significam "a requisição demorou demais".
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || err.name === 'TimeoutError')
+    ) {
+      throw new ApiError(
+        'A conexão demorou demais. Verifique a internet e tente novamente.',
+      );
+    }
+    if (err instanceof Error && err.name === 'TypeError') {
+      throw new ApiError(
+        'Não foi possível falar com o servidor. Verifique a conexão e tente novamente.',
+      );
+    }
+    throw err;
+  }
+}
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
@@ -53,14 +102,20 @@ async function postJson<T>(
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), {
+  const res = await fetchWithTimeout(apiUrl(path), {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    code?: string;
+  } & T;
   if (!res.ok) {
-    throw new Error(data.error || `Erro na requisição (${res.status}).`);
+    throw new ApiError(
+      data.error || `Erro na requisição (${res.status}).`,
+      data.code,
+    );
   }
   return data;
 }
@@ -68,10 +123,16 @@ async function postJson<T>(
 async function getJson<T>(path: string, token?: string): Promise<T> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), { headers });
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  const res = await fetchWithTimeout(apiUrl(path), { headers });
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    code?: string;
+  } & T;
   if (!res.ok) {
-    throw new Error(data.error || `Erro na requisição (${res.status}).`);
+    throw new ApiError(
+      data.error || `Erro na requisição (${res.status}).`,
+      data.code,
+    );
   }
   return data;
 }
@@ -166,7 +227,7 @@ export async function saveServerUserData(
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   };
-  const res = await fetch(apiUrl('/api/user/data'), {
+  const res = await fetchWithTimeout(apiUrl('/api/user/data'), {
     method: 'PUT',
     headers,
     body: JSON.stringify(payload),
@@ -176,7 +237,7 @@ export async function saveServerUserData(
     updatedAt: string;
   };
   if (!res.ok) {
-    throw new Error(data.error || `Erro ao salvar dados (${res.status}).`);
+    throw new ApiError(data.error || `Erro ao salvar dados (${res.status}).`);
   }
   return data;
 }

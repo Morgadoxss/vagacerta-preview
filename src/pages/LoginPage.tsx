@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Layers, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import {
+  ApiError,
   apiUrl,
   authForgotPassword,
   authLogin,
@@ -118,12 +119,34 @@ export function LoginPage({
     }
   };
 
+  /**
+   * E-mail sem conta: em vez de fingir que um código foi enviado, vai
+   * direto para criar a conta, com o e-mail já preenchido.
+   */
+  const redirectToRegister = () => {
+    setPassword('');
+    setMode('register');
+    setInfo(
+      'Não há conta com esse e-mail. Crie sua conta com esse mesmo e-mail.',
+    );
+  };
+
   const handleLogin = (e: FormEvent) =>
     submit(e, async () => {
-      const res = await authLogin(email, password);
-      setInfo(res.message);
-      setMode('code');
-      setResendCooldown(60);
+      try {
+        const res = await authLogin(email, password);
+        setInfo(res.message);
+        setMode('code');
+        setResendCooldown(60);
+      } catch (err) {
+        // Senha errada continua genérica e fica no login (só o e-mail sem
+        // conta é que direciona para o cadastro).
+        if (err instanceof ApiError && err.code === 'ACCOUNT_NOT_FOUND') {
+          redirectToRegister();
+          return;
+        }
+        throw err;
+      }
     });
 
   const handleRegister = (e: FormEvent) =>
@@ -136,9 +159,17 @@ export function LoginPage({
 
   const handleForgot = (e: FormEvent) =>
     submit(e, async () => {
-      const res = await authForgotPassword(email);
-      setInfo(res.message);
-      setMode('reset');
+      try {
+        const res = await authForgotPassword(email);
+        setInfo(res.message);
+        setMode('reset');
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'ACCOUNT_NOT_FOUND') {
+          redirectToRegister();
+          return;
+        }
+        throw err;
+      }
     });
 
   const handleVerify = (e: FormEvent) =>

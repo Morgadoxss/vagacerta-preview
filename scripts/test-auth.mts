@@ -151,7 +151,8 @@ async function phase1(): Promise<void> {
     });
     check('e-mail duplicado é recusado (409)', dup.status === 409);
 
-    // Login genérico: senha errada e e-mail inexistente dão a mesma resposta.
+    // Senha errada continua genérica; e-mail sem conta sinaliza
+    // ACCOUNT_NOT_FOUND para a tela direcionar para criar a conta.
     const wrongPass = await req('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: EMAIL_A, password: 'errada123' }),
@@ -161,11 +162,16 @@ async function phase1(): Promise<void> {
       body: JSON.stringify({ email: 'ninguem@exemplo.com', password: 'errada123' }),
     });
     check(
-      'login com senha errada e com e-mail inexistente dão o mesmo erro genérico',
+      'login com senha errada dá 401 genérico (sem código)',
       wrongPass.status === 401 &&
-        noUser.status === 401 &&
-        wrongPass.body.error === noUser.body.error,
-      String(wrongPass.body.error),
+        String(wrongPass.body.error ?? '') === 'E-mail ou senha incorretos.' &&
+        !wrongPass.body.code,
+      JSON.stringify(wrongPass.body),
+    );
+    check(
+      'login com e-mail sem conta dá 404 ACCOUNT_NOT_FOUND',
+      noUser.status === 404 && noUser.body.code === 'ACCOUNT_NOT_FOUND',
+      JSON.stringify(noUser.body),
     );
 
     // Sem SMTP: envio recusado com erro claro, mas o código fica no log (dev).
@@ -300,15 +306,27 @@ async function phase1(): Promise<void> {
       JSON.stringify(stats.body),
     );
 
-    // Recuperação genérica.
+    // Recuperação: e-mail sem conta sinaliza ACCOUNT_NOT_FOUND (mesmo
+    // sinal do login); e-mail com conta continua com resposta genérica.
     const forgotGhost = await req('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email: 'fantasma@exemplo.com' }),
     });
     check(
-      'recuperação de e-mail inexistente responde genérico (200, sem vazar)',
-      forgotGhost.status === 200 &&
-        String(forgotGhost.body.message ?? '').includes('Se houver uma conta'),
+      'recuperação de e-mail sem conta dá 404 ACCOUNT_NOT_FOUND',
+      forgotGhost.status === 404 &&
+        forgotGhost.body.code === 'ACCOUNT_NOT_FOUND',
+      JSON.stringify(forgotGhost.body),
+    );
+    const forgotReal = await req('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: EMAIL_A }),
+    });
+    check(
+      'recuperação de e-mail com conta responde genérico (200)',
+      forgotReal.status === 200 &&
+        String(forgotReal.body.message ?? '').includes('Se houver uma conta'),
+      JSON.stringify(forgotReal.body),
     );
 
     // Código expirado: insere OTP vencido direto no banco e tenta usar.
