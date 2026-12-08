@@ -54,6 +54,8 @@ O site estático no GitHub Pages **não tem servidor**, então lá o login com c
 
 Sem SMTP configurado, o servidor recusa o envio com erro claro. Em desenvolvimento local (`npm run dev`, sem `NODE_ENV=production`), o código aparece só no log do servidor, para teste — nunca no navegador.
 
+**Se o código não chegar (erro `Connection timeout` nos logs):** o servidor tenta primeiro a porta 587 (STARTTLS) e, se a conexão falhar, tenta a porta 465 (TLS implícito), sempre forçando IPv4 — no plano gratuito do Render a saída SMTP na 587 falha com timeout mesmo com credenciais certas, e a 465 costuma passar. As variáveis `SMTP_PORT`/`SMTP_SECURE` continuam mandando na porta principal. Se nem a 465 funcionar, confira no Render (Environment) se `SMTP_HOST=smtp.gmail.com`, `SMTP_USER` e `SMTP_FROM` são o Gmail certo e se `SMTP_PASS` é a senha de app atual (a senha de app muda se for apagada e criada de novo). Último recurso: trocar o provedor de e-mail — o [Resend](https://resend.com) tem plano gratuito e bastaria apontar `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`, `SMTP_SECURE=true` e usar a chave da API do Resend como `SMTP_PASS` (o usuário/remetente continua sendo um e-mail verificado no Resend).
+
 ### Login com Google (opcional)
 
 Na tela de login há o botão **Entrar com Google**. Ele usa o fluxo OAuth 2.0

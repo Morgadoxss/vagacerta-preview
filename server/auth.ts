@@ -164,33 +164,130 @@ export function publicUser(row: UserRow): AuthUser {
 // ---------------------------------------------------------------------------
 // E-mail (nodemailer + SMTP por variáveis de ambiente)
 // ---------------------------------------------------------------------------
-let transporter: Transporter | null | undefined;
-function getTransporter(): Transporter | null {
-  if (transporter !== undefined) return transporter;
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-  if (!host || !user || !pass) {
-    transporter = null;
-    return null;
-  }
-  transporter = nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: process.env.SMTP_SECURE === 'true',
+//
+// Por que existe fallback de porta (587 -> 465)?
+// Nos logs do Render, TODAS as tentativas de envio de OTP falharam com
+// "Connection timeout" na porta 587 do Gmail — o servidor nem chegava a
+// conectar, então não era senha errada nem endereço errado. Causas
+// prováveis no plano gratuito do Render: (a) smtp.gmail.com resolve
+// primeiro em IPv6 e a saída IPv6 pode travar a conexão até o timeout;
+// (b) a saída SMTP na porta 587 é instável/bloqueada nesse ambiente.
+// Por isso o envio tenta a porta configurada primeiro e, se a conexão
+// falhar, tenta a outra porta padrão do Gmail (587 STARTTLS <-> 465 TLS
+// implícito). As variáveis SMTP_PORT/SMTP_SECURE do Render continuam
+// mandando na porta principal — o fallback só muda a segunda tentativa.
+// SMTP customizado (porta fora de 587/465, ex.: servidor local de teste)
+// usa só a porta configurada, sem fallback.
+interface SmtpCandidate {
+  host: string;
+  port: number;
+  secure: boolean;
+}
+
+export function getSmtpCandidates(
+  env: NodeJS.ProcessEnv = process.env,
+): SmtpCandidate[] {
+  const host = env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  const port = Number(env.SMTP_PORT || 587);
+  const secure = env.SMTP_SECURE === 'true';
+  const primary: SmtpCandidate = { host, port, secure };
+  if (port === 587) return [primary, { host, port: 465, secure: true }];
+  if (port === 465) return [primary, { host, port: 587, secure: false }];
+  return [primary];
+}
+
+function createSmtpTransport(
+  cfg: SmtpCandidate,
+  user: string,
+  pass: string,
+): Transporter {
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    // STARTTLS obrigatório só na porta 587 (a porta de submissão, onde
+    // o STARTTLS é esperado): sem ele o nodemailer aceitaria seguir sem
+    // criptografia e a falha só apareceria depois, sem diagnóstico.
+    // Em porta customizada (ex.: servidor local de teste) o STARTTLS é
+    // oportunista como antes — exigir aqui quebrava esses servidores.
+    requireTLS: !cfg.secure && cfg.port === 587,
     auth: { user, pass },
+    // IPv4 explícito: smtp.gmail.com resolve primeiro em IPv6 e a saída
+    // IPv6 do Render gratuito pode travar a conexão até o timeout.
+    // 'family' não existe no tipo do nodemailer, mas o smtp-connection
+    // repassa para net.connect — por isso vai via spread com cast.
+    ...({ family: 4 } as unknown as Record<string, unknown>),
     // Sem estes timeouts, um SMTP lento/travado deixava o login pendurado
     // no "Enviando código..." para sempre. O cliente também tem timeout
-    // próprio (30s), mas o servidor não deve ficar preso num envio.
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
+    // próprio (90s), mas o servidor não deve ficar preso num envio.
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 20_000,
   });
-  return transporter;
+}
+
+function smtpConfigured(): boolean {
+  return Boolean(
+    process.env.SMTP_HOST?.trim() &&
+      process.env.SMTP_USER?.trim() &&
+      process.env.SMTP_PASS?.trim(),
+  );
 }
 
 export function isEmailConfigured(): boolean {
-  return getTransporter() !== null;
+  return smtpConfigured();
+}
+
+/** Erro de conexão (vale tentar a outra porta) x erro de credencial (não vale). */
+export function isRetryableSmtpError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const code = (err as { code?: string } | null)?.code ?? '';
+  const haystack = `${code} ${msg}`;
+  // Senha/credencial errada: outra porta não vai resolver.
+  if (/EAUTH|535|Invalid login|Username and Password not accepted/i.test(haystack)) {
+    return false;
+  }
+  return /ETIMEDOUT|ECONNREFUSED|ECONNRESET|ESOCKET|EPIPE|timeout|Connection timeout|wrong version number|Greeting never received/i.test(
+    haystack,
+  );
+}
+
+/**
+ * Envia um e-mail tentando cada candidato SMTP em ordem (porta
+ * configurada, depois o fallback 587 <-> 465). Registra cada tentativa
+ * com data/hora, porta e só o domínio do destinatário — nunca o código,
+ * a senha ou credenciais SMTP. Lança o último erro se todas falharem.
+ */
+async function deliverMail(
+  mail: { to: string; subject: string; text: string; html: string },
+  successPrefix: string,
+  failurePrefix: string,
+): Promise<void> {
+  const user = process.env.SMTP_USER!.trim();
+  const pass = process.env.SMTP_PASS!.trim();
+  const from = process.env.SMTP_FROM?.trim() || user;
+  let lastErr: unknown = null;
+  for (const cfg of getSmtpCandidates()) {
+    const mailer = createSmtpTransport(cfg, user, pass);
+    try {
+      await mailer.sendMail({
+        from: `VagaCerta <${from}>`,
+        ...mail,
+      });
+      console.log(
+        `[auth] ${successPrefix} para domínio ${emailDomain(mail.to)} (porta ${cfg.port}) às ${new Date().toISOString()}.`,
+      );
+      return;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : 'erro desconhecido';
+      console.error(
+        `[auth] ${failurePrefix} para domínio ${emailDomain(mail.to)} (porta ${cfg.port}) às ${new Date().toISOString()}: ${msg}`,
+      );
+      if (!isRetryableSmtpError(err)) break;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Falha ao enviar e-mail.');
 }
 
 /**
@@ -204,22 +301,18 @@ export async function sendEmail(
   text: string,
   html: string,
 ): Promise<void> {
-  const mailer = getTransporter();
-  if (!mailer) {
+  if (!smtpConfigured()) {
     const err = new Error(
       'Envio de e-mail não configurado no servidor. Configure SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
     ) as Error & { code?: string };
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;
   }
-  const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER!.trim();
-  await mailer.sendMail({
-    from: `VagaCerta <${from}>`,
-    to,
-    subject,
-    text,
-    html,
-  });
+  await deliverMail(
+    { to, subject, text, html },
+    'E-mail enviado',
+    'Falha ao enviar e-mail',
+  );
 }
 
 /** Só o domínio do destinatário — nunca o e-mail completo, o código ou senhas. */
@@ -233,8 +326,7 @@ async function sendOtpEmail(
   code: string,
   purpose: 'login' | 'reset',
 ): Promise<void> {
-  const mailer = getTransporter();
-  if (!mailer) {
+  if (!smtpConfigured()) {
     // Sem SMTP: em desenvolvimento local, registra o código no log do
     // servidor para teste e recusa o envio com erro claro. Em produção,
     // nunca registra o código em lugar nenhum.
@@ -252,7 +344,6 @@ async function sendOtpEmail(
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;
   }
-  const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER!.trim();
   const subject =
     purpose === 'reset'
       ? 'VagaCerta — código para redefinir sua senha'
@@ -261,27 +352,21 @@ async function sendOtpEmail(
     purpose === 'reset'
       ? 'Você pediu para redefinir a senha da sua conta VagaCerta.'
       : 'Você está entrando na sua conta VagaCerta.';
-  // Log de envio (sucesso e falha) com data/hora e só o domínio do
-  // destinatário — nunca o código, a senha ou credenciais SMTP. Sem este
-  // log, um login travado no "Enviando código..." não deixava nenhum
-  // rastro nos logs do Render para diagnosticar.
-  try {
-    await mailer.sendMail({
-      from: `VagaCerta <${from}>`,
+  // O envio em si (com fallback de porta) e o log de sucesso/falha ficam
+  // em deliverMail, com data/hora e só o domínio do destinatário — nunca
+  // o código, a senha ou credenciais SMTP. Sem este log, um login travado
+  // no "Enviando código..." não deixava nenhum rastro nos logs do Render
+  // para diagnosticar.
+  await deliverMail(
+    {
       to,
       subject,
       text: `${intro}\n\nSeu código é: ${code}\n\nEle vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.\n\nVagaCerta`,
       html: `<p>${intro}</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold;">${code}</p><p>Ele vale por 10 minutos e só pode ser usado uma vez. Se não foi você, ignore este e-mail.</p><p>VagaCerta</p>`,
-    });
-    console.log(
-      `[auth] OTP enviado (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}.`,
-    );
-  } catch (err) {
-    console.error(
-      `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: ${err instanceof Error ? err.message : 'erro desconhecido'}`,
-    );
-    throw err;
-  }
+    },
+    `OTP enviado (${purpose})`,
+    `Falha ao enviar OTP (${purpose})`,
+  );
 }
 
 // ---------------------------------------------------------------------------

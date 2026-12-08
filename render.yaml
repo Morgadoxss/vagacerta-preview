@@ -5,6 +5,12 @@
 # do Render (Environment): AUTH_SECRET (Generate), SMTP_HOST/USER/PASS/
 # FROM (Gmail com senha de app) e ADMIN_EMAIL (seu e-mail). Sem SMTP, o
 # login com código não envia e-mail — o site avisa isso na tela de login.
+# E-mail (SMTP): o servidor tenta primeiro a porta configurada
+# (SMTP_PORT=587, STARTTLS) e, se a conexão falhar com timeout, tenta a
+# porta 465 (TLS implícito) — no plano gratuito do Render a saída SMTP na
+# 587 falha com "Connection timeout" mesmo com credenciais certas. O
+# envio também força IPv4 (smtp.gmail.com resolve primeiro em IPv6).
+# SMTP_PORT/SMTP_SECURE continuam mandando na porta principal.
 # Login com Google (opcional): configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 # e GOOGLE_REDIRECT_URI com as credenciais do Google Cloud Console (ver
 # README). Sem elas, o botão "Entrar com Google" mostra um aviso.
