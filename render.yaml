@@ -2,24 +2,39 @@
 # Como ativar (grátis, sem cartão): crie uma conta no Render, New > Web
 # Service, conecte o repositório Morgadoxss/vagacerta-preview, e o Render
 # usa este arquivo. Depois, configure as variáveis de ambiente no painel
-# do Render (Environment): AUTH_SECRET (Generate), SENDGRID_API_KEY (ver
-# abaixo), SMTP_FROM (seu Gmail verificado no SendGrid) e ADMIN_EMAIL
-# (seu e-mail). Sem provedor de e-mail, o login com código não envia
-# e-mail — o site avisa isso na tela de login.
-# E-mail (RECOMENDADO — API do SendGrid por HTTPS): no plano gratuito do
-# Render a saída SMTP está bloqueada — TODAS as tentativas de OTP
+# do Render (Environment): AUTH_SECRET (Generate), SUPABASE_URL,
+# SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY (ver abaixo — o código
+# de login vai pelo Supabase Auth), SENDGRID_API_KEY (só para os alertas
+# de vagas) e ADMIN_EMAIL (seu e-mail). Sem provedor de e-mail, o login
+# com código não envia e-mail — o site avisa isso na tela de login.
+# E-mail (RECOMENDADO — Supabase Auth, por HTTPS): no plano gratuito
+# do Render a saída SMTP está bloqueada — TODAS as tentativas de OTP
 # falharam com "Connection timeout" na porta 587 e também na 465
-# (15:45 BRT de 2026-12-08, zero envios com sucesso). HTTPS não é
-# bloqueado, então o servidor usa a API do SendGrid quando
-# SENDGRID_API_KEY está configurada. Passos (grátis, 100 e-mails/dia):
-# 1) crie uma conta em https://sendgrid.com (plano gratuito);
-# 2) em Settings > Sender Authentication > Single Sender Verification,
-#    verifique o seu Gmail (ex.: guibroggio@gmail.com) — é o remetente;
-# 3) em Settings > API Keys, crie uma chave com permissão "Mail Send";
-# 4) no Render (Environment), configure SENDGRID_API_KEY com a chave e
-#    SMTP_FROM com o Gmail verificado no passo 2. O remetente PRECISA
-#    ser o e-mail verificado, senão o SendGrid recusa com 403.
-# E-mail (fallback SMTP): se não houver SENDGRID_API_KEY, o servidor
+# (15:45 BRT de 2026-12-08, zero envios com sucesso). O Supabase Auth
+# envia o código a partir dos servidores do Supabase (HTTPS), então
+# funciona no Render gratuito. Passos (grátis, sem cartão):
+# 1) crie um projeto em https://supabase.com (New project);
+# 2) em Project Settings > API, copie Project URL, anon public key e
+#    service_role secret;
+# 3) no Render (Environment), configure SUPABASE_URL, SUPABASE_ANON_KEY
+#    e SUPABASE_SERVICE_ROLE_KEY (SEGREDO — nunca mande no chat nem
+#    commite; só cole no Render);
+# 4) no Supabase, em Authentication > Email Templates, confira que o
+#    modelo "Magic Link" contém {{ .Token }} (é o código de 6 dígitos).
+# O código do Supabase vale 1 hora por padrão ("Email OTP expiry").
+# Sem as chaves do Supabase, o servidor usa o código do app
+# (SendGrid/SMTP, abaixo).
+# E-mail (alternativa — API do SendGrid por HTTPS): crie uma conta em
+# https://sendgrid.com (plano gratuito, 100 e-mails/dia); em Settings >
+# Sender Authentication > Single Sender Verification, verifique o seu
+# Gmail (ex.: guibroggio@gmail.com) — é o remetente; em Settings > API
+# Keys, crie uma chave com permissão "Mail Send"; no Render
+# (Environment), configure SENDGRID_API_KEY com a chave e SMTP_FROM
+# com o Gmail verificado no passo 2. O remetente PRECISA ser o e-mail
+# verificado, senão o SendGrid recusa com 403. Com Supabase
+# configurado, o SendGrid não é usado para o código de login (só para
+# os alertas de vagas, que o Supabase Auth não envia).
+# E-mail (fallback SMTP): se não houver SUPABASE_* nem SENDGRID_API_KEY, o servidor
 # usa SMTP (SMTP_HOST/USER/PASS/FROM, Gmail com senha de app). No
 # Render gratuito o SMTP não funciona (timeout nas portas 587 e 465);
 # o fallback serve para desenvolvimento local e para hospedagens onde
@@ -64,6 +79,12 @@ services:
       - key: SMTP_FROM
         sync: false
       - key: SENDGRID_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false

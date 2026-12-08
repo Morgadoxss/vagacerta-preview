@@ -9,8 +9,13 @@ import {
   authResendCode,
   authResetPassword,
   authVerifyCode,
+  type AuthProvider,
   type AuthUserClient,
 } from '../services/auth';
+import {
+  supabaseSendCode,
+  supabaseVerifyCode,
+} from '../services/supabase';
 import { fetchGoogleConfig } from '../services/jobsData';
 
 type Mode = 'login' | 'register' | 'forgot' | 'code' | 'reset';
@@ -103,6 +108,17 @@ export function LoginPage({
   const [resendCooldown, setResendCooldown] = useState(0);
   // null = ainda consultando o servidor; false = Google não configurado.
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
+  // Quem envia/verifica o código desta tentativa: 'supabase' (código do
+  // Supabase Auth, vale 1 hora) ou 'custom' (código do app, vale 10 min).
+  // Vem da resposta do servidor a cada login/reenvio/redefinição.
+  const [authProvider, setAuthProvider] = useState<AuthProvider | null>(null);
+  const [codeValidityMinutes, setCodeValidityMinutes] = useState(10);
+
+  /** "10 minutos" ou "1 hora" — o prazo certo do código desta tentativa. */
+  const validityLabel =
+    codeValidityMinutes >= 60
+      ? `${Math.round(codeValidityMinutes / 60)} hora${codeValidityMinutes >= 120 ? 's' : ''}`
+      : `${codeValidityMinutes} minutos`;
 
   useEffect(() => {
     if (!backendAvailable) return;
@@ -182,6 +198,12 @@ export function LoginPage({
     submit(e, async () => {
       try {
         const res = await authLogin(email, password);
+        setAuthProvider(res.authProvider ?? 'custom');
+        setCodeValidityMinutes(res.codeValidityMinutes ?? 10);
+        if (res.authProvider === 'supabase') {
+          // O servidor confirmou a senha; o código vem do Supabase Auth.
+          await supabaseSendCode(email);
+        }
         setInfo(res.message);
         setMode('code');
         setResendCooldown(60);
@@ -208,6 +230,13 @@ export function LoginPage({
     submit(e, async () => {
       try {
         const res = await authForgotPassword(email);
+        setAuthProvider(res.authProvider ?? 'custom');
+        setCodeValidityMinutes(res.codeValidityMinutes ?? 10);
+        if (res.authProvider === 'supabase') {
+          // O servidor confirmou que a conta existe; o código de
+          // redefinição vem do Supabase Auth.
+          await supabaseSendCode(email);
+        }
         setInfo(res.message);
         setMode('reset');
       } catch (err) {
@@ -221,12 +250,30 @@ export function LoginPage({
 
   const handleVerify = (e: FormEvent) =>
     submit(e, async () => {
+      if (authProvider === 'supabase') {
+        // O código é verificado no Supabase Auth; o servidor valida o
+        // token devolvido e emite a sessão do app.
+        const supabaseToken = await supabaseVerifyCode(email, code);
+        const res = await authVerifyCode(email, '', supabaseToken);
+        onAuthenticated(res.user, res.token);
+        return;
+      }
       const res = await authVerifyCode(email, code);
       onAuthenticated(res.user, res.token);
     });
 
   const handleReset = (e: FormEvent) =>
     submit(e, async () => {
+      if (authProvider === 'supabase') {
+        const supabaseToken = await supabaseVerifyCode(email, code);
+        const res = await authResetPassword(email, '', newPassword, supabaseToken);
+        setInfo(res.message);
+        setMode('login');
+        setPassword('');
+        setNewPassword('');
+        setCode('');
+        return;
+      }
       const res = await authResetPassword(email, code, newPassword);
       setInfo(res.message);
       setMode('login');
@@ -239,6 +286,9 @@ export function LoginPage({
     setError('');
     try {
       const res = await authResendCode(email);
+      if (res.authProvider === 'supabase') {
+        await supabaseSendCode(email);
+      }
       setInfo(res.message);
       setResendCooldown(60);
     } catch (err) {
@@ -522,8 +572,8 @@ export function LoginPage({
                 description={
                   <>
                     Enviamos um código de 6 dígitos para{' '}
-                    <strong className="text-ink">{email}</strong>. Ele vale por
-                    10 minutos e só pode ser usado uma vez.
+                    <strong className="text-ink">{email}</strong>. Ele vale por{' '}
+                    {validityLabel} e só pode ser usado uma vez.
                   </>
                 }
               />
@@ -581,8 +631,8 @@ export function LoginPage({
                 description={
                   <>
                     Digite o código enviado para{' '}
-                    <strong className="text-ink">{email}</strong> e a sua nova
-                    senha.
+                    <strong className="text-ink">{email}</strong> (ele vale por{' '}
+                    {validityLabel}) e a sua nova senha.
                   </>
                 }
               />
@@ -693,8 +743,7 @@ export function LoginPage({
 
         <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted">
           <Lock className="h-3 w-3" />
-          Sua senha fica guardada só como hash. O código expira em 10 minutos
-          e só vale uma vez.
+          Sua senha fica guardada só como hash. O código expira e só vale uma vez.
         </p>
       </div>
     </div>

@@ -8,6 +8,7 @@ import {
   storeToken,
   type AuthUserClient,
 } from '../services/auth';
+import { supabaseSignOut } from '../services/supabase';
 
 export type AuthStatus = 'checking' | 'logged-out' | 'local' | 'logged-in';
 
@@ -93,6 +94,10 @@ export function useAuth(): AuthState {
     if (token) {
       void authLogout(token);
     }
+    // Descarta qualquer sessão local do Supabase Auth (o app usa a
+    // própria sessão; a do Supabase só existe durante a verificação
+    // do código e já é descartada lá, mas sair aqui garante).
+    void supabaseSignOut();
     clearStoredToken();
     setUser(null);
     setToken(null);

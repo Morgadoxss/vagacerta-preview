@@ -39,6 +39,7 @@ import {
   requireAuth,
   getEmailProvider,
 } from './auth.js';
+import { getAuthProvider } from './supabase.js';
 import type { AuthedRequest } from './auth.js';
 import { registerGoogleAuthRoutes, isGoogleConfigured } from './googleAuth.js';
 import { registerJobsDataRoutes } from './jobsData.js';
@@ -90,7 +91,7 @@ app.use((_req, res, next) => {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://generativelanguage.googleapis.com https://api.remotar.com.br https://api.github.com https://remotive.com https://jobicy.com",
+      "connect-src 'self' https://generativelanguage.googleapis.com https://api.remotar.com.br https://api.github.com https://remotive.com https://jobicy.com https://*.supabase.co",
       "worker-src 'self'",
       "frame-ancestors 'self'",
       "base-uri 'self'",
@@ -236,7 +237,11 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     envKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     googleConfigured: isGoogleConfigured(),
-    // 'sendgrid' | 'smtp' | 'none' — sem expor nenhum segredo.
+    // 'supabase' = o código de login é enviado/verificado pelo Supabase
+    // Auth; 'custom' = código do app (SendGrid/SMTP). Sem segredos.
+    authProvider: getAuthProvider(),
+    // Provedor do código de login: 'supabase' | 'sendgrid' | 'smtp' |
+    // 'none' — sem expor nenhum segredo.
     emailProvider: getEmailProvider(),
     defaultModel: resolveModel(),
   });

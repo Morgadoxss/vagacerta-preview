@@ -165,6 +165,18 @@ export async function probeAuthBackend(): Promise<boolean> {
   }
 }
 
+export type AuthProvider = 'supabase' | 'custom';
+
+export interface AuthCodeStep {
+  step: string;
+  email: string;
+  message: string;
+  /** 'supabase' = código enviado/verificado pelo Supabase Auth; 'custom' = código do app. */
+  authProvider?: AuthProvider;
+  /** Validade do código em minutos: 60 no Supabase, 10 no código do app. */
+  codeValidityMinutes?: number;
+}
+
 export async function authRegister(
   email: string,
   password: string,
@@ -175,24 +187,35 @@ export async function authRegister(
 export async function authLogin(
   email: string,
   password: string,
-): Promise<{ step: string; email: string; message: string }> {
+): Promise<AuthCodeStep> {
   return postJson('/api/auth/login', { email, password });
 }
 
 export async function authVerifyCode(
   email: string,
   code: string,
+  supabaseToken?: string,
 ): Promise<{ token: string; user: AuthUserClient }> {
-  return postJson('/api/auth/verify-code', { email, code });
+  return postJson('/api/auth/verify-code', {
+    email,
+    code,
+    ...(supabaseToken ? { supabaseToken } : {}),
+  });
 }
 
-export async function authResendCode(email: string): Promise<{ message: string }> {
+export async function authResendCode(
+  email: string,
+): Promise<{ message: string; authProvider?: AuthProvider }> {
   return postJson('/api/auth/resend-code', { email });
 }
 
 export async function authForgotPassword(
   email: string,
-): Promise<{ message: string }> {
+): Promise<{
+  message: string;
+  authProvider?: AuthProvider;
+  codeValidityMinutes?: number;
+}> {
   return postJson('/api/auth/forgot-password', { email });
 }
 
@@ -200,8 +223,14 @@ export async function authResetPassword(
   email: string,
   code: string,
   password: string,
+  supabaseToken?: string,
 ): Promise<{ message: string }> {
-  return postJson('/api/auth/reset-password', { email, code, password });
+  return postJson('/api/auth/reset-password', {
+    email,
+    code,
+    password,
+    ...(supabaseToken ? { supabaseToken } : {}),
+  });
 }
 
 export async function authLogout(token: string): Promise<void> {

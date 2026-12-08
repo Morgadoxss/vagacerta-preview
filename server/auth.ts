@@ -20,6 +20,13 @@ import bcrypt from 'bcryptjs';
 import type { Express, NextFunction, Request, Response } from 'express';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { getDb, newId, nowIso } from './db.js';
+import {
+  SUPABASE_OTP_VALIDITY_MINUTES,
+  getSupabaseAnonKey,
+  getSupabaseUrl,
+  isSupabaseConfigured,
+  verifySupabaseToken,
+} from './supabase.js';
 
 export interface AuthUser {
   id: string;
@@ -180,12 +187,20 @@ export function publicUser(row: UserRow): AuthUser {
 // SendGrid como Single Sender — o SendGrid recusa o envio (403) com
 // remetente não verificado. Nenhuma chave, senha ou credencial vai para
 // o código: tudo vem de variáveis de ambiente.
-export type EmailProvider = 'sendgrid' | 'smtp' | 'none';
+export type EmailProvider = 'supabase' | 'sendgrid' | 'smtp' | 'none';
 
-/** Provedor de e-mail ativo, sem expor nenhum segredo. */
+/**
+ * Provedor de e-mail do código de login, sem expor nenhum segredo.
+ * Quando o Supabase está configurado, o código é enviado e verificado
+ * pelo Supabase Auth (ver server/supabase.ts) — o SendGrid/SMTP nem é
+ * chamado para o código. Os alertas de vagas continuam usando
+ * SendGrid/SMTP (sendEmail), porque o Supabase Auth não envia e-mails
+ * arbitrários — só os códigos de autenticação.
+ */
 export function getEmailProvider(
   env: NodeJS.ProcessEnv = process.env,
 ): EmailProvider {
+  if (isSupabaseConfigured(env)) return 'supabase';
   if (sendgridConfigured(env)) return 'sendgrid';
   if (smtpConfigured(env)) return 'smtp';
   return 'none';
@@ -322,7 +337,9 @@ function smtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
 export function isEmailConfigured(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  return sendgridConfigured(env) || smtpConfigured(env);
+  return (
+    isSupabaseConfigured(env) || sendgridConfigured(env) || smtpConfigured(env)
+  );
 }
 
 /** Erro de conexão (vale tentar a outra porta) x erro de credencial (não vale). */
@@ -444,7 +461,7 @@ async function sendOtpEmail(
       `[auth] Falha ao enviar OTP (${purpose}) para domínio ${emailDomain(to)} às ${new Date().toISOString()}: nenhum provedor de e-mail configurado (EMAIL_NOT_CONFIGURED).`,
     );
     const err = new Error(
-      'Envio de e-mail não configurado no servidor. Configure SENDGRID_API_KEY (recomendado no Render) ou SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
+      'Envio de e-mail não configurado no servidor. Configure o Supabase (recomendado no Render, ver README), SENDGRID_API_KEY ou SMTP_HOST, SMTP_USER e SMTP_PASS no .env.',
     ) as Error & { code?: string };
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;
@@ -750,6 +767,23 @@ export function registerAuthRoutes(app: Express): void {
       res.status(401).json({ error: GENERIC_LOGIN_ERROR });
       return;
     }
+    if (isSupabaseConfigured()) {
+      // Com Supabase, o código é enviado e verificado pelo Supabase
+      // Auth (o navegador chama signInWithOtp e depois devolve o
+      // token em /api/auth/verify-code) — o app não gera nem envia
+      // código nenhum aqui. Ver server/supabase.ts.
+      console.log(
+        `[auth] Login (${emailDomain(user.email)}) vai verificar o código pelo Supabase às ${new Date().toISOString()}.`,
+      );
+      res.json({
+        step: 'code',
+        email: user.email,
+        authProvider: 'supabase',
+        codeValidityMinutes: SUPABASE_OTP_VALIDITY_MINUTES,
+        message: `Enviamos um código de 6 dígitos para ${user.email}. Ele vale por 1 hora.`,
+      });
+      return;
+    }
     try {
       await issueOtp(user.id, user.email, 'login');
     } catch (err) {
@@ -758,7 +792,7 @@ export function registerAuthRoutes(app: Express): void {
         res.status(503).json({
           code,
           error:
-            'O servidor ainda não está configurado para enviar e-mails. Configure o SMTP no .env (ver README) e tente novamente.',
+            'O servidor ainda não está configurado para enviar e-mails. Configure o Supabase (ver README) ou o SMTP no .env e tente novamente.',
         });
         return;
       }
@@ -767,6 +801,8 @@ export function registerAuthRoutes(app: Express): void {
     res.json({
       step: 'code',
       email: user.email,
+      authProvider: 'custom',
+      codeValidityMinutes: 10,
       message: `Enviamos um código de 6 dígitos para ${user.email}. Ele vale por 10 minutos.`,
     });
   });
@@ -774,7 +810,11 @@ export function registerAuthRoutes(app: Express): void {
   post('/api/auth/verify-code', async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const code = String(req.body?.code ?? '').trim();
-    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+    // Com Supabase, o navegador já verificou o código no Supabase Auth
+    // e devolve o access_token — o servidor valida o token (e não um
+    // código do app). Sem token, vale o código de 6 dígitos do app.
+    const supabaseToken = String(req.body?.supabaseToken ?? '').trim();
+    if (!isValidEmail(email) || (!supabaseToken && !/^\d{6}$/.test(code))) {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
       return;
     }
@@ -793,10 +833,30 @@ export function registerAuthRoutes(app: Express): void {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
       return;
     }
-    const result = await verifyOtpCode(user.id, 'login', code);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error ?? GENERIC_CODE_ERROR });
-      return;
+    if (supabaseToken) {
+      if (!isSupabaseConfigured()) {
+        res.status(400).json({ error: GENERIC_CODE_ERROR });
+        return;
+      }
+      const sbUser = await verifySupabaseToken(supabaseToken);
+      if (!sbUser || sbUser.email !== email) {
+        res.status(400).json({ error: GENERIC_CODE_ERROR });
+        return;
+      }
+      // Vincula a conta ao Supabase (só um marcador — o acesso e os
+      // dados continuam os do app, separados por usuário).
+      if (user.auth_provider === 'email') {
+        await db.run(
+          "UPDATE users SET auth_provider = 'supabase' WHERE id = ?",
+          [user.id],
+        );
+      }
+    } else {
+      const result = await verifyOtpCode(user.id, 'login', code);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error ?? GENERIC_CODE_ERROR });
+        return;
+      }
     }
     const token = await createSession(user.id);
     await db.run('UPDATE users SET last_login_at = ? WHERE id = ?', [
@@ -827,6 +887,16 @@ export function registerAuthRoutes(app: Express): void {
       res.json({ message: 'Se houver uma conta com esse e-mail, um novo código foi enviado.' });
       return;
     }
+    if (isSupabaseConfigured()) {
+      // O navegador reenvia o código pelo Supabase Auth
+      // (signInWithOtp) — o app só confirma que a conta existe e que
+      // o limite de reenvios não estourou.
+      res.json({
+        authProvider: 'supabase',
+        message: `Novo código enviado para ${user.email}.`,
+      });
+      return;
+    }
     try {
       await issueOtp(user.id, user.email, 'login');
     } catch (err) {
@@ -840,7 +910,7 @@ export function registerAuthRoutes(app: Express): void {
       }
       throw err;
     }
-    res.json({ message: `Novo código enviado para ${user.email}.` });
+    res.json({ authProvider: 'custom', message: `Novo código enviado para ${user.email}.` });
   });
 
   post('/api/auth/forgot-password', async (req, res) => {
@@ -873,19 +943,34 @@ export function registerAuthRoutes(app: Express): void {
       });
       return;
     }
+    if (isSupabaseConfigured()) {
+      // O navegador pede o código ao Supabase Auth (signInWithOtp) —
+      // o app só confirma que a conta existe e que o limite não
+      // estourou. O código de redefinição também vale 1 hora.
+      res.json({
+        ...generic,
+        authProvider: 'supabase',
+        codeValidityMinutes: SUPABASE_OTP_VALIDITY_MINUTES,
+      });
+      return;
+    }
     try {
       await issueOtp(user.id, user.email, 'reset');
     } catch {
       // Mesmo sem SMTP, a resposta continua genérica.
     }
-    res.json(generic);
+    res.json({ ...generic, authProvider: 'custom', codeValidityMinutes: 10 });
   });
 
   post('/api/auth/reset-password', async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const code = String(req.body?.code ?? '').trim();
     const password = String(req.body?.password ?? '');
-    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+    // Com Supabase, o navegador já verificou o código no Supabase Auth
+    // e devolve o access_token — o servidor valida o token (e não um
+    // código do app). Sem token, vale o código de 6 dígitos do app.
+    const supabaseToken = String(req.body?.supabaseToken ?? '').trim();
+    if (!isValidEmail(email) || (!supabaseToken && !/^\d{6}$/.test(code))) {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
       return;
     }
@@ -907,10 +992,22 @@ export function registerAuthRoutes(app: Express): void {
       res.status(400).json({ error: GENERIC_CODE_ERROR });
       return;
     }
-    const result = await verifyOtpCode(user.id, 'reset', code);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error ?? GENERIC_CODE_ERROR });
-      return;
+    if (supabaseToken) {
+      if (!isSupabaseConfigured()) {
+        res.status(400).json({ error: GENERIC_CODE_ERROR });
+        return;
+      }
+      const sbUser = await verifySupabaseToken(supabaseToken);
+      if (!sbUser || sbUser.email !== email) {
+        res.status(400).json({ error: GENERIC_CODE_ERROR });
+        return;
+      }
+    } else {
+      const result = await verifyOtpCode(user.id, 'reset', code);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error ?? GENERIC_CODE_ERROR });
+        return;
+      }
     }
     const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, user.id]);
@@ -928,6 +1025,20 @@ export function registerAuthRoutes(app: Express): void {
       await db.run('DELETE FROM sessions WHERE id = ?', [parsed.sid]);
     }
     res.json({ ok: true });
+  });
+
+  // Configuração do Supabase para o navegador: URL + anon key. A anon
+  // key é pública por desenho do Supabase — sozinha, ela não dá acesso
+  // a nada; o acesso aos dados continua exigindo a sessão do app. A
+  // service role key NUNCA sai do servidor. Sem Supabase configurado,
+  // o navegador usa o caminho do app (código via SendGrid/SMTP).
+  get('/api/auth/supabase/config', async (_req, res) => {
+    const configured = isSupabaseConfigured();
+    res.json({
+      configured,
+      url: configured ? getSupabaseUrl() : '',
+      anonKey: configured ? getSupabaseAnonKey() : '',
+    });
   });
 
   get('/api/auth/me', async (req, res) => {
