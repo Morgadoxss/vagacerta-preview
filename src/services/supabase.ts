@@ -3,9 +3,10 @@
  * o código por e-mail (signInWithOtp / verifyOtp).
  *
  * O tamanho do código é o configurado no projeto no Supabase
- * ("Email OTP length" — neste projeto são 8 dígitos, não 6). A tela
- * aceita de 6 a 8 dígitos quando o provedor é o Supabase; o caminho
- * do app (sem Supabase) continua com 6 dígitos e 10 minutos.
+ * ("Email OTP length" — 6 a 8 dígitos, conforme a configuração do
+ * projeto). A tela aceita de 6 a 8 dígitos quando o provedor é o
+ * Supabase; o caminho do app (sem Supabase) continua com 6 dígitos
+ * e 10 minutos.
  *
  * O navegador busca a configuração no servidor
  * (GET /api/auth/supabase/config): URL do projeto + anon key. A anon
@@ -15,8 +16,20 @@
  * A sessão do Supabase NÃO é persistida (persistSession: false): o
  * app usa a própria sessão (token HMAC do servidor). Depois de
  * verificar o código, o access_token é enviado ao servidor, que o
- * valida com a service role key e emite a sessão do app — e a sessão
- * local do Supabase é descartada na hora.
+ * valida com a service role key e emite a sessão do app.
+ *
+ * ATENÇÃO — nunca chamar signOut() depois de um verifyOtp com
+ * sucesso: o signOut() chama POST /auth/v1/logout, que REVOGA a
+ * sessão no Supabase. O servidor depois validaria esse mesmo token
+ * com auth.getUser e receberia "Auth session missing!" — foi
+ * exatamente o que quebrou login e reset em 2026-12-08 17:10, com
+ * o Supabase aceitando o código (POST /verify 200) e o site mesmo
+ * assim mostrando "Código incorreto ou expirado". Como
+ * persistSession é false, nada fica guardado no navegador: basta
+ * descartar a referência ao cliente em memória (client = null), sem
+ * revogar nada no servidor. O signOut() só é permitido no caminho
+ * de ERRO (não há sessão válida para revogar) e no logout explícito
+ * do app (useAuth.signOut, depois que a sessão do app já existe).
  *
  * Sem Supabase configurado no servidor, estas funções lançam ApiError
  * e o login usa o caminho do app (código via SendGrid/SMTP).
@@ -104,7 +117,7 @@ export function translateSupabaseError(err: unknown): ApiError {
  * então nenhum e-mail sem conta no app ganha usuário no Supabase por
  * aqui. O e-mail é enviado pelos servidores do Supabase (HTTPS),
  * não pelo Render. O código tem o tamanho configurado no projeto
- * ("Email OTP length" — 8 dígitos neste projeto) e vale 1 hora.
+ * ("Email OTP length" — 6 a 8 dígitos) e vale 1 hora.
  */
 export async function supabaseSendCode(email: string): Promise<void> {
   const sb = await getSupabaseClient();
@@ -136,8 +149,13 @@ function isOtpMismatchError(err: unknown): boolean {
 
 /**
  * Verifica o código no Supabase Auth e devolve o access_token para o
- * servidor validar. A sessão local do Supabase é descartada logo
- * depois — o app usa a própria sessão.
+ * servidor validar. NÃO chama signOut() no caminho de sucesso: o
+ * signOut() revoga a sessão no Supabase (POST /auth/v1/logout) e o
+ * servidor depois recusaria esse mesmo token com "Auth session
+ * missing!" — ver o comentário no topo do arquivo. Como
+ * persistSession é false, basta descartar a referência ao cliente
+ * em memória (client = null). No caminho de erro não há sessão
+ * válida, então o signOut() continua lá (não revoga nada).
  */
 export async function supabaseVerifyCode(
   email: string,
@@ -155,7 +173,11 @@ export async function supabaseVerifyCode(
     });
     if (!error && data?.session?.access_token) {
       const accessToken = data.session.access_token;
-      await sb.auth.signOut().catch(() => undefined);
+      // NÃO revogar: signOut() aqui apagaria a sessão no Supabase e
+      // o servidor recusaria este token no getUser. Só descarta a
+      // referência em memória; persistSession: false já garante que
+      // nada fica guardado no navegador.
+      client = null;
       return accessToken;
     }
     lastError = error ?? new Error('Sem sessão.');

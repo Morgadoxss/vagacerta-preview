@@ -23,10 +23,15 @@
  * redefinição por token. Nenhum e-mail de verdade é enviado e nenhum
  * projeto real do Supabase é usado.
  * Parte 3 (ao vivo): um stub do GoTrue imita POST /auth/v1/verify e
- * testa supabaseVerifyCode — código de 8 dígitos (o projeto está com
- * "Email OTP length" = 8), código de 6 dígitos, type 'email' no login,
- * type 'recovery' no reset, e o fallback para o outro tipo quando o
- * primeiro falha com expirado/inválido.
+ * testa supabaseVerifyCode — código de 6 a 8 dígitos, type 'email'
+ * no login, type 'recovery' no reset, e o fallback para o outro tipo
+ * quando o primeiro falha com expirado/inválido. Também prova que o
+ * token devolvido continua válido para o servidor (GET
+ * /auth/v1/user, como faz verifySupabaseToken): em 2026-12-08 o
+ * supabaseVerifyCode chamava signOut() depois do verifyOtp com
+ * sucesso, o que revogava a sessão no Supabase e fazia o servidor
+ * recusar o token com "Auth session missing!" — o stub registra os
+ * logouts e só aceita no /user os tokens que não foram revogados.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -391,6 +396,10 @@ async function part2Live(): Promise<void> {
  *
  * O stub só aceita os códigos da tabela VALID_CODES, por tipo; tipo
  * errado ou código errado devolve 400 otp_expired, igual ao GoTrue.
+ * O stub também imita a revogação de sessão do GoTrue: cada token
+ * aceito no /verify entra em validSessions e só sai de lá no
+ * /logout; o GET /auth/v1/user (o que o servidor usa para validar o
+ * token) só aceita tokens que ainda estão em validSessions.
  * O fetch global é interceptado só para responder a config do
  * Supabase (a tela busca em /api/auth/supabase/config); o resto vai
  * para o fetch de verdade. Nenhum projeto real é usado.
@@ -406,9 +415,24 @@ const VALID_CODES: Record<string, Record<string, string>> = {
 
 function startGoTrueStub(
   attempts: Array<{ type: string; token: string }>,
+  logouts: string[],
 ): http.Server {
+  // Sessões válidas no stub — como no GoTrue de verdade, o /logout
+  // revoga a sessão e o /user passa a recusar aquele token.
+  const validSessions = new Set<string>();
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/auth/v1/user') {
+      const token = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      if (token && validSessions.has(token)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: 'sb-user-1', email: GOTRUE_TEST_EMAIL }));
+        return;
+      }
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message: 'Auth session missing!' }));
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/auth/v1/verify') {
       let raw = '';
       req.on('data', (d: Buffer) => {
@@ -424,6 +448,7 @@ function startGoTrueStub(
         const accessToken =
           VALID_CODES[String(body.type ?? '')]?.[String(body.token ?? '')];
         if (body.email === GOTRUE_TEST_EMAIL && accessToken) {
+          validSessions.add(accessToken);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(
             JSON.stringify({
@@ -448,6 +473,10 @@ function startGoTrueStub(
       return;
     }
     if (req.method === 'POST' && url.pathname === '/auth/v1/logout') {
+      const auth = String(req.headers.authorization ?? '');
+      logouts.push(auth || 'sem-token');
+      const token = auth.replace(/^Bearer\s+/i, '');
+      if (token) validSessions.delete(token);
       res.writeHead(204);
       res.end();
       return;
@@ -488,8 +517,17 @@ async function part3VerifyTypes(): Promise<void> {
   );
 
   const attempts: Array<{ type: string; token: string }> = [];
-  const gotrue = startGoTrueStub(attempts);
+  const logouts: string[] = [];
+  const gotrue = startGoTrueStub(attempts, logouts);
   await new Promise<void>((resolve) => gotrue.listen(GOTRUE_PORT, '127.0.0.1', resolve));
+  // Imita o que o servidor faz com o token devolvido: GET /auth/v1/user
+  // com a service role key (aqui, o fetch direto no stub).
+  const getUserOk = async (accessToken: string): Promise<boolean> => {
+    const res = await realFetch(`${GOTRUE_BASE}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${accessToken}`, apikey: 'anon-falsa-de-teste' },
+    });
+    return res.status === 200;
+  };
   const realFetch = globalThis.fetch;
   const patchedFetch = (async (
     input: Parameters<typeof fetch>[0],
@@ -506,6 +544,7 @@ async function part3VerifyTypes(): Promise<void> {
   globalThis.fetch = patchedFetch;
   try {
     attempts.length = 0;
+    logouts.length = 0;
     const loginToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '12345678', 'email');
     check(
       'login: código de 8 dígitos com type email entra',
@@ -517,8 +556,19 @@ async function part3VerifyTypes(): Promise<void> {
       attempts.map((a) => a.type).join(',') === 'email',
       attempts.map((a) => a.type).join(','),
     );
+    check(
+      'login: token NÃO foi revogado — servidor ainda aceita no getUser',
+      await getUserOk(loginToken),
+      `logouts=${logouts.length}`,
+    );
+    check(
+      'login: nenhum logout após o verify com sucesso',
+      logouts.length === 0,
+      `logouts=${JSON.stringify(logouts)}`,
+    );
 
     attempts.length = 0;
+    logouts.length = 0;
     const resetToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '87654321', 'recovery');
     check(
       'reset: código de 8 dígitos com type recovery entra',
@@ -529,6 +579,16 @@ async function part3VerifyTypes(): Promise<void> {
       'reset: só tentou type recovery',
       attempts.map((a) => a.type).join(',') === 'recovery',
       attempts.map((a) => a.type).join(','),
+    );
+    check(
+      'reset: token NÃO foi revogado — servidor ainda aceita no getUser',
+      await getUserOk(resetToken),
+      `logouts=${logouts.length}`,
+    );
+    check(
+      'reset: nenhum logout após o verify com sucesso',
+      logouts.length === 0,
+      `logouts=${JSON.stringify(logouts)}`,
     );
 
     attempts.length = 0;
@@ -542,6 +602,11 @@ async function part3VerifyTypes(): Promise<void> {
       'fallback tentou recovery e depois email',
       attempts.map((a) => a.type).join(',') === 'recovery,email',
       attempts.map((a) => a.type).join(','),
+    );
+    check(
+      'fallback: token do segundo tipo também continua válido no getUser',
+      await getUserOk(fallbackToken),
+      `logouts=${logouts.length}`,
     );
 
     attempts.length = 0;
