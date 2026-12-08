@@ -1,7 +1,9 @@
 /**
  * Autenticação do VagaCerta: conta única por e-mail, senha com hash
- * (bcryptjs), login em 2 passos com código de 6 dígitos por e-mail (OTP),
- * sessão por token HMAC e isolamento total por usuário.
+ * (bcryptjs), login em 2 passos com código por e-mail (OTP — 6 dígitos
+ * no caminho do app, 6 a 8 dígitos no Supabase, conforme a
+ * configuração "Email OTP length" do projeto), sessão por token HMAC
+ * e isolamento total por usuário.
  *
  * Regras de privacidade aplicadas aqui:
  * - Senha errada usa mensagem genérica ("E-mail ou senha incorretos.").
@@ -780,7 +782,7 @@ export function registerAuthRoutes(app: Express): void {
         email: user.email,
         authProvider: 'supabase',
         codeValidityMinutes: SUPABASE_OTP_VALIDITY_MINUTES,
-        message: `Enviamos um código de 6 dígitos para ${user.email}. Ele vale por 1 hora.`,
+        message: `Enviamos um código para ${user.email}. Ele vale por 1 hora. Digite todos os dígitos do e-mail.`,
       });
       return;
     }

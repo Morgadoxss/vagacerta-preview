@@ -1,5 +1,5 @@
 /**
- * Teste da entrega do código de 6 dígitos pelo Supabase Auth.
+ * Teste da entrega do código pelo Supabase Auth.
  * Uso: npx tsx scripts/test-supabase.mts
  *
  * Contexto: no Render gratuito a saída SMTP está bloqueada (todas as
@@ -22,6 +22,11 @@
  * por token (válido, de outro e-mail e inválido), esqueci a senha e
  * redefinição por token. Nenhum e-mail de verdade é enviado e nenhum
  * projeto real do Supabase é usado.
+ * Parte 3 (ao vivo): um stub do GoTrue imita POST /auth/v1/verify e
+ * testa supabaseVerifyCode — código de 8 dígitos (o projeto está com
+ * "Email OTP length" = 8), código de 6 dígitos, type 'email' no login,
+ * type 'recovery' no reset, e o fallback para o outro tipo quando o
+ * primeiro falha com expirado/inválido.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,7 +37,7 @@ import {
   getAuthProvider,
   isSupabaseConfigured,
 } from '../server/supabase.js';
-import { translateSupabaseError } from '../src/services/supabase.js';
+import { translateSupabaseError, supabaseVerifyCode } from '../src/services/supabase.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const PORT = 3108;
@@ -374,8 +379,208 @@ async function part2Live(): Promise<void> {
   }
 }
 
+/**
+ * Parte 3 (ao vivo): verificação do código no navegador contra um
+ * stub do GoTrue (POST /auth/v1/verify).
+ *
+ * Por que existe: em 2026-12-08 códigos recém-chegados falhavam como
+ * "expirado" por dois motivos — o projeto no Supabase está com
+ * "Email OTP length" = 8 dígitos e a tela só aceitava 6, e os OTPs do
+ * fluxo de reset aparecem como type 'recovery' nos logs do Auth
+ * enquanto a tela verificava tudo com type 'email'.
+ *
+ * O stub só aceita os códigos da tabela VALID_CODES, por tipo; tipo
+ * errado ou código errado devolve 400 otp_expired, igual ao GoTrue.
+ * O fetch global é interceptado só para responder a config do
+ * Supabase (a tela busca em /api/auth/supabase/config); o resto vai
+ * para o fetch de verdade. Nenhum projeto real é usado.
+ */
+const GOTRUE_PORT = 3209;
+const GOTRUE_BASE = `http://127.0.0.1:${GOTRUE_PORT}`;
+const GOTRUE_TEST_EMAIL = 'sb.teste@exemplo.com';
+
+const VALID_CODES: Record<string, Record<string, string>> = {
+  email: { '12345678': 'sb-access-login-8', '123456': 'sb-access-login-6' },
+  recovery: { '87654321': 'sb-access-reset-8', '654321': 'sb-access-reset-6' },
+};
+
+function startGoTrueStub(
+  attempts: Array<{ type: string; token: string }>,
+): http.Server {
+  return http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/auth/v1/verify') {
+      let raw = '';
+      req.on('data', (d: Buffer) => {
+        raw += d.toString();
+      });
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}') as {
+          email?: string;
+          token?: string;
+          type?: string;
+        };
+        attempts.push({ type: String(body.type ?? ''), token: String(body.token ?? '') });
+        const accessToken =
+          VALID_CODES[String(body.type ?? '')]?.[String(body.token ?? '')];
+        if (body.email === GOTRUE_TEST_EMAIL && accessToken) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              access_token: accessToken,
+              token_type: 'bearer',
+              expires_in: 3600,
+              refresh_token: 'sb-refresh-token',
+              user: { id: 'sb-user-1', email: GOTRUE_TEST_EMAIL },
+            }),
+          );
+          return;
+        }
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            message: 'Token has expired or is invalid',
+            msg: 'Token has expired or is invalid',
+            error_code: 'otp_expired',
+          }),
+        );
+      });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/auth/v1/logout') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: 'not found' }));
+  });
+}
+
+async function part3VerifyTypes(): Promise<void> {
+  console.log('\n=== Parte 3: verificação do código (tipos e tamanho) ===');
+  const loginSrc = fs.readFileSync(new URL('../src/pages/LoginPage.tsx', import.meta.url).pathname, 'utf8');
+  check(
+    'login verifica o código com type \'email\'',
+    loginSrc.includes("supabaseVerifyCode(email, code, 'email')"),
+  );
+  check(
+    'reset verifica o código com type \'recovery\'',
+    loginSrc.includes("supabaseVerifyCode(email, code, 'recovery')"),
+  );
+  check(
+    'campo do código aceita até 8 dígitos no caminho do Supabase',
+    loginSrc.includes("codeMaxLength = authProvider === 'supabase' ? 8 : 6") &&
+      loginSrc.includes('maxLength={codeMaxLength}'),
+  );
+  check(
+    'botão de confirmar aceita código de 6 a 8 dígitos',
+    loginSrc.includes('code.length >= 6 && code.length <= codeMaxLength'),
+  );
+  const authSrc = fs.readFileSync(new URL('../server/auth.ts', import.meta.url).pathname, 'utf8');
+  check(
+    'mensagem de login via Supabase não promete código de 6 dígitos',
+    authSrc.includes('Enviamos um código para ${user.email}. Ele vale por 1 hora.'),
+  );
+  check(
+    'servidor ainda exige 6 dígitos SÓ no caminho do app (2 ocorrências)',
+    authSrc.split('/^\\d{6}$/').length - 1 === 2,
+  );
+
+  const attempts: Array<{ type: string; token: string }> = [];
+  const gotrue = startGoTrueStub(attempts);
+  await new Promise<void>((resolve) => gotrue.listen(GOTRUE_PORT, '127.0.0.1', resolve));
+  const realFetch = globalThis.fetch;
+  const patchedFetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ): Promise<Response> => {
+    if (typeof input === 'string' && input.includes('/api/auth/supabase/config')) {
+      return new Response(
+        JSON.stringify({ configured: true, url: GOTRUE_BASE, anonKey: 'anon-falsa-de-teste' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  globalThis.fetch = patchedFetch;
+  try {
+    attempts.length = 0;
+    const loginToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '12345678', 'email');
+    check(
+      'login: código de 8 dígitos com type email entra',
+      loginToken === 'sb-access-login-8',
+      `token=${loginToken}`,
+    );
+    check(
+      'login: só tentou type email',
+      attempts.map((a) => a.type).join(',') === 'email',
+      attempts.map((a) => a.type).join(','),
+    );
+
+    attempts.length = 0;
+    const resetToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '87654321', 'recovery');
+    check(
+      'reset: código de 8 dígitos com type recovery entra',
+      resetToken === 'sb-access-reset-8',
+      `token=${resetToken}`,
+    );
+    check(
+      'reset: só tentou type recovery',
+      attempts.map((a) => a.type).join(',') === 'recovery',
+      attempts.map((a) => a.type).join(','),
+    );
+
+    attempts.length = 0;
+    const fallbackToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '12345678', 'recovery');
+    check(
+      'fallback: código de login pedido como recovery entra pelo email',
+      fallbackToken === 'sb-access-login-8',
+      `token=${fallbackToken}`,
+    );
+    check(
+      'fallback tentou recovery e depois email',
+      attempts.map((a) => a.type).join(',') === 'recovery,email',
+      attempts.map((a) => a.type).join(','),
+    );
+
+    attempts.length = 0;
+    const sixToken = await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '123456', 'email');
+    check(
+      'código de 6 dígitos continua funcionando',
+      sixToken === 'sb-access-login-6',
+      `token=${sixToken}`,
+    );
+
+    attempts.length = 0;
+    let wrongError: unknown = null;
+    try {
+      await supabaseVerifyCode(GOTRUE_TEST_EMAIL, '000000', 'email');
+    } catch (err) {
+      wrongError = err;
+    }
+    check(
+      'código errado é recusado em pt-BR',
+      // O GoTrue devolve "Token has expired or is invalid" tanto para
+      // código errado quanto para expirado — a tradução mostra a
+      // mensagem de expirado nos dois casos (comportamento existente).
+      wrongError instanceof Error && wrongError.message === 'Código expirado. Peça um novo código.',
+      wrongError instanceof Error ? wrongError.message : String(wrongError),
+    );
+    check(
+      'código errado tentou os dois tipos antes de desistir',
+      attempts.map((a) => a.type).join(',') === 'email,recovery',
+      attempts.map((a) => a.type).join(','),
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    await new Promise<void>((resolve) => gotrue.close(() => resolve()));
+  }
+}
+
 await part1Unit();
 await part2Live();
+await part3VerifyTypes();
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\nResultado: ${results.length - failed.length}/${results.length} testes passaram.`);

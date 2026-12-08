@@ -1,5 +1,5 @@
 /**
- * Supabase Auth como entrega do código de 6 dígitos por e-mail.
+ * Supabase Auth como entrega do código por e-mail.
  *
  * Por que Supabase e por que desta forma?
  * No plano gratuito do Render a saída SMTP está bloqueada (todas as
@@ -10,7 +10,7 @@
  * do Render gratuito.
  *
  * Escopo deliberado desta migração (só a entrega do e-mail):
- * - O Supabase Auth SÓ envia e verifica o código de 6 dígitos
+ * - O Supabase Auth SÓ envia e verifica o código
  *   (signInWithOtp / verifyOtp). As senhas continuam guardadas no
  *   banco do app (bcrypt), as sessões continuam as do app (token
  *   HMAC) e os dados continuam no Postgres do Render, separados por
@@ -40,8 +40,11 @@
  *
  * Validade do código: o código do Supabase vale por padrão 1 hora
  * (configurável em Supabase > Authentication > Settings, "Email OTP
- * expiry"). O código do app vale 10 minutos — por isso a resposta do
- * login informa codeValidityMinutes, e a tela mostra o prazo certo.
+ * expiry") e tem o tamanho configurado em "Email OTP length"
+ * (8 dígitos neste projeto, 2026-12-08) — por isso a tela aceita de
+ * 6 a 8 dígitos no caminho do Supabase. O código do app vale 10
+ * minutos e tem 6 dígitos — por isso a resposta do login informa
+ * codeValidityMinutes, e a tela mostra o prazo certo.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -52,7 +55,7 @@ export type AuthProvider = 'supabase' | 'custom';
 
 /**
  * Caminho de autenticação ativo, sem expor nenhum segredo.
- * 'supabase' = o código de 6 dígitos é enviado e verificado pelo
+ * 'supabase' = o código é enviado e verificado pelo
  * Supabase Auth; 'custom' = o código é o do app (SendGrid/SMTP).
  */
 export function getAuthProvider(

@@ -120,6 +120,16 @@ export function LoginPage({
       ? `${Math.round(codeValidityMinutes / 60)} hora${codeValidityMinutes >= 120 ? 's' : ''}`
       : `${codeValidityMinutes} minutos`;
 
+  // Tamanho do código desta tentativa: o projeto no Supabase está com
+  // "Email OTP length" = 8 dígitos (2026-12-08), então no caminho do
+  // Supabase aceita de 6 a 8 — o usuário digitava só 6 de um código
+  // de 8 e o Supabase recusava como expirado. O caminho do app
+  // continua com exatamente 6 dígitos.
+  const codeMaxLength = authProvider === 'supabase' ? 8 : 6;
+  const codeValid = code.length >= 6 && code.length <= codeMaxLength;
+  const codeLabel =
+    authProvider === 'supabase' ? 'Código do e-mail' : 'Código de 6 dígitos';
+
   useEffect(() => {
     if (!backendAvailable) return;
     let cancelled = false;
@@ -252,8 +262,9 @@ export function LoginPage({
     submit(e, async () => {
       if (authProvider === 'supabase') {
         // O código é verificado no Supabase Auth; o servidor valida o
-        // token devolvido e emite a sessão do app.
-        const supabaseToken = await supabaseVerifyCode(email, code);
+        // token devolvido e emite a sessão do app. O código de login
+        // vem do signInWithOtp, que se verifica com type 'email'.
+        const supabaseToken = await supabaseVerifyCode(email, code, 'email');
         const res = await authVerifyCode(email, '', supabaseToken);
         onAuthenticated(res.user, res.token);
         return;
@@ -265,7 +276,10 @@ export function LoginPage({
   const handleReset = (e: FormEvent) =>
     submit(e, async () => {
       if (authProvider === 'supabase') {
-        const supabaseToken = await supabaseVerifyCode(email, code);
+        // O código de redefinição se verifica com type 'recovery' —
+        // os logs do Auth do projeto mostram os OTPs do fluxo de
+        // reset como 'recovery' ("User recovery requested").
+        const supabaseToken = await supabaseVerifyCode(email, code, 'recovery');
         const res = await authResetPassword(email, '', newPassword, supabaseToken);
         setInfo(res.message);
         setMode('login');
@@ -331,7 +345,7 @@ export function LoginPage({
                 badgeClassName="bg-accent-soft text-accent-strong"
                 icon={<LogIn className="h-5 w-5 text-accent" />}
                 title="Entrar na sua conta"
-                description="Depois da senha, enviamos um código de 6 dígitos para o seu e-mail. Só com o código você entra."
+                description="Depois da senha, enviamos um código para o seu e-mail. Só com o código você entra."
               />
               <button
                 type="button"
@@ -526,7 +540,7 @@ export function LoginPage({
                 badgeClassName="bg-warn-soft text-warn"
                 icon={<KeyRound className="h-5 w-5 text-warn" />}
                 title="Esqueci a senha"
-                description="Enviamos um código de 6 dígitos para o seu e-mail para você criar uma nova senha."
+                description="Enviamos um código para o seu e-mail para você criar uma nova senha."
               />
               <form onSubmit={handleForgot} className="space-y-3">
                 <div>
@@ -571,16 +585,18 @@ export function LoginPage({
                 title="Digite o código"
                 description={
                   <>
-                    Enviamos um código de 6 dígitos para{' '}
+                    Enviamos um código para{' '}
                     <strong className="text-ink">{email}</strong>. Ele vale por{' '}
                     {validityLabel} e só pode ser usado uma vez.
+                    {authProvider === 'supabase' &&
+                      ' Digite todos os dígitos do e-mail.'}
                   </>
                 }
               />
               <form onSubmit={handleVerify} className="space-y-3">
                 <div>
                   <label htmlFor="otp-code" className="mb-1 block text-xs font-medium text-muted">
-                    Código de 6 dígitos
+                    {codeLabel}
                   </label>
                   <input
                     id="otp-code"
@@ -588,14 +604,14 @@ export function LoginPage({
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     required
-                    maxLength={6}
+                    maxLength={codeMaxLength}
                     value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, codeMaxLength))}
+                    placeholder={authProvider === 'supabase' ? '••••••••' : '••••••'}
                     className="field-input text-center text-2xl font-bold tracking-[0.5em]"
                   />
                 </div>
-                <button type="submit" disabled={busy || code.length !== 6} className="btn-primary w-full">
+                <button type="submit" disabled={busy || !codeValid} className="btn-primary w-full">
                   {busy ? 'Verificando...' : 'Confirmar código e entrar'}
                 </button>
               </form>
@@ -633,13 +649,15 @@ export function LoginPage({
                     Digite o código enviado para{' '}
                     <strong className="text-ink">{email}</strong> (ele vale por{' '}
                     {validityLabel}) e a sua nova senha.
+                    {authProvider === 'supabase' &&
+                      ' Digite todos os dígitos do e-mail.'}
                   </>
                 }
               />
               <form onSubmit={handleReset} className="space-y-3">
                 <div>
                   <label htmlFor="reset-code" className="mb-1 block text-xs font-medium text-muted">
-                    Código de 6 dígitos
+                    {codeLabel}
                   </label>
                   <input
                     id="reset-code"
@@ -647,10 +665,10 @@ export function LoginPage({
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     required
-                    maxLength={6}
+                    maxLength={codeMaxLength}
                     value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, codeMaxLength))}
+                    placeholder={authProvider === 'supabase' ? '••••••••' : '••••••'}
                     className="field-input text-center text-xl font-bold tracking-[0.4em]"
                   />
                 </div>
@@ -680,7 +698,7 @@ export function LoginPage({
                     </button>
                   </div>
                 </div>
-                <button type="submit" disabled={busy || code.length !== 6} className="btn-primary w-full">
+                <button type="submit" disabled={busy || !codeValid} className="btn-primary w-full">
                   {busy ? 'Redefinindo...' : 'Redefinir senha'}
                 </button>
               </form>

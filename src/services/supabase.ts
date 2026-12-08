@@ -1,6 +1,11 @@
 /**
  * Cliente do Supabase Auth no navegador — só para enviar e verificar
- * o código de 6 dígitos por e-mail (signInWithOtp / verifyOtp).
+ * o código por e-mail (signInWithOtp / verifyOtp).
+ *
+ * O tamanho do código é o configurado no projeto no Supabase
+ * ("Email OTP length" — neste projeto são 8 dígitos, não 6). A tela
+ * aceita de 6 a 8 dígitos quando o provedor é o Supabase; o caminho
+ * do app (sem Supabase) continua com 6 dígitos e 10 minutos.
  *
  * O navegador busca a configuração no servidor
  * (GET /api/auth/supabase/config): URL do projeto + anon key. A anon
@@ -93,17 +98,40 @@ export function translateSupabaseError(err: unknown): ApiError {
 }
 
 /**
- * Pede ao Supabase Auth para enviar o código de 6 dígitos por e-mail.
- * Cria o usuário no Supabase Auth na primeira vez (shouldCreateUser
+ * Pede ao Supabase Auth para enviar o código por e-mail. Cria o
+ * usuário no Supabase Auth na primeira vez (shouldCreateUser
  * padrão) — o servidor já confirmou antes que a conta existe no app,
  * então nenhum e-mail sem conta no app ganha usuário no Supabase por
  * aqui. O e-mail é enviado pelos servidores do Supabase (HTTPS),
- * não pelo Render.
+ * não pelo Render. O código tem o tamanho configurado no projeto
+ * ("Email OTP length" — 8 dígitos neste projeto) e vale 1 hora.
  */
 export async function supabaseSendCode(email: string): Promise<void> {
   const sb = await getSupabaseClient();
   const { error } = await sb.auth.signInWithOtp({ email });
   if (error) throw translateSupabaseError(error);
+}
+
+/**
+ * Tipos de verificação do Supabase Auth (GoTrue):
+ * - 'email': código enviado por signInWithOtp — é o tipo documentado
+ *   para o login com código. Usado no fluxo de login.
+ * - 'recovery': código de redefinição de senha — os logs do Auth do
+ *   projeto mostram os OTPs do fluxo de reset como 'recovery'
+ *   ("User recovery requested"). Usado no fluxo de redefinir a senha.
+ *
+ * Os dois fluxos pedem o código do mesmo jeito (signInWithOtp), então
+ * o tipo real pode variar conforme a configuração do projeto. Por
+ * isso, se o tipo principal falhar com expirado/inválido, tenta uma
+ * vez o outro tipo antes de desistir — uma tentativa falha não consome
+ * o código, só a verificação bem-sucedida invalida ele. Erros que não
+ * são de código (ex.: limite de envio) não tentam de novo.
+ */
+export type SupabaseOtpType = 'email' | 'recovery';
+
+function isOtpMismatchError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /expired|invalid|incorrect|token/i.test(msg);
 }
 
 /**
@@ -114,21 +142,30 @@ export async function supabaseSendCode(email: string): Promise<void> {
 export async function supabaseVerifyCode(
   email: string,
   code: string,
+  type: SupabaseOtpType = 'email',
 ): Promise<string> {
   const sb = await getSupabaseClient();
-  const { data, error } = await sb.auth.verifyOtp({
-    email,
-    token: code,
-    type: 'email',
-  });
-  if (error || !data?.session?.access_token) {
-    // Descarta qualquer sessão parcial antes de falhar.
-    await sb.auth.signOut().catch(() => undefined);
-    throw translateSupabaseError(error ?? new Error('Sem sessão.'));
+  const fallback: SupabaseOtpType = type === 'email' ? 'recovery' : 'email';
+  let lastError: unknown = null;
+  for (const attemptType of [type, fallback]) {
+    const { data, error } = await sb.auth.verifyOtp({
+      email,
+      token: code,
+      type: attemptType,
+    });
+    if (!error && data?.session?.access_token) {
+      const accessToken = data.session.access_token;
+      await sb.auth.signOut().catch(() => undefined);
+      return accessToken;
+    }
+    lastError = error ?? new Error('Sem sessão.');
+    // Só vale tentar o outro tipo se o erro for de código
+    // expirado/inválido — qualquer outro erro desiste na hora.
+    if (!isOtpMismatchError(lastError)) break;
   }
-  const accessToken = data.session.access_token;
+  // Descarta qualquer sessão parcial antes de falhar.
   await sb.auth.signOut().catch(() => undefined);
-  return accessToken;
+  throw translateSupabaseError(lastError);
 }
 
 /** Encerra a sessão local do Supabase (se houver) ao sair do app. */

@@ -20,7 +20,9 @@
 #    e SUPABASE_SERVICE_ROLE_KEY (SEGREDO — nunca mande no chat nem
 #    commite; só cole no Render);
 # 4) no Supabase, em Authentication > Email Templates, confira que o
-#    modelo "Magic Link" contém {{ .Token }} (é o código de 6 dígitos).
+#    modelo "Magic Link" contém {{ .Token }} (é o código que o usuário
+#    digita; o tamanho é o "Email OTP length" do projeto, 8 dígitos
+#    neste — a tela aceita de 6 a 8 dígitos).
 # O código do Supabase vale 1 hora por padrão ("Email OTP expiry").
 # Sem as chaves do Supabase, o servidor usa o código do app
 # (SendGrid/SMTP, abaixo).
