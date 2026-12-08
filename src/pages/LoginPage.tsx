@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, KeyRound, Layers, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import {
   ApiError,
@@ -46,6 +46,40 @@ function GoogleIcon() {
   );
 }
 
+/**
+ * Cabeçalho de cada tela do login: selo colorido + título grande + uma
+ * linha explicando onde o usuário está. Cada modo tem cor e texto próprios
+ * para ser impossível confundir "entrar" com "criar conta".
+ */
+function ModeHeader({
+  badge,
+  badgeClassName,
+  icon,
+  title,
+  description,
+}: {
+  badge: string;
+  badgeClassName: string;
+  icon: ReactNode;
+  title: string;
+  description: ReactNode;
+}) {
+  return (
+    <div>
+      <span
+        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${badgeClassName}`}
+      >
+        {badge}
+      </span>
+      <h2 className="mt-2 flex items-center gap-2 text-xl font-semibold">
+        {icon}
+        {title}
+      </h2>
+      <p className="mt-1 text-xs text-muted">{description}</p>
+    </div>
+  );
+}
+
 export function LoginPage({
   backendAvailable,
   googleError,
@@ -62,6 +96,10 @@ export function LoginPage({
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
+  // true quando uma requisição já dura mais de 10s: o servidor gratuito
+  // do Render leva 50s+ para acordar do sono, então avisamos em vez de
+  // deixar o usuário olhando para um botão parado.
+  const [slowRequest, setSlowRequest] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   // null = ainda consultando o servidor; false = Google não configurado.
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
@@ -104,6 +142,15 @@ export function LoginPage({
     const t = setTimeout(() => setResendCooldown((v) => v - 1), 1000);
     return () => clearTimeout(t);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (!busy) {
+      setSlowRequest(false);
+      return;
+    }
+    const t = setTimeout(() => setSlowRequest(true), 10_000);
+    return () => clearTimeout(t);
+  }, [busy]);
 
   const submit = async (e: FormEvent, fn: () => Promise<void>) => {
     e.preventDefault();
@@ -221,19 +268,21 @@ export function LoginPage({
           </p>
         </div>
 
-        <section className="editorial-card space-y-4 p-6">
+        <section
+          key={mode}
+          className={`auth-mode-in editorial-card space-y-4 p-6 ${
+            mode === 'register' ? 'border-2 border-success/60' : ''
+          }`}
+        >
           {mode === 'login' && (
             <>
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <LogIn className="h-5 w-5 text-accent" />
-                  Entrar na sua conta
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Depois da senha, enviamos um código de 6 dígitos para o seu
-                  e-mail. Só com o código você entra.
-                </p>
-              </div>
+              <ModeHeader
+                badge="Entrar"
+                badgeClassName="bg-accent-soft text-accent-strong"
+                icon={<LogIn className="h-5 w-5 text-accent" />}
+                title="Entrar na sua conta"
+                description="Depois da senha, enviamos um código de 6 dígitos para o seu e-mail. Só com o código você entra."
+              />
               <button
                 type="button"
                 onClick={handleGoogleLogin}
@@ -296,40 +345,56 @@ export function LoginPage({
                   </div>
                 </div>
                 <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
-                  {busy ? 'Enviando código...' : 'Entrar e receber código'}
+                  {busy
+                    ? slowRequest
+                      ? 'Acordando o servidor…'
+                      : 'Enviando código...'
+                    : 'Entrar e receber código'}
                 </button>
               </form>
-              <div className="flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={() => switchMode('register')}
-                  className="font-medium text-accent hover:underline"
-                >
-                  Criar conta
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchMode('forgot')}
-                  className="font-medium text-accent hover:underline"
-                >
-                  Esqueci a senha
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => switchMode('register')}
+                className="btn-soft w-full"
+              >
+                <UserPlus className="h-4 w-4" />
+                Não tenho conta — criar a minha
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('forgot')}
+                className="w-full text-center text-xs font-medium text-accent hover:underline"
+              >
+                Esqueci a senha
+              </button>
             </>
           )}
 
           {mode === 'register' && (
             <>
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <UserPlus className="h-5 w-5 text-accent" />
-                  Criar sua conta
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Um e-mail = uma conta. Sua senha fica guardada só como hash
-                  e seus dados nunca se misturam com os de outra pessoa.
-                </p>
+              <div className="-mx-6 -mt-6 flex items-center gap-3 rounded-t-card bg-gradient-to-r from-success to-success-strong px-6 py-3.5 text-white">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/20">
+                  <UserPlus className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold leading-tight">
+                    Você ainda não tem conta
+                  </p>
+                  <p className="text-xs leading-tight text-white/90">
+                    Crie a sua em segundos — é grátis.
+                  </p>
+                </div>
+                <span className="ml-auto shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide">
+                  Nova conta
+                </span>
               </div>
+              <ModeHeader
+                badge="Nova conta"
+                badgeClassName="bg-success-soft text-success-strong"
+                icon={<UserPlus className="h-5 w-5 text-success" />}
+                title="Criar sua conta"
+                description="Você ainda não tem conta — crie a sua em segundos. Um e-mail = uma conta. Sua senha fica guardada só como hash e seus dados nunca se misturam com os de outra pessoa."
+              />
               <button
                 type="button"
                 onClick={handleGoogleLogin}
@@ -386,14 +451,18 @@ export function LoginPage({
                     </button>
                   </div>
                 </div>
-                <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
-                  {busy ? 'Criando conta...' : 'Criar conta'}
+                <button type="submit" disabled={busy || !backendAvailable} className="btn-success w-full">
+                  {busy
+                    ? slowRequest
+                      ? 'Acordando o servidor…'
+                      : 'Criando conta...'
+                    : 'Criar minha conta'}
                 </button>
               </form>
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="text-xs font-medium text-accent hover:underline"
+                className="btn-secondary w-full"
               >
                 Já tenho conta — entrar
               </button>
@@ -402,16 +471,13 @@ export function LoginPage({
 
           {mode === 'forgot' && (
             <>
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <KeyRound className="h-5 w-5 text-accent" />
-                  Esqueci a senha
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Enviamos um código de 6 dígitos para o seu e-mail para você
-                  criar uma nova senha.
-                </p>
-              </div>
+              <ModeHeader
+                badge="Recuperar senha"
+                badgeClassName="bg-warn-soft text-warn"
+                icon={<KeyRound className="h-5 w-5 text-warn" />}
+                title="Esqueci a senha"
+                description="Enviamos um código de 6 dígitos para o seu e-mail para você criar uma nova senha."
+              />
               <form onSubmit={handleForgot} className="space-y-3">
                 <div>
                   <label htmlFor="forgot-email" className="mb-1 block text-xs font-medium text-muted">
@@ -429,7 +495,11 @@ export function LoginPage({
                   />
                 </div>
                 <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
-                  {busy ? 'Enviando...' : 'Enviar código'}
+                  {busy
+                    ? slowRequest
+                      ? 'Acordando o servidor…'
+                      : 'Enviando...'
+                    : 'Enviar código'}
                 </button>
               </form>
               <button
@@ -444,17 +514,19 @@ export function LoginPage({
 
           {mode === 'code' && (
             <>
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <ShieldCheck className="h-5 w-5 text-accent" />
-                  Digite o código
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Enviamos um código de 6 dígitos para{' '}
-                  <strong className="text-ink">{email}</strong>. Ele vale por
-                  10 minutos e só pode ser usado uma vez.
-                </p>
-              </div>
+              <ModeHeader
+                badge="Passo 2 de 2 · Código"
+                badgeClassName="bg-accent-soft text-accent-strong"
+                icon={<ShieldCheck className="h-5 w-5 text-accent" />}
+                title="Digite o código"
+                description={
+                  <>
+                    Enviamos um código de 6 dígitos para{' '}
+                    <strong className="text-ink">{email}</strong>. Ele vale por
+                    10 minutos e só pode ser usado uma vez.
+                  </>
+                }
+              />
               <form onSubmit={handleVerify} className="space-y-3">
                 <div>
                   <label htmlFor="otp-code" className="mb-1 block text-xs font-medium text-muted">
@@ -501,17 +573,19 @@ export function LoginPage({
 
           {mode === 'reset' && (
             <>
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <KeyRound className="h-5 w-5 text-accent" />
-                  Redefinir a senha
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Digite o código enviado para{' '}
-                  <strong className="text-ink">{email}</strong> e a sua nova
-                  senha.
-                </p>
-              </div>
+              <ModeHeader
+                badge="Nova senha"
+                badgeClassName="bg-warn-soft text-warn"
+                icon={<KeyRound className="h-5 w-5 text-warn" />}
+                title="Redefinir a senha"
+                description={
+                  <>
+                    Digite o código enviado para{' '}
+                    <strong className="text-ink">{email}</strong> e a sua nova
+                    senha.
+                  </>
+                }
+              />
               <form onSubmit={handleReset} className="space-y-3">
                 <div>
                   <label htmlFor="reset-code" className="mb-1 block text-xs font-medium text-muted">
@@ -570,6 +644,12 @@ export function LoginPage({
             </>
           )}
 
+          {busy && slowRequest && (
+            <p className="rounded-lg bg-info-soft px-3 py-2 text-xs font-medium text-info">
+              O servidor está acordando, pode demorar um pouco… Continue
+              aguardando, ainda estamos tentando.
+            </p>
+          )}
           {error && (
             <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
               {error}

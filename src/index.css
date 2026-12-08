@@ -140,6 +140,11 @@
     @apply inline-flex items-center justify-center gap-2 rounded-field border border-line-strong bg-card px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-track/60 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
   }
 
+  /* Botão verde de criação de conta — visualmente distinto do azul de login. */
+  .btn-success {
+    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-success to-success-strong px-4 py-2.5 text-sm font-medium text-white shadow-[0_6px_18px_-6px_rgb(var(--success)/0.5)] transition-all hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none min-h-touch;
+  }
+
   .btn-soft {
     @apply inline-flex items-center justify-center gap-2 rounded-field bg-accent-soft px-4 py-2.5 text-sm font-medium text-accent-strong transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
   }
@@ -155,6 +160,22 @@
   .editorial-card {
     @apply rounded-card border border-line bg-card/95 shadow-[0_1px_3px_rgba(11,19,36,0.04)];
   }
+}
+
+/* Transição de troca de tela do login (fade + deslize suave, só CSS). */
+@keyframes auth-mode-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-mode-in {
+  animation: auth-mode-in 0.28s ease-out both;
 }
 
 /* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro) */

@@ -22,12 +22,28 @@ export class ApiError extends Error {
 }
 
 /**
- * Tempo máximo de uma requisição de auth: 30s. Sem isso, um fetch para um
- * servidor adormecido (instância gratuita do Render) ou um SMTP travado
- * deixava a tela presa no "Enviando código..." para sempre — o botão
- * ficava ocupado e nenhum erro aparecia.
+ * Tempo máximo de uma requisição de auth: 90s. A instância gratuita do
+ * Render leva 50s ou mais para acordar do sono (cold start), então um
+ * timeout de 30s estourava no login de quem acordava o servidor — e a
+ * tela mostrava um erro em inglês ("Connection timeout"). Sem timeout
+ * nenhum, um SMTP travado deixava a tela presa no "Enviando código..."
+ * para sempre. 90s cobre o cold start sem deixar a tela presa.
  */
-export const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 90_000;
+
+/** Mensagem em pt-BR para qualquer erro de tempo esgotado. */
+export const TIMEOUT_MESSAGE =
+  'A conexão demorou demais. O servidor estava adormecido — tente novamente.';
+
+/**
+ * O usuário nunca deve ver um erro cru em inglês (ex.: "Connection
+ * timeout"). Qualquer mensagem de erro que fale de timeout vira a
+ * mensagem em pt-BR acima.
+ */
+export function translateErrorMessage(message: string): string {
+  if (/timeout/i.test(message)) return TIMEOUT_MESSAGE;
+  return message;
+}
 
 export async function fetchWithTimeout(
   input: string,
@@ -44,11 +60,11 @@ export async function fetchWithTimeout(
     // navegador — os dois significam "a requisição demorou demais".
     if (
       err instanceof Error &&
-      (err.name === 'AbortError' || err.name === 'TimeoutError')
+      (err.name === 'AbortError' ||
+        err.name === 'TimeoutError' ||
+        /timeout/i.test(err.message))
     ) {
-      throw new ApiError(
-        'A conexão demorou demais. Verifique a internet e tente novamente.',
-      );
+      throw new ApiError(TIMEOUT_MESSAGE);
     }
     if (err instanceof Error && err.name === 'TypeError') {
       throw new ApiError(
@@ -113,7 +129,7 @@ async function postJson<T>(
   } & T;
   if (!res.ok) {
     throw new ApiError(
-      data.error || `Erro na requisição (${res.status}).`,
+      translateErrorMessage(data.error || `Erro na requisição (${res.status}).`),
       data.code,
     );
   }
@@ -130,7 +146,7 @@ async function getJson<T>(path: string, token?: string): Promise<T> {
   } & T;
   if (!res.ok) {
     throw new ApiError(
-      data.error || `Erro na requisição (${res.status}).`,
+      translateErrorMessage(data.error || `Erro na requisição (${res.status}).`),
       data.code,
     );
   }
@@ -237,7 +253,9 @@ export async function saveServerUserData(
     updatedAt: string;
   };
   if (!res.ok) {
-    throw new ApiError(data.error || `Erro ao salvar dados (${res.status}).`);
+    throw new ApiError(
+      translateErrorMessage(data.error || `Erro ao salvar dados (${res.status}).`),
+    );
   }
   return data;
 }

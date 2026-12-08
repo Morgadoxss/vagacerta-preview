@@ -15,7 +15,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import { ApiError, fetchWithTimeout } from '../src/services/auth.js';
+import {
+  ApiError,
+  fetchWithTimeout,
+  REQUEST_TIMEOUT_MS,
+  translateErrorMessage,
+} from '../src/services/auth.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const PORT = 3104;
@@ -229,6 +234,25 @@ async function part2Timeout(): Promise<void> {
         String(threw.message).includes('demorou demais') &&
         elapsed < 2000,
       `ApiError=${threw instanceof ApiError}, ${elapsed}ms`,
+    );
+
+    // O timeout padrão tem que cobrir o cold start do Render gratuito
+    // (50s+ para acordar): 90s, e nenhum erro de timeout pode vazar em
+    // inglês para o usuário ("Connection timeout" da mãe do Guilherme).
+    check(
+      'timeout padrão de auth é 90s (cobre o cold start do Render)',
+      REQUEST_TIMEOUT_MS === 90_000,
+      `${REQUEST_TIMEOUT_MS}ms`,
+    );
+    check(
+      '"Connection timeout" vira mensagem em pt-BR',
+      translateErrorMessage('Connection timeout').includes('demorou demais') &&
+        !/timeout/i.test(translateErrorMessage('Connection timeout')),
+      translateErrorMessage('Connection timeout'),
+    );
+    check(
+      'mensagem de timeout fala do servidor adormecido',
+      translateErrorMessage('Connection timeout').includes('adormecido'),
     );
   } finally {
     slow.close();
