@@ -13,7 +13,8 @@ import { scoreJobMatch } from './localEngine.js';
 import {
   enrichJobInfo,
   extractSalary,
-  locationMatches,
+  formatSalaryValue,
+  locationMatchesForJob,
 } from '../shared/jobFilters.js';
 
 const BROWSER_UA =
@@ -91,6 +92,7 @@ async function searchGupyJobs(query: string, limit = 10): Promise<ExternalJob[]>
     workplaceType?: string;
     city?: string;
     state?: string;
+    salary?: string | number | null;
     jobUrl?: string;
   };
 
@@ -118,7 +120,11 @@ async function searchGupyJobs(query: string, limit = 10): Promise<ExternalJob[]>
       matchScore: 0,
       matchedKeywords: [],
       externalId: String(item.id),
-      ...enrichJobInfo(item.name || 'Vaga Gupy', cleanDesc),
+      ...enrichJobInfo(
+        item.name || 'Vaga Gupy',
+        cleanDesc,
+        formatSalaryValue(item.salary),
+      ),
     };
   });
 }
@@ -255,6 +261,7 @@ async function searchRemotarJobs(query: string, limit = 8): Promise<ExternalJob[
     company?: { name?: string | null } | null;
     city?: string | null;
     state?: string | null;
+    salary?: string | number | null;
     externalLink?: string | null;
     createdAt?: string | null;
   };
@@ -285,7 +292,11 @@ async function searchRemotarJobs(query: string, limit = 8): Promise<ExternalJob[
       matchScore: 0,
       matchedKeywords: [],
       externalId: String(item.id),
-      ...enrichJobInfo(item.title || 'Vaga Remota', cleanDesc),
+      ...enrichJobInfo(
+        item.title || 'Vaga Remota',
+        cleanDesc,
+        formatSalaryValue(item.salary),
+      ),
     };
   });
 }
@@ -544,9 +555,10 @@ export async function searchAllExternalJobs({
   const scored = interleaved
     .filter((job) => !workMode || job.workMode === workMode)
     // A localidade digitada filtra as fontes públicas: vagas presenciais/
-    // híbridas de outra cidade/UF saem; vagas remotas e sem local definido
-    // valem para qualquer lugar e são mantidas.
-    .filter((job) => locationMatches(job.location, cleanLocation))
+    // híbridas de outra cidade/UF saem; vagas remotas valem para qualquer lugar.
+    .filter((job) =>
+      locationMatchesForJob(job.location, job.workMode, cleanLocation),
+    )
     .map((job) => {
       const { matchScore, matchedKeywords } = scoreJobMatch(
         `${job.title}\n${job.description}`,
@@ -564,11 +576,36 @@ export async function searchAllExternalJobs({
     scored.sort((a, b) => b.matchScore - a.matchScore);
   }
 
+  // Contadores por fonte refletem as vagas após o filtro de localidade —
+  // antes, somavam os retornos brutos de cada fonte, e o total não batia
+  // com as vagas exibidas.
+  const displayedBySource = new Map<string, number>();
+  for (const job of scored) {
+    const key = `${job.source}|${job.sourceLabel}`;
+    displayedBySource.set(key, (displayedBySource.get(key) ?? 0) + 1);
+  }
+  const finalSources: JobSourceStatus[] = sources.map((src) => {
+    if (src.status === 'requires_gemini') return src;
+    if (src.label.includes('Google Search')) {
+      let total = 0;
+      for (const [key, count] of displayedBySource) {
+        if (key.startsWith('indeed|') || key.startsWith('ciee|')) {
+          total += count;
+        }
+      }
+      return { ...src, count: total };
+    }
+    return {
+      ...src,
+      count: displayedBySource.get(`${src.source}|${src.label}`) ?? 0,
+    };
+  });
+
   return {
     query: cleanQuery,
     location: cleanLocation,
     jobs: scored,
-    sources,
+    sources: finalSources,
     portalLinks: buildPortalLinks(cleanQuery, cleanLocation),
     searchedAt: new Date().toISOString(),
   };

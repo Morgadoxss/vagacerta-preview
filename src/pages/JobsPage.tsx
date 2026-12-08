@@ -15,12 +15,15 @@ import {
   ExternalJob,
   JobSearchResponse,
   JobSource,
+  JobSourceStatus,
   ResumeDocument,
 } from '@shared/types';
 import {
   displayLocation,
+  isGenericLocation,
+  isSpecificLocation,
   jobDistanceKm,
-  locationMatches,
+  locationMatchesForJob,
 } from '@shared/jobFilters';
 import { searchExternalJobs } from '../services/api';
 
@@ -91,7 +94,17 @@ export function JobsPage({
   const defaultSuggestion = useMemo(() => {
     const firstRole = resume.content.experiences[0]?.role;
     const headline = resume.contact.headline?.split(/[&|·]/)[0]?.trim();
-    return firstRole || headline || 'Desenvolvedor';
+    // O título nunca pode vir de dados pessoais do currículo
+    // ("15 anos · Brasileiro, Solteiro" não é cargo).
+    const headlineIsPersonal = headline
+      ? /\d+\s*anos?/i.test(headline) ||
+        /\b(solteiro|solteira|casado|casada|brasileiro|brasileira)\b/i.test(
+          headline,
+        )
+      : false;
+    return (
+      firstRole || (!headlineIsPersonal ? headline : undefined) || 'Desenvolvedor'
+    );
   }, [resume]);
 
   const [query, setQuery] = useState(defaultSuggestion);
@@ -195,7 +208,7 @@ export function JobsPage({
   };
 
   const visibleJobs = useMemo(() => {
-    return jobsWithDistance.filter((job) => {
+    const filtered = jobsWithDistance.filter((job) => {
       const matchSource =
         sourceFilter === 'todas'
           ? true
@@ -204,7 +217,13 @@ export function JobsPage({
             : job.source === sourceFilter;
       const matchMode = !workModeFilter || job.workMode === workModeFilter;
       // A localidade digitada filtra aqui também, em tempo real, sem nova busca.
-      const matchLocation = locationMatches(job.location, location);
+      // Presencial/híbrida de outra cidade sai; remota fica, mas é sinalizada
+      // como remota no card (não como se fosse da cidade).
+      const matchLocation = locationMatchesForJob(
+        job.location,
+        job.workMode,
+        location,
+      );
       // Proximidade: vagas remotas não entram no limite; sem coordenada
       // conhecida a vaga não é excluída por falta de dado.
       const matchProximity =
@@ -233,6 +252,14 @@ export function JobsPage({
         matchShift
       );
     });
+    // Vagas com cidade conhecida primeiro (prioriza fontes que informam
+    // cidade); dentro de cada grupo, mantém a ordem por match.
+    return [...filtered].sort((a, b) => {
+      const aKnown = !isGenericLocation(a.location);
+      const bKnown = !isGenericLocation(b.location);
+      if (aKnown !== bKnown) return aKnown ? -1 : 1;
+      return b.matchScore - a.matchScore;
+    });
   }, [
     jobsWithDistance,
     sourceFilter,
@@ -243,6 +270,45 @@ export function JobsPage({
     contractFilter,
     shiftFilter,
   ]);
+
+  /** Contadores por fonte das vagas realmente exibidas (após todos os filtros). */
+  const displayedSourceCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const job of visibleJobs) {
+      const key = `${job.source}|${job.sourceLabel}`;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [visibleJobs]);
+
+  const displayedCountForSource = (src: JobSourceStatus): number => {
+    if (src.label.includes('Gemini') || src.label.includes('Google Search')) {
+      let total = 0;
+      for (const [key, count] of displayedSourceCounts) {
+        if (
+          key.startsWith('gupy|') ||
+          key.startsWith('linkedin|') ||
+          key.startsWith('indeed|') ||
+          key.startsWith('ciee|')
+        ) {
+          total += count;
+        }
+      }
+      return total;
+    }
+    return displayedSourceCounts.get(`${src.source}|${src.label}`) ?? 0;
+  };
+
+  const specificLocation = isSpecificLocation(location);
+  const onsiteVisibleCount = visibleJobs.filter(
+    (job) => job.workMode !== 'Remoto',
+  ).length;
+  const remoteVisibleCount = visibleJobs.length - onsiteVisibleCount;
+  const onlyRemoteNotice =
+    result !== null &&
+    specificLocation &&
+    visibleJobs.length > 0 &&
+    onsiteVisibleCount === 0;
 
   const activeFilterLabels = useMemo(() => {
     const labels: string[] = [];
@@ -420,7 +486,9 @@ export function JobsPage({
                   >
                     <span>{src.label}:</span>
                     <strong className="tabular-nums">
-                      {src.status === 'requires_gemini' ? 'atalho / Gemini' : src.count}
+                      {src.status === 'requires_gemini'
+                        ? 'atalho / Gemini'
+                        : displayedCountForSource(src)}
                     </strong>
                   </span>
                 ))}
@@ -652,12 +720,35 @@ export function JobsPage({
             </div>
           </section>
 
-          {/* Contador */}
+          {/* Contador: exibidas após todos os filtros, de encontradas no total */}
           <p className="text-xs text-muted" aria-live="polite">
-            {visibleJobs.length} de {jobsWithDistance.length} vaga(s) exibida(s)
+            {visibleJobs.length} exibida(s) de {jobsWithDistance.length}{' '}
+            encontrada(s)
             {activeFilterLabels.length > 0 &&
               ` · filtros: ${activeFilterLabels.join(' · ')}`}
           </p>
+
+          {/* Aviso quando só há vagas remotas para a cidade buscada */}
+          {onlyRemoteNotice && (
+            <div className="rounded-card border border-warn/40 bg-warn-soft/50 px-4 py-3 text-xs leading-relaxed text-ink">
+              {proximityKm < MAX_PROXIMITY_KM ? (
+                <>
+                  Nenhuma vaga presencial ou híbrida dentro de{' '}
+                  <strong className="tabular-nums">
+                    {proximityKm} km de {location.trim()}
+                  </strong>{' '}
+                  — mostrando apenas {remoteVisibleCount} vaga(s) remota(s).
+                </>
+              ) : (
+                <>
+                  Nenhuma vaga presencial ou híbrida em{' '}
+                  <strong>{location.trim()}</strong> — mostrando apenas{' '}
+                  {remoteVisibleCount} vaga(s) remota(s). O filtro de distância
+                  só vale para vagas presenciais.
+                </>
+              )}
+            </div>
+          )}
 
           {/* Lista de vagas */}
           {visibleJobs.length === 0 ? (
@@ -752,6 +843,18 @@ export function JobsPage({
                           </span>
                         )}
                       </p>
+
+                      {job.workMode === 'Remoto' && specificLocation && (
+                        <p className="mt-1 text-[11px] text-muted">
+                          Vaga remota — pode ser feita de qualquer lugar, não é
+                          uma vaga de {location.trim()}.
+                        </p>
+                      )}
+                      {!job.salary && isGenericLocation(job.location) && (
+                        <p className="mt-1 text-[11px] text-muted">
+                          Salário e cidade não informados pela fonte.
+                        </p>
+                      )}
 
                       {job.salary && (
                         <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-2.5 py-1 text-sm font-bold text-success-strong tabular-nums">

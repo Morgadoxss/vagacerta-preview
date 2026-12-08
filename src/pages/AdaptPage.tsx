@@ -94,6 +94,7 @@ export function AdaptPage({
   const [insightTab, setInsightTab] = useState<'keywords' | 'changes' | 'edit'>(
     'keywords',
   );
+  const [showManualAdjust, setShowManualAdjust] = useState(false);
   const lastHandledTokenRef = useRef<number | null>(null);
 
   const activeAdapted =
@@ -265,7 +266,8 @@ export function AdaptPage({
             Adaptar Currículo à Vaga
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Informe o cargo e a descrição da vaga para gerar uma versão sob medida em segundos.
+            A IA gera a versão sob medida sozinha — informe só o cargo e toque em
+            Gerar currículo com IA. Você não precisa editar nada.
           </p>
         </div>
 
@@ -532,7 +534,7 @@ export function AdaptPage({
               !hasResumeContent ||
               (!job.title.trim() && !job.description.trim())
             }
-            className="btn-primary px-6"
+            className="btn-primary w-full px-6 py-3 text-base sm:w-auto sm:px-8"
           >
             {generating ? (
               <>
@@ -542,11 +544,15 @@ export function AdaptPage({
             ) : (
               <>
                 <Wand2 className="h-4 w-4" />
-                Gerar currículo sob medida
+                Gerar currículo com IA
               </>
             )}
           </button>
         </div>
+        <p className="mt-3 text-center text-[11px] text-muted sm:text-right">
+          Automático: a IA adapta título, resumo e habilidades sozinha — sem
+          você editar nada.
+        </p>
       </section>
 
       {/* Resultado adaptado com painel único de abas à esquerda e A4 à direita */}
@@ -565,6 +571,9 @@ export function AdaptPage({
                   <p className="text-xs text-muted">
                     {activeAdapted.job.company}
                     {activeAdapted.job.workMode ? ` · ${activeAdapted.job.workMode}` : ''}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-success-strong">
+                    Gerado automaticamente pela IA — sem nenhuma edição manual
                   </p>
                 </div>
                 <button
@@ -617,8 +626,32 @@ export function AdaptPage({
               </p>
             </section>
 
-            {/* Painel único com 3 abas para reduzir poluição visual */}
+            {/* Ajustes manuais — opcional, recolhido por padrão */}
             <section className="editorial-card p-5">
+              <button
+                type="button"
+                onClick={() => setShowManualAdjust((prev) => !prev)}
+                aria-expanded={showManualAdjust}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <span>
+                  <span className="block text-sm font-semibold text-ink">
+                    Ajustar manualmente (opcional)
+                  </span>
+                  <span className="block text-[11px] text-muted">
+                    Palavras-chave, dicas e edição do resumo — só se você
+                    quiser mexer
+                  </span>
+                </span>
+                {showManualAdjust ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-muted" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-muted" />
+                )}
+              </button>
+
+              {showManualAdjust && (
+                <div className="mt-4">
               <div className="flex rounded-field bg-track p-1">
                 <button
                   type="button"
@@ -965,6 +998,8 @@ export function AdaptPage({
                   </div>
                 </div>
               )}
+                </div>
+              )}
             </section>
           </div>
 
@@ -1004,7 +1039,10 @@ export function AdaptPage({
                   },
                 }))
               }
-              onGoToEditExperiences={() => setInsightTab('edit')}
+              onGoToEditExperiences={() => {
+                setShowManualAdjust(true);
+                setInsightTab('edit');
+              }}
               recommendedNote={activeStyleRec?.reason}
               onNotify={onNotify}
               fileNameBase={`${resume.contact.fullName || 'curriculo'}-${activeAdapted.job.company || activeAdapted.job.title}`}

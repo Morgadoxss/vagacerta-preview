@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { scoreJobMatch } from './localEngine.js';
 import {
   AdaptedResumeResult,
   ContactInfo,
@@ -434,7 +435,12 @@ ${JSON.stringify(content)}`,
     schema,
   });
 
-  const beforeScore = Math.max(0, Math.min(100, result.beforeScore));
+  // "Antes" unificado com o card da vaga: mesmo cálculo (scoreJobMatch)
+  // usado na busca, para o número ser igual nos dois lugares.
+  const beforeScore = scoreJobMatch(
+    `${job.title}\n${job.description}`,
+    content,
+  ).matchScore;
   const afterScore = Math.max(beforeScore, Math.min(100, result.afterScore));
 
   return {

@@ -3,6 +3,9 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Download,
   Eye,
   Loader2,
   Plus,
@@ -23,6 +26,7 @@ import {
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { analyzeResume, improveResumeSection } from '../services/api';
+import { downloadResumePdf, slugifyFileName } from '../utils/pdfExport';
 
 interface ResumePageProps {
   resume: ResumeDocument;
@@ -56,6 +60,8 @@ export function ResumePage({
   const [analyzing, setAnalyzing] = useState(false);
   const [improvingKey, setImprovingKey] = useState<string | null>(null);
   const [editingContact, setEditingContact] = useState(false);
+  const [showManualEdit, setShowManualEdit] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const { contact, content } = resume;
 
@@ -85,6 +91,35 @@ export function ResumePage({
       );
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const hasBaseContent = Boolean(
+    contact.fullName || content.experiences.length > 0 || content.skills.length > 0,
+  );
+
+  const handleDownloadBasePdf = () => {
+    if (!hasBaseContent) return;
+    setDownloadingPdf(true);
+    try {
+      const savedName = downloadResumePdf({
+        contact,
+        content,
+        template: resume.template,
+        accent: resume.accent,
+        fileNameBase: slugifyFileName(contact.fullName || 'curriculo', 'curriculo'),
+      });
+      onNotify(
+        'success',
+        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Não foi possível gerar o arquivo PDF.',
+      );
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -278,7 +313,7 @@ export function ResumePage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-12 lg:pb-0">
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl text-ink sm:text-3xl">Meu Currículo Base</h1>
@@ -312,9 +347,42 @@ export function ResumePage({
         </div>
       </div>
 
+      <div className="no-print flex items-start gap-2.5 rounded-card border border-accent-border bg-accent-soft px-4 py-3 text-xs leading-relaxed text-accent-strong">
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          <strong>Automático:</strong> a IA já preencheu tudo a partir do seu
+          PDF — você não precisa editar nada. A edição manual abaixo é só para
+          quem quiser mexer.
+        </p>
+      </div>
+
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* Coluna Esquerda — Editor estruturado (oculta na impressão) */}
+        {/* Coluna Esquerda — Editor manual (opcional, recolhido por padrão) */}
         <div className="no-print space-y-5 lg:col-span-6">
+          <button
+            type="button"
+            onClick={() => setShowManualEdit((prev) => !prev)}
+            aria-expanded={showManualEdit}
+            className="editorial-card flex w-full items-center justify-between gap-2 p-4 text-left"
+          >
+            <span>
+              <span className="block text-sm font-semibold text-ink">
+                Ajustar manualmente (opcional)
+              </span>
+              <span className="block text-[11px] text-muted">
+                Contato, resumo, experiências, habilidades e formação — só se
+                você quiser mexer
+              </span>
+            </span>
+            {showManualEdit ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-muted" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted" />
+            )}
+          </button>
+
+          {showManualEdit && (
+            <>
           {/* Cabeçalho extraído do currículo (recolhido quando já preenchido) */}
           <section className="editorial-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -989,6 +1057,8 @@ export function ResumePage({
               ))}
             </div>
           </section>
+            </>
+          )}
         </div>
 
         {/* Coluna Direita — Nota ATS & Prévia do PDF */}
@@ -1135,6 +1205,33 @@ export function ResumePage({
           </div>
         </div>
       </div>
+
+      {/* Barra fixa de download no celular (aba Currículo): acima do menu
+          inferior, visível sem rolar. Na aba "Prévia do PDF" a barra é a
+          do próprio Estúdio Visual, por isso esta só aparece na análise. */}
+      {rightTab === 'analysis' && hasBaseContent && (
+        <div className="no-print fixed inset-x-3 bottom-[4.25rem] z-40 lg:hidden">
+          <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
+            <div className="min-w-0 flex-1 px-1">
+              <div className="truncate text-xs font-semibold text-ink">
+                Currículo pronto · {contact.fullName || 'Meu currículo'}
+              </div>
+              <div className="text-[11px] text-muted">
+                O PDF vai para a pasta Downloads
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadBasePdf}
+              disabled={downloadingPdf}
+              className="btn-primary shrink-0 px-4 py-2.5 text-sm"
+            >
+              <Download className="h-4 w-4" />
+              {downloadingPdf ? 'Gerando...' : 'Baixar PDF'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1828,7 +1828,7 @@ export function ResumePreview({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-36 lg:pb-0">
       {/* Painel de personalização visual (Modelos + Cores + Ações) */}
       <div className="no-print editorial-card space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1842,6 +1842,10 @@ export function ResumePreview({
             <p className="mt-0.5 text-xs text-muted">
               Ativo: <strong className="text-ink">{activeMeta.name}</strong> ({activeMeta.category}) ·{' '}
               <span className="text-ink">{preset.name}</span>
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              A IA já escolheu o visual ideal para a vaga — mudar o modelo ou
+              a cor é opcional.
             </p>
           </div>
 
@@ -2017,8 +2021,8 @@ export function ResumePreview({
       {/* Folha A4 renderizada */}
       {renderDocumentPaper()}
 
-      {/* Barra fixa de download no celular: sem precisar rolar até em cima */}
-      <div className="no-print fixed inset-x-3 bottom-3 z-40 lg:hidden">
+      {/* Barra fixa de download no celular: acima do menu inferior, sem cobrir nenhum botão */}
+      <div className="no-print fixed inset-x-3 bottom-[4.25rem] z-40 lg:hidden">
         <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
           <div className="min-w-0 flex-1 px-1">
             <div className="truncate text-xs font-semibold text-ink">

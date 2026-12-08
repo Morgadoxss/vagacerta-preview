@@ -252,7 +252,8 @@ export function jobDistanceKm(
 export function locationMatches(jobLocation: string, query: string): boolean {
   const q = normalizeText(query);
   if (!q || q === 'brasil' || q === 'brazil') return true;
-  if (!jobLocation || isGenericLocation(jobLocation)) return true;
+  if (!jobLocation) return false;
+  if (isGenericLocation(jobLocation)) return true;
 
   const job = parseLocation(jobLocation);
   const queryParsed = parseLocation(query);
@@ -270,12 +271,38 @@ export function locationMatches(jobLocation: string, query: string): boolean {
   }
 
   // Cidade: casa se um nome contém o outro ("mogi" <-> "mogi das cruzes").
+  // Cidade vazia (local desconhecido) nunca casa por acidente.
   if (queryCity) {
-    if (job.city.includes(queryCity) || queryCity.includes(job.city)) return true;
+    if (job.city && (job.city.includes(queryCity) || queryCity.includes(job.city))) return true;
     if (normalizeText(jobLocation).includes(queryCity)) return true;
   }
 
   return false;
+}
+
+/** A localidade digitada é uma cidade/UF específica (não "Brasil")? */
+export function isSpecificLocation(query: string): boolean {
+  const q = normalizeText(query);
+  return Boolean(q) && q !== 'brasil' && q !== 'brazil';
+}
+
+/**
+ * Localidade da vaga x localidade digitada, levando em conta a modalidade:
+ * - Vaga remota (ou sem modalidade definida e sem cidade): vale para qualquer lugar.
+ * - Vaga presencial/híbrida: só vale se a cidade/UF for a digitada. Uma vaga
+ *   presencial sem cidade informada não entra no resultado de uma cidade
+ *   específica — não dá para afirmar que ela é daquela cidade.
+ */
+export function locationMatchesForJob(
+  jobLocation: string,
+  workMode: string,
+  query: string,
+): boolean {
+  if (!isSpecificLocation(query)) return true;
+  if (isGenericLocation(jobLocation)) {
+    return workMode === 'Remoto' || workMode === '';
+  }
+  return locationMatches(jobLocation, query);
 }
 
 /** Texto a exibir para a localidade; nunca inventa cidade. */
@@ -317,19 +344,54 @@ export interface InferredJobAttributes {
   shift?: 'Diurno' | 'Matutino' | 'Vespertino' | 'Noturno' | '';
 }
 
+/** Normaliza um salário vindo da API da fonte (número, "R$ 2.000", "$50k"...). */
+export function formatSalaryValue(
+  value: string | number | null | undefined,
+): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return undefined;
+    return `R$ ${Math.round(value).toLocaleString('pt-BR')}`;
+  }
+  const text = String(value).trim();
+  if (!text) return undefined;
+  const extracted = extractSalary(text);
+  if (extracted) return extracted;
+  // Número puro ("2000", "2.500") de fonte brasileira: trata como R$.
+  if (/^\d{1,3}(?:\.\d{3})*(?:,\d{2})?$/.test(text)) {
+    return `R$ ${text}`;
+  }
+  return undefined;
+}
+
 /** Infere PCD, contrato e turno do título + descrição da vaga. */
 export function inferJobAttributes(title: string, description: string): InferredJobAttributes {
   const text = `${title || ''}\n${description || ''}`;
   const norm = normalizeText(text);
+  const titleNorm = normalizeText(title);
   const result: InferredJobAttributes = {};
 
   if (/\bpcd\b/.test(norm) || /pessoa com deficiencia/.test(norm) || /vaga exclusiva pcd/.test(norm)) {
     result.isPcd = true;
   }
 
+  // "Estágio" só quando é estágio de fato: no título (estágio/estagiário)
+  // ou em expressão forte da descrição ("vaga de estágio", "programa de
+  // estágio"). Uma menção solta ("mentoria de estagiários", "experiência
+  // em estágio") não basta — e vaga sênior/pleno nunca é estágio.
+  const isSeniorTitle =
+    /\b(senior|sr|pleno|especialista|gerente|coordenador|coordenadora|lider|tech lead|arquiteto|arquiteta|diretor|diretora|supervisor|supervisora)\b/.test(
+      titleNorm,
+    );
+  const isEstagioTitle = /\bestag(io|iario|iaria)\b/.test(titleNorm);
+  const isEstagioStrong =
+    /(vaga|programa|oportunidade) de est[aá]gio|est[aá]gio em|estagi[aá]rio\(a\)|para estagi[aá]rios|est[aá]gio na [aá]rea/.test(
+      norm,
+    );
+
   if (/jovem aprendiz/.test(norm) || /\baprendiz\b/.test(norm)) {
     result.contractType = 'Jovem Aprendiz';
-  } else if (/estagio/.test(norm)) {
+  } else if (!isSeniorTitle && (isEstagioTitle || isEstagioStrong)) {
     result.contractType = 'Estágio';
   } else if (/\bclt\b/.test(norm)) {
     result.contractType = 'CLT';

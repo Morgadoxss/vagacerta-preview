@@ -518,7 +518,7 @@ export function App() {
           setActiveTab('adaptar');
           notify(
             'success',
-            `Currículo${contact.fullName ? ` de "${contact.fullName}"` : ''} lido automaticamente! Agora informe a vaga abaixo.`,
+            `Currículo${contact.fullName ? ` de "${contact.fullName}"` : ''} lido automaticamente! Agora é só informar o cargo e tocar em Gerar currículo com IA.`,
           );
         }}
         onNotify={(type, msg) => notify(type, msg)}

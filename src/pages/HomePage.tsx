@@ -74,16 +74,18 @@ export function HomePage({
           </h1>
 
           <p className="mx-auto max-w-xl text-sm text-muted sm:text-base">
-            Importe seu perfil, cole a vaga e receba uma versão otimizada para ATS em segundos.
+            Envie seu PDF e a IA faz o resto: lê, adapta para a vaga e gera o
+            PDF sozinha. Você não precisa editar nada.
           </p>
         </section>
 
         {/* Único cartão central limpo com ações diretas */}
         <section className="editorial-card mx-auto max-w-2xl p-6 sm:p-8">
           <div className="flex flex-col items-center text-center">
-            <h2 className="text-lg text-ink">Comece enviando seu currículo base</h2>
+            <h2 className="text-lg text-ink">Envie seu PDF e a IA faz o resto</h2>
             <p className="mt-1 text-xs text-muted">
-              Você também pode testar toda a plataforma agora usando o perfil de exemplo.
+              A IA lê seu currículo e gera a versão sob medida sozinha. Ajustar
+              à mão é opcional — você também pode testar com o perfil de exemplo.
             </p>
 
             <div className="mt-6 flex w-full flex-col gap-3 sm:flex-row sm:justify-center">
@@ -168,7 +170,7 @@ export function HomePage({
           className="btn-primary"
         >
           <Wand2 className="h-4 w-4" />
-          Adaptar para nova vaga
+          Gerar currículo com IA
         </button>
       </div>
 
@@ -232,7 +234,7 @@ export function HomePage({
                 <ArrowRight className="h-3.5 w-3.5 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
               </div>
               <p className="mt-0.5 text-xs text-muted">
-                Versão sob medida e ATS.
+                A IA gera sozinha, sem editar.
               </p>
             </div>
           </button>

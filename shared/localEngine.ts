@@ -389,6 +389,54 @@ function splitTopLevelList(raw: string): string[] {
   return items;
 }
 
+/** Palavras que nunca fazem parte de um nome próprio: rótulos e dados pessoais. */
+const NAME_BLOCKLIST = new Set([
+  'idade', 'perfil', 'brasileiro', 'brasileira', 'solteiro', 'solteira',
+  'casado', 'casada', 'divorciado', 'divorciada', 'viuvo', 'viuva',
+  'sexo', 'masculino', 'feminino', 'nacionalidade', 'nascimento',
+  'anos', 'ano', 'cpf', 'rg', 'cnh', 'endereco', 'telefone', 'email',
+  'curriculo', 'dados', 'pessoais', 'contato', 'resumo', 'objetivo',
+  'sobre', 'experiencia', 'experiencias', 'formacao', 'habilidades',
+  'competencias', 'idiomas', 'cursos', 'projetos', 'certificacoes',
+  'escolaridade', 'educacao', 'estado', 'civil', 'profissional',
+]);
+
+const NAME_MINOR_WORDS = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+
+/** Linha de dados pessoais (idade, estado civil, nacionalidade...): nunca é nome nem cargo. */
+export function isPersonalDataLine(line: string): boolean {
+  const norm = normalizeText(line);
+  if (/\b\d{1,3}\s*anos?\b/.test(norm)) return true;
+  if (/\b(solteiro|solteira|casado|casada|divorciado|divorciada|viuvo|viuva|uniao estavel)\b/.test(norm)) return true;
+  if (/\b(brasileiro|brasileira)\b/.test(norm)) return true;
+  if (/^(idade|perfil|sexo|estado civil|nacionalidade|data de nascimento|nascimento|cpf|rg)\b/.test(norm)) return true;
+  return false;
+}
+
+/** A linha parece um nome próprio (2 a 5 palavras capitalizadas, sem rótulos nem dígitos)? */
+export function looksLikePersonName(line: string): boolean {
+  const clean = line.replace(/[:\-–]+$/, '').trim();
+  if (clean.length < 4 || clean.length > 60) return false;
+  if (/\d/.test(clean)) return false;
+  if (/[/•|;:]/.test(clean)) return false;
+  const words = clean.split(/\s+/);
+  if (words.length < 2 || words.length > 5) return false;
+  return words.every((w, idx) => {
+    const norm = normalizeText(w);
+    if (NAME_BLOCKLIST.has(norm)) return false;
+    if (idx > 0 && NAME_MINOR_WORDS.has(norm)) return true;
+    return /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ú]+$/.test(w) || /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}$/.test(w);
+  });
+}
+
+/** Campo de formação: vazio quando não há dado confiável — nunca rótulo genérico nem 1 caractere. */
+function cleanEduField(value: string | undefined): string {
+  const v = (value || '').trim();
+  if (v.length < 2) return '';
+  if (/^(institui[cç][aã]o de ensino|forma[cç][aã]o(?:\s+acad[êe]mica)?|educa[cç][aã]o|escolaridade|curso|universidade|faculdade|escola)$/i.test(v)) return '';
+  return v;
+}
+
 export function parseResumeLocally(rawText: string): {
   contact: Partial<ContactInfo>;
   content: ResumeContent;
@@ -444,14 +492,16 @@ export function parseResumeLocally(rawText: string): {
       line.replace(/[:\-–]+$/, '').trim(),
     );
 
+  // Nome: só a primeira linha do cabeçalho que parece nome próprio.
+  // Rótulos ("Idade", "Perfil") e dados pessoais ("15 anos · Brasileiro,
+  // Solteiro") nunca são nome. Sem candidato confiável, fica vazio.
   const rawCandidateName =
-    lines.find(
+    lines.slice(0, 15).find(
       (line) =>
-        line.length >= 4 &&
-        line.length <= 60 &&
+        looksLikePersonName(line) &&
         !isMetadataOrContactLine(line) &&
         !isGenericHeading(line) &&
-        !/\d{3,}/.test(line),
+        !isPersonalDataLine(line),
     ) ?? '';
 
   const firstCandidateName =
@@ -467,6 +517,7 @@ export function parseResumeLocally(rawText: string): {
         line.length <= 80 &&
         !isMetadataOrContactLine(line) &&
         !isGenericHeading(line) &&
+        !isPersonalDataLine(line) &&
         !/\b(?:\d{4}|resumo|experi[êe]ncia|forma[çc][ãa]o|habilidades|compet[êe]ncias|idiomas)\b/i.test(
           line,
         ),
@@ -592,12 +643,17 @@ export function parseResumeLocally(rawText: string): {
         pending.push(line);
         if (/(?:conclu[íi]d|em andamento|cursando|trancad|\d{4})/i.test(line) && pending.length >= 2) {
           const period = pending[pending.length - 1];
-          const institution = pending[0];
-          const degree = pending.length >= 3 ? pending.slice(1, -1).join(' · ') : institution;
+          // Grupo de 3+ linhas: [instituição, curso, ..., período].
+          // Grupo de 2 linhas: [curso, período] — instituição desconhecida.
+          const institution =
+            pending.length >= 3 ? cleanEduField(pending[0]) : '';
+          const degree = cleanEduField(
+            pending.length >= 3 ? pending.slice(1, -1).join(' · ') : pending[0],
+          );
           education.push({
             id: makeId('edu', education.length + 1),
             degree,
-            institution: degree === institution ? 'Instituição de ensino' : institution,
+            institution,
             period,
           });
           pending = [];
@@ -606,8 +662,8 @@ export function parseResumeLocally(rawText: string): {
       if (pending.length > 0) {
         education.push({
           id: makeId('edu', education.length + 1),
-          degree: pending[1] || pending[0],
-          institution: pending[1] ? pending[0] : 'Instituição de ensino',
+          degree: cleanEduField(pending[1] || pending[0]),
+          institution: pending[1] ? cleanEduField(pending[0]) : '',
           period: pending[2] || '',
         });
       }
@@ -616,10 +672,17 @@ export function parseResumeLocally(rawText: string): {
         const parts = line.split(/\s*[|·\-–]\s*/).map((s) => s.trim()).filter(Boolean);
         education.push({
           id: makeId('edu', index + 1),
-          degree: parts[0] ?? line,
-          institution: parts[1] ?? 'Instituição de ensino',
+          degree: cleanEduField(parts[0] ?? line),
+          institution: cleanEduField(parts[1]),
           period: parts.find((p) => /\d{4}|andamento|conclu/i.test(p)) ?? '',
         });
+      }
+    }
+    // Descarta formações sem nenhum dado confiável (ex.: curso "E" de PDF
+    // com texto quebrado) em vez de exibir rótulo genérico.
+    for (let i = education.length - 1; i >= 0; i--) {
+      if (!education[i].degree && !education[i].institution) {
+        education.splice(i, 1);
       }
     }
   }
@@ -1182,7 +1245,12 @@ export function adaptResumeLocally(
   const totalKw = Math.max(1, jobKeywords.length);
   const matchRatio = matchedKeywords.length / totalKw;
   const baseAnalysis = analyzeResumeLocally(content);
-  const beforeScore = Math.max(38, Math.min(84, Math.round(baseAnalysis.overallScore * 0.55 + matchRatio * 45)));
+  // Mesmo cálculo do card da vaga (scoreJobMatch): o "Antes" da aba
+  // Adaptar tem que ser igual ao % de match do card.
+  const beforeScore = scoreJobMatch(
+    `${job.title}\n${job.description}`,
+    content,
+  ).matchScore;
 
   const domain = classifyJobDomain(job.title, job.description);
 
