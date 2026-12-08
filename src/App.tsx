@@ -53,14 +53,14 @@ import {
 
 type NavItem = { id: AppTab; label: string; icon: typeof Home };
 
-// Abas principais (uso diário): as únicas na barra inferior do celular.
-// As demais ficam no menu "Mais" para a barra não ficar apertada.
+// Abas principais (uso diário, igual ao destaque da tela inicial):
+// as únicas na barra inferior do celular. Cartas NÃO fica aqui —
+// vai para o menu "Mais", junto com as demais seções.
 const PRIMARY_NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'curriculo', label: 'Currículo', icon: FileText },
   { id: 'vagas', label: 'Vagas', icon: Search },
   { id: 'adaptar', label: 'Adaptar', icon: Wand2 },
-  { id: 'cartas', label: 'Cartas', icon: Mail },
 ];
 
 // Abas secundárias: vivem no menu "Mais" no celular (e na pílula do
@@ -68,6 +68,7 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
 const OVERFLOW_NAV_ITEMS: NavItem[] = [
   { id: 'candidaturas', label: 'Candidaturas', icon: Briefcase },
   { id: 'alertas', label: 'Alertas', icon: Bell },
+  { id: 'cartas', label: 'Cartas', icon: Mail },
 ];
 
 const ADMIN_NAV_ITEM: NavItem = {
@@ -802,7 +803,7 @@ export function App() {
         </div>
       </footer>
 
-      {/* Navegação inferior no celular: 5 abas principais + "Mais" */}
+      {/* Navegação inferior no celular: 4 abas principais + "Mais" */}
       <nav
         className="no-print fixed bottom-0 left-0 right-0 z-30 flex border-t border-line bg-card/95 backdrop-blur-md md:hidden"
         aria-label="Navegação móvel"
@@ -830,7 +831,7 @@ export function App() {
           onClick={() => setMoreOpen(true)}
           aria-expanded={moreOpen}
           aria-haspopup="dialog"
-          aria-label="Mais opções: Candidaturas, Alertas e Usuários"
+          aria-label="Mais opções: Candidaturas, Alertas, Cartas e Usuários"
           aria-current={isOverflowActive ? 'page' : undefined}
           className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
             isOverflowActive ? 'text-accent' : 'text-muted'
@@ -848,7 +849,7 @@ export function App() {
         </button>
       </nav>
 
-      {/* Menu "Mais": Candidaturas, Alertas e (só para o dono) Usuários */}
+      {/* Menu "Mais": Candidaturas, Alertas, Cartas e (só para o dono) Usuários */}
       {moreOpen && (
         <div
           className="no-print fixed inset-0 z-40 md:hidden"

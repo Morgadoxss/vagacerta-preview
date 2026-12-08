@@ -1,13 +1,15 @@
 /**
- * Testes da navegação móvel com menu "Mais" (5 abas + overflow).
+ * Testes da navegação móvel com menu "Mais" (4 abas + overflow).
  * Uso: npx tsx scripts/test-mobile-nav.mts
  *
  * Verificação estática do código-fonte (sem navegador): garante que as 8
- * seções continuam alcançáveis, que o celular mostra só 5 abas + "Mais",
- * que Candidaturas/Alertas/Usuários vivem no menu "Mais", que "Usuários"
- * continua só para o dono/admin (nunca para outros usuários), que o menu
- * fecha com Escape e que a barra fixa "Baixar PDF" continua acima da
- * navegação inferior (sem cobrir a barra, bug antigo).
+ * seções continuam alcançáveis, que o celular mostra só 4 abas + "Mais"
+ * (Início, Currículo, Vagas, Adaptar — igual ao destaque da tela inicial;
+ * Cartas fica no "Mais"), que Candidaturas/Alertas/Cartas/Usuários vivem
+ * no menu "Mais", que "Usuários" continua só para o dono/admin (nunca
+ * para outros usuários), que o menu fecha com Escape e que a barra fixa
+ * "Baixar PDF" continua acima da navegação inferior (sem cobrir a barra,
+ * bug antigo).
  */
 import fs from 'node:fs';
 
@@ -54,23 +56,26 @@ const overflowBlock =
   app.match(/const OVERFLOW_NAV_ITEMS[^;]*;/s)?.[0] ?? '';
 
 check(
-  'barra móvel tem 5 abas principais',
-  ['inicio', 'curriculo', 'vagas', 'adaptar', 'cartas'].every((id) =>
+  'barra móvel tem 4 abas principais',
+  ['inicio', 'curriculo', 'vagas', 'adaptar'].every((id) =>
     primaryBlock.includes(`id: '${id}'`),
-  ) && !primaryBlock.includes('candidaturas'),
-  'Início, Currículo, Vagas, Adaptar, Cartas',
+  ) &&
+    !primaryBlock.includes('candidaturas') &&
+    !primaryBlock.includes('cartas'),
+  'Início, Currículo, Vagas, Adaptar (Cartas fora da barra)',
 );
 check(
-  'overflow tem Candidaturas e Alertas',
+  'overflow tem Candidaturas, Alertas e Cartas',
   overflowBlock.includes(`id: 'candidaturas'`) &&
-    overflowBlock.includes(`id: 'alertas'`),
+    overflowBlock.includes(`id: 'alertas'`) &&
+    overflowBlock.includes(`id: 'cartas'`),
 );
 check(
   'barra móvel renderiza PRIMARY_NAV_ITEMS + botão Mais',
   app.includes('PRIMARY_NAV_ITEMS.map') &&
     app.includes('Mais') &&
     app.includes('MoreHorizontal'),
-  '5 abas + Mais',
+  '4 abas + Mais',
 );
 check(
   'desktop continua com todas as abas (allNavItems)',
@@ -117,7 +122,7 @@ check(
   /useEffect\(\(\) => \{\s*setMoreOpen\(false\);\s*\}, \[activeTab\]\)/.test(app),
 );
 check(
-  '"Mais" fica ativo quando a aba é Candidaturas, Alertas ou Usuários',
+  '"Mais" fica ativo quando a aba é Candidaturas, Alertas, Cartas ou Usuários',
   app.includes('isOverflowActive') &&
     app.includes('overflowNavItems.some'),
 );
