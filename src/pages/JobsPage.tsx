@@ -92,24 +92,12 @@ export function JobsPage({
   onUseSampleProfile,
   onNotify,
 }: JobsPageProps) {
-  const defaultSuggestion = useMemo(() => {
-    const firstRole = resume.content.experiences[0]?.role;
-    const headline = resume.contact.headline?.split(/[&|·]/)[0]?.trim();
-    // O título nunca pode vir de dados pessoais do currículo
-    // ("15 anos · Brasileiro, Solteiro" não é cargo).
-    const headlineIsPersonal = headline
-      ? /\d+\s*anos?/i.test(headline) ||
-        /\b(solteiro|solteira|casado|casada|brasileiro|brasileira)\b/i.test(
-          headline,
-        )
-      : false;
-    return (
-      firstRole || (!headlineIsPersonal ? headline : undefined) || 'Desenvolvedor'
-    );
-  }, [resume]);
-
-  const [query, setQuery] = useState(defaultSuggestion);
-  const [location, setLocation] = useState('Brasil');
+  // Os campos de busca começam vazios: nada pré-preenchido do currículo.
+  // Só aparece o placeholder (texto de fundo, que some ao digitar) —
+  // a pessoa nunca precisa apagar nada. As sugestões ficam nos botões
+  // abaixo do formulário ("Do seu perfil:").
+  const [query, setQuery] = useState('');
+  const [location, setLocation] = useState('');
   const [workModeFilter, setWorkModeFilter] = useState<ExternalJob['workMode']>('');
   const [sourceFilter, setSourceFilter] = useState<'todas' | JobSource>('todas');
   const [proximityKm, setProximityKm] = useState(MAX_PROXIMITY_KM);
