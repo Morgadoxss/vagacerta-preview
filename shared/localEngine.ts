@@ -12,6 +12,7 @@ import {
   ResumeAnalysis,
   ResumeContent,
 } from './types.js';
+import { CITY_COORDS, STATE_UF } from './jobFilters.js';
 
 const STOPWORDS = new Set([
   'para', 'como', 'mais', 'sobre', 'com', 'sem', 'pela', 'pelo', 'pelos', 'pelas',
@@ -437,6 +438,75 @@ function cleanEduField(value: string | undefined): string {
   return v;
 }
 
+/** Linha que é só um período ("08/2022 - 07/2024", "08/2024 - em andamento"). */
+const DATE_RANGE_ONLY =
+  /^\s*(?:\d{2}\/\d{4}|\d{4})\s*[-–]\s*(?:\d{2}\/\d{4}|\d{4}|atual|presente|em andamento|cursando)\s*$/i;
+
+/** Extrai início/fim de um período ("08/2022 - 07/2024", "2022 - atual"). */
+function parseDateRange(line: string): { start: string; end: string; raw: string } | null {
+  const m = line.match(
+    /(\d{2}\/\d{4}|\d{4})\s*[-–]\s*(\d{2}\/\d{4}|\d{4}|atual|presente|em andamento|cursando)/i,
+  );
+  if (!m) return null;
+  return { start: m[1], end: m[2], raw: m[0] };
+}
+
+/** Palavras que abrem um cargo ("Assistente administrativo", "Analista de RH"). */
+const ROLE_START_WORDS = new Set([
+  'assistente', 'analista', 'auxiliar', 'tecnico', 'gerente',
+  'coordenador', 'coordenadora', 'desenvolvedor', 'desenvolvedora',
+  'engenheiro', 'engenheira', 'supervisor', 'supervisora', 'vendedor',
+  'vendedora', 'atendente', 'operador', 'operadora', 'estagiario',
+  'estagiaria', 'professor', 'professora', 'enfermeiro', 'enfermeira',
+  'contador', 'contadora', 'advogado', 'advogada', 'administrador',
+  'administradora', 'consultor', 'consultora', 'diretor', 'diretora',
+  'lider', 'arquiteto', 'arquiteta', 'recepcionista', 'motorista',
+  'cozinheiro', 'cozinheira', 'eletricista', 'mecanico', 'programador',
+  'programadora', 'designer', 'jornalista', 'medico', 'psicologo',
+  'fiscal', 'almoxarife', 'estoquista', 'caixa', 'balconista', 'zelador',
+  'porteiro', 'seguranca', 'vigilante', 'inspetor', 'auditor',
+  'secretario', 'secretaria', 'chefe', 'encarregado', 'mestre',
+  'tecnologo',
+]);
+
+/**
+ * "Empresa - Cargo" ou "Cargo - Empresa": devolve o cargo quando dá para
+ * identificar qual lado é o cargo. Sem cargo identificável, devolve a linha.
+ */
+export function extractRoleFromHeaderLine(line: string): string {
+  const segments = line
+    .split(/\s*[|·]\s*|\s+[-–]\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length < 2) return line;
+  const firstWord = (s: string) => normalizeText(s.split(/\s+/)[0] ?? '');
+  if (ROLE_START_WORDS.has(firstWord(segments[1]))) return segments[1];
+  if (ROLE_START_WORDS.has(firstWord(segments[0]))) return segments[0];
+  return line;
+}
+
+/** Palavras genéricas de texto corrido: nunca são habilidade sozinhas. */
+const GENERIC_SKILL_WORDS = new Set([
+  'suzano', 'mogi', 'administrativo', 'documentos', 'suporte', 'tecnico',
+  'realizando', 'sistemas', 'servico', 'servicos', 'empresa', 'trabalho',
+  'equipe', 'eficiencia', 'decisoes', 'decisao', 'controle', 'pressao',
+  'flexibilidade', 'mudancas', 'disponibilidade', 'escalas', 'rapidez',
+  'atendimento', 'usuarios', 'clientes', 'instalacao', 'configuracao',
+  'manutencao', 'software', 'hardware', 'equipamentos', 'testes',
+  'diagnosticos', 'qualidade', 'duvidas', 'ajustes', 'funcionamento',
+  'arquivos', 'relatorios', 'planilhas', 'setores', 'faturas', 'notas',
+  'fiscais', 'lancamento', 'cargas', 'contagem', 'identificacao',
+  'problemas', 'desempenho', 'programas', 'eletronicos', 'garantia',
+  'solucoes', 'solucao', 'atividades', 'geracao', 'consulta', 'acesso',
+  'facil', 'membros', 'precisao', 'informacoes', 'documentadas', 'numeros',
+  'registrados', 'funcao', 'areas', 'ramos', 'oportunidades', 'recolocacao',
+  'objetivo', 'rotinas', 'pratico', 'pratica', 'diario', 'diaria',
+  'seguranca', 'produtividade', 'organizado', 'organizada', 'agil',
+  'comprometido', 'resultados', 'entregas', 'projetos', 'geral', 'tempo',
+  'forma', 'parte', 'meio', 'uso', 'dia', 'mes', 'ano', 'vez', 'vezes',
+  'modo', 'caso', 'ponto', 'nivel', 'area', 'cliente', 'usuario',
+]);
+
 export function parseResumeLocally(rawText: string): {
   contact: Partial<ContactInfo>;
   content: ResumeContent;
@@ -476,6 +546,16 @@ export function parseResumeLocally(rawText: string): {
         break;
       }
     }
+    // "Cidade, Nome do Estado" (ex.: "Suzano, São Paulo").
+    const stateMatch = segment.match(/^(.+?),\s*(.+)$/);
+    if (stateMatch) {
+      const uf = STATE_UF[normalizeText(stateMatch[2])];
+      const lastCommaPart = stateMatch[1].split(',').pop()?.trim() ?? '';
+      if (uf && cityUfStrict.test(lastCommaPart)) {
+        detectedLocation = `${lastCommaPart}, ${uf}`;
+        break;
+      }
+    }
   }
 
   const isMetadataOrContactLine = (line: string): boolean => {
@@ -509,7 +589,10 @@ export function parseResumeLocally(rawText: string): {
       ? toTitleCasePt(rawCandidateName)
       : rawCandidateName;
 
-  const secondCandidateHeadline =
+  // Título/área: a primeira linha do cabeçalho que não é nome, contato,
+  // cabeçalho de seção ("Histórico profissional") nem período. Em
+  // "Empresa - Cargo", fica só o cargo.
+  const rawSecondCandidateHeadline =
     lines.find(
       (line) =>
         line !== rawCandidateName &&
@@ -518,17 +601,24 @@ export function parseResumeLocally(rawText: string): {
         !isMetadataOrContactLine(line) &&
         !isGenericHeading(line) &&
         !isPersonalDataLine(line) &&
+        !DATE_RANGE_ONLY.test(line) &&
+        !/^(?:hist[óo]rico|forma[çc][ãa]o|experi[êe]ncia|habilidades|compet[êe]ncias|resumo|objetivo|perfil|contato|idiomas|certifica[çc][õo]es|cursos|educa[çc][ãa]o)\b/i.test(
+          line.replace(/[:\-–]+$/, '').trim(),
+        ) &&
         !/\b(?:\d{4}|resumo|experi[êe]ncia|forma[çc][ãa]o|habilidades|compet[êe]ncias|idiomas)\b/i.test(
           line,
         ),
     ) ?? '';
+  const secondCandidateHeadline = rawSecondCandidateHeadline
+    ? extractRoleFromHeaderLine(rawSecondCandidateHeadline)
+    : '';
 
   const sectionHeaders = {
     contact: /^(?:contato|contatos|dados\s+pessoais|informa[çc][õo]es\s+de\s+contato|contact)\b/i,
     summary: /^(?:resumo(?:\s+profissional)?|sobre(?:\s+mim)?|perfil(?:\s+profissional)?|objetivo(?:\s+profissional)?|summary|about)\b/i,
     experiences: /^(?:experi[êe]ncias?(?:\s+(?:profissiona(?:l|is)|de\s+trabalho|anteriores?))?|hist[óo]rico(?:\s+(?:profissional|de\s+trabalho))?|atua[çc][ãa]o\s+profissional|atividades\s+profissionais|viv[êe]ncia\s+profissional|work\s+experience|experience)\b/i,
     education: /^(?:forma[çc][ãa]o(?:\s+acad[êe]mica)?|educa[çc][ãa]o|escolaridade|education)\b/i,
-    skills: /^(?:habilidades|compet[êe]ncias(?:\s+t[ée]cnicas)?|conhecimentos|tecnologias|ferramentas|skills|tech\s+stack)\b/i,
+    skills: /^(?:habilidades(?:\s+e\s+(?:compet[êe]ncias|ferramentas))?|compet[êe]ncias(?:\s+t[ée]cnicas)?|conhecimentos|tecnologias|ferramentas|skills|tech\s+stack)\b/i,
     languages: /^(?:idiomas|l[íi]nguas|languages)\b/i,
     certifications: /^(?:certifica[çc][õo]es|cursos(?:\s+complementares)?|projetos|certifications|projects)\b/i,
   };
@@ -569,7 +659,21 @@ export function parseResumeLocally(rawText: string): {
     buckets[current].push(line);
   }
 
-  let summary = buckets.summary.join(' ').trim();
+  let summary = buckets.summary
+    .filter((l) => !isMetadataOrContactLine(l))
+    // CEP sozinho ("08615-070") e resto de URL quebrada ("o-desousa/157r")
+    // não são frase de resumo.
+    .filter(
+      (l) =>
+        !/^\s*\d{5}[-\s]?\d{3}\s*$/.test(l) &&
+        !(/^[\w.-]*\/[\w./-]+$/.test(l) && !/\s/.test(l)),
+    )
+    .map((l) => l.replace(/^[•●\-*▪◦]\s*/, '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s*[•●▪◦]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!summary && buckets.header.length > 2) {
     const narrativeLines = buckets.header
       .slice(2)
@@ -583,43 +687,84 @@ export function parseResumeLocally(rawText: string): {
 
   const experiences: ExperienceItem[] = [];
   let currentExp: ExperienceItem | null = null;
+  const pushExp = () => {
+    if (currentExp) {
+      experiences.push(currentExp);
+      currentExp = null;
+    }
+  };
+  // Linha de cidade ("Suzano, São Paulo") após o cabeçalho da vaga.
+  const LOCATION_LINE =
+    /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+(?:de|da|do|das|dos)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)?\s*,\s*(Brasil|Brazil|[A-Z]{2}|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)*)\s*$/;
   for (const line of buckets.experiences) {
-    const isBullet = /^[•\-*▪◦]/.test(line);
+    const isBullet = /^[•●\-*▪◦]/.test(line);
+    // Linha que é só o marcador ("●" sozinho, comum no pdfjs): não vira
+    // bullet vazio.
+    if (/^[•●\-*▪◦]\s*$/.test(line)) continue;
+    // Linha que é só um período ("08/2022 - 07/2024"): é o período da
+    // experiência atual, nunca uma experiência nova.
+    if (DATE_RANGE_ONLY.test(line)) {
+      const range = parseDateRange(line);
+      if (currentExp && range) {
+        const ongoing = /atual|presente|em andamento|cursando/i.test(range.end);
+        currentExp.startDate = range.start;
+        currentExp.endDate = ongoing ? 'Atual' : range.end;
+        currentExp.current = ongoing;
+      }
+      continue;
+    }
+    // Linha de cidade logo após o cabeçalho: é o local da experiência.
+    if (
+      currentExp &&
+      !currentExp.location &&
+      line.length <= 45 &&
+      LOCATION_LINE.test(line)
+    ) {
+      currentExp.location = line.trim();
+      continue;
+    }
     const hasDateHint = /\b(?:19|20)\d{2}\b|\batual\b|\bpresent\b/i.test(line);
 
     if (!isBullet && (hasDateHint || line.includes('·') || line.includes('|') || line.includes(' - ')) && line.length <= 120) {
-      if (currentExp) experiences.push(currentExp);
-      const dateMatch = line.match(
-        /\(?\s*((?:19|20)\d{2}(?:\s*[–-]\s*(?:(?:19|20)\d{2}|atual|presente?))?|\batual\b|\bpresente?\b)\s*\)?/i,
-      );
-      const lineWithoutDates = dateMatch
-        ? line.replace(dateMatch[0], ' ').replace(/[|·\-–\s]+$/, '').trim()
+      pushExp();
+      const range = parseDateRange(line);
+      const lineWithoutDates = range
+        ? line.replace(range.raw, ' ').replace(/[|·\-–\s]+$/, '').trim()
         : line;
       const segments = lineWithoutDates
         .split(/\s*[|·]\s*|\s+[-–]\s+/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const role = segments[0] ?? lineWithoutDates;
-      const company = segments[1] || 'Empresa informada no currículo';
-      const rawDate = dateMatch?.[1]?.trim() ?? '';
-      const dateParts = rawDate.split(/[–-]/).map((s) => s.trim()).filter(Boolean);
-      const isCurrent = /\batual\b|\bpresent/i.test(line);
+      // "Empresa - Cargo" ou "Cargo - Empresa": o cargo é o lado que
+      // começa com palavra de cargo; empresa e cargo nunca trocam.
+      let role = segments[0] ?? lineWithoutDates;
+      let company = segments[1] || 'Empresa informada no currículo';
+      if (segments.length >= 2) {
+        const roleSegment = extractRoleFromHeaderLine(lineWithoutDates);
+        if (roleSegment !== lineWithoutDates) {
+          role = roleSegment;
+          company = roleSegment === segments[0] ? segments[1] : segments[0];
+        }
+      }
+      const isCurrent = range
+        ? /atual|presente|em andamento|cursando/i.test(range.end)
+        : /\batual\b|\bpresent/i.test(line);
       currentExp = {
         id: makeId('exp', experiences.length + 1),
         role,
         company,
         location: '',
-        startDate: dateParts[0] || (rawDate ? rawDate : 'Período'),
-        endDate: isCurrent ? 'Atual' : dateParts[1] || '',
+        startDate: range ? range.start : 'Período',
+        endDate: isCurrent ? 'Atual' : range?.end || '',
         current: isCurrent,
         bullets: [],
       };
     } else if (currentExp) {
-      currentExp.bullets.push(line.replace(/^[•\-*▪◦]\s*/, ''));
+      currentExp.bullets.push(line.replace(/^[•●\-*▪◦]\s*/, ''));
     } else {
       currentExp = {
         id: makeId('exp', 1),
-        role: line.replace(/^[•\-*▪◦]\s*/, '').slice(0, 70),
+        role: line.replace(/^[•●\-*▪◦]\s*/, '').slice(0, 70),
         company: 'Experiência importada',
         location: '',
         startDate: '',
@@ -629,53 +774,95 @@ export function parseResumeLocally(rawText: string): {
       };
     }
   }
-  if (currentExp) experiences.push(currentExp);
+  pushExp();
 
   // Agrupa blocos de formação ("Instituição" + "Curso" + "Concluído / Em andamento")
   const education: EducationItem[] = [];
   if (buckets.education.length > 0) {
-    const hasMultiLineGroups = buckets.education.some((l) =>
-      /^(?:conclu[íi]d|em andamento|cursando|trancad)/i.test(l),
-    );
-    if (hasMultiLineGroups) {
-      let pending: string[] = [];
+    const hasDateBlocks = buckets.education.some((l) => DATE_RANGE_ONLY.test(l));
+    if (hasDateBlocks) {
+      // Currículos de 2 colunas trazem cada formação como bloco que começa
+      // pelo período: [período, instituição, cidade, curso, (status)].
+      const blocks: { period: string; lines: string[] }[] = [];
       for (const line of buckets.education) {
-        pending.push(line);
-        if (/(?:conclu[íi]d|em andamento|cursando|trancad|\d{4})/i.test(line) && pending.length >= 2) {
-          const period = pending[pending.length - 1];
-          // Grupo de 3+ linhas: [instituição, curso, ..., período].
-          // Grupo de 2 linhas: [curso, período] — instituição desconhecida.
-          const institution =
-            pending.length >= 3 ? cleanEduField(pending[0]) : '';
-          const degree = cleanEduField(
-            pending.length >= 3 ? pending.slice(1, -1).join(' · ') : pending[0],
-          );
-          education.push({
-            id: makeId('edu', education.length + 1),
-            degree,
-            institution,
-            period,
-          });
-          pending = [];
+        if (DATE_RANGE_ONLY.test(line)) {
+          blocks.push({ period: line.trim(), lines: [] });
+        } else if (blocks.length > 0) {
+          blocks[blocks.length - 1].lines.push(line);
+        } else {
+          blocks.push({ period: '', lines: [line] });
         }
       }
-      if (pending.length > 0) {
+      for (const block of blocks) {
+        const institutionLine = block.lines.find((l) =>
+          /universidade|faculdade|escola|instituto|centro\s+universit[aá]rio|senai|senac|guarda|exercito|ex[ée]rcito|col[ée]gio|fatec|etec|unip|unopar|est[áa]cio|anhanguera/i.test(
+            l,
+          ),
+        );
+        const cityLine = block.lines.find(
+          (l) => l !== institutionLine && CITY_COORDS[normalizeText(l)] !== undefined,
+        );
+        const degreeLines = block.lines.filter(
+          (l) =>
+            l !== institutionLine &&
+            l !== cityLine &&
+            !/^status\s*[-–:]/i.test(l) &&
+            !/^(?:formado|conclu[íi]do|em andamento|cursando)$/i.test(l),
+        );
+        const degree = cleanEduField(degreeLines.join(' ').trim());
+        const institution = cleanEduField(institutionLine);
+        if (!degree && !institution) continue;
         education.push({
           id: makeId('edu', education.length + 1),
-          degree: cleanEduField(pending[1] || pending[0]),
-          institution: pending[1] ? cleanEduField(pending[0]) : '',
-          period: pending[2] || '',
+          degree,
+          institution,
+          period: block.period,
         });
       }
     } else {
-      for (const [index, line] of buckets.education.slice(0, 6).entries()) {
-        const parts = line.split(/\s*[|·\-–]\s*/).map((s) => s.trim()).filter(Boolean);
-        education.push({
-          id: makeId('edu', index + 1),
-          degree: cleanEduField(parts[0] ?? line),
-          institution: cleanEduField(parts[1]),
-          period: parts.find((p) => /\d{4}|andamento|conclu/i.test(p)) ?? '',
-        });
+      const hasMultiLineGroups = buckets.education.some((l) =>
+        /^(?:conclu[íi]d|em andamento|cursando|trancad)/i.test(l),
+      );
+      if (hasMultiLineGroups) {
+        let pending: string[] = [];
+        for (const line of buckets.education) {
+          pending.push(line);
+          if (/(?:conclu[íi]d|em andamento|cursando|trancad|\d{4})/i.test(line) && pending.length >= 2) {
+            const period = pending[pending.length - 1];
+            // Grupo de 3+ linhas: [instituição, curso, ..., período].
+            // Grupo de 2 linhas: [curso, período] — instituição desconhecida.
+            const institution =
+              pending.length >= 3 ? cleanEduField(pending[0]) : '';
+            const degree = cleanEduField(
+              pending.length >= 3 ? pending.slice(1, -1).join(' · ') : pending[0],
+            );
+            education.push({
+              id: makeId('edu', education.length + 1),
+              degree,
+              institution,
+              period,
+            });
+            pending = [];
+          }
+        }
+        if (pending.length > 0) {
+          education.push({
+            id: makeId('edu', education.length + 1),
+            degree: cleanEduField(pending[1] || pending[0]),
+            institution: pending[1] ? cleanEduField(pending[0]) : '',
+            period: pending[2] || '',
+          });
+        }
+      } else {
+        for (const [index, line] of buckets.education.slice(0, 6).entries()) {
+          const parts = line.split(/\s*[|·\-–]\s*/).map((s) => s.trim()).filter(Boolean);
+          education.push({
+            id: makeId('edu', index + 1),
+            degree: cleanEduField(parts[0] ?? line),
+            institution: cleanEduField(parts[1]),
+            period: parts.find((p) => /\d{4}|andamento|conclu/i.test(p)) ?? '',
+          });
+        }
       }
     }
     // Descarta formações sem nenhum dado confiável (ex.: curso "E" de PDF
@@ -690,7 +877,7 @@ export function parseResumeLocally(rawText: string): {
   // Limpa lista de habilidades juntando quebras de linha no meio da frase ("SQL e\nPower BI")
   const joinedSkillsText = buckets.skills.reduce((acc, line) => {
     if (!acc) return line;
-    if (/^[•\-*▪◦]/.test(line) || /^[A-Za-zÀ-ÿçÇ\s&/]+:\s/.test(line)) {
+    if (/^[•●\-*▪◦]/.test(line) || /^[A-Za-zÀ-ÿçÇ\s&/]+:\s/.test(line)) {
       return `${acc}, ${line}`;
     }
     return `${acc} ${line}`;
@@ -723,7 +910,8 @@ export function parseResumeLocally(rawText: string): {
       const piece = rawPiece.replace(/^[A-Za-zÀ-ÿçÇ\s&/]+:\s*/, '').trim();
       for (const rawItem of splitTopLevelAnd(piece)) {
         const clean = rawItem
-          .replace(/^[•\-*▪◦]\s*/, '')
+          .replace(/^[•●\-*▪◦]\s*/, '')
+          .replace(/[•●▪◦]+$/, '')
           .replace(/[.;]+$/, '')
           .trim();
         const openCount = (clean.match(/\(/g) ?? []).length;
@@ -746,7 +934,35 @@ export function parseResumeLocally(rawText: string): {
 
   const extractedFallbackSkills =
     parsedSkills.length >= 4 ? [] : extractKeywords(repairedText, 10);
-  const skills = Array.from(new Set([...parsedSkills, ...extractedFallbackSkills])).slice(0, 18);
+  // Palavras genéricas de texto corrido ("Suzano", "Administrativo",
+  // "Suporte"), nomes de seção e partes do nome da pessoa nunca são
+  // habilidade sozinhas — valem só em expressões ("Suporte técnico",
+  // "Trabalho em equipe"). Vale também para o fallback por palavras-chave.
+  const SECTION_SKILL_JUNK = new Set([
+    'resumo', 'objetivo', 'perfil', 'contato', 'habilidades', 'competencias',
+    'formacao', 'experiencia', 'idiomas', 'certificacoes', 'cursos',
+    'projetos', 'educacao', 'escolaridade', 'curriculo', 'dados', 'pessoais',
+    'historico', 'profissional', 'contatos', 'sobre', 'experiencias',
+  ]);
+  const nameParts = new Set(
+    normalizeText(firstCandidateName).split(/\s+/).filter(Boolean),
+  );
+  const isJunkSkill = (skill: string): boolean => {
+    const norm = normalizeText(skill);
+    const words = norm.split(/\s+/).filter(Boolean);
+    if (words.length === 1) {
+      if (GENERIC_SKILL_WORDS.has(norm)) return true;
+      if (CITY_COORDS[norm]) return true;
+      if (SECTION_SKILL_JUNK.has(norm)) return true;
+      if (nameParts.has(norm)) return true;
+      return false;
+    }
+    if (/^(e|de|em|para|com)\s/.test(norm)) return true;
+    return false;
+  };
+  const skills = Array.from(new Set([...parsedSkills, ...extractedFallbackSkills]))
+    .filter((skill) => !isJunkSkill(skill))
+    .slice(0, 18);
 
   const languages: LanguageItem[] = buckets.languages.slice(0, 5).map((line, index) => {
     const [name, level] = line.split(/[:\-–|]/).map((s) => s.trim());
@@ -1389,7 +1605,7 @@ export function improveSectionLocally(
 
   const lines = trimmed
     .split(/\r?\n/)
-    .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+    .map((l) => l.replace(/^[•●\-*▪◦]\s*/, '').trim())
     .filter(Boolean)
     .map((line) => {
       const capitalized = line.charAt(0).toUpperCase() + line.slice(1);

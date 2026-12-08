@@ -212,6 +212,25 @@ export function findCityCoord(location: string): CityCoord | undefined {
   return undefined;
 }
 
+/**
+ * Cidade conhecida mais próxima de uma coordenada (geolocalização do
+ * navegador). A coordenada em si nunca sai do navegador: só a cidade
+ * aproximada é usada, como base do filtro de proximidade.
+ */
+export function findNearestCity(
+  lat: number,
+  lon: number,
+): { city: CityCoord; distanceKm: number } | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const here: CityCoord = { lat, lon, uf: '', name: '' };
+  let best: { city: CityCoord; distanceKm: number } | null = null;
+  for (const city of Object.values(CITY_COORDS)) {
+    const km = Math.round(haversineKm(here, city));
+    if (!best || km < best.distanceKm) best = { city, distanceKm: km };
+  }
+  return best;
+}
+
 /** Distância em linha reta (Haversine) entre duas coordenadas, em km. */
 export function haversineKm(a: CityCoord, b: CityCoord): number {
   const toRad = (d: number) => (d * Math.PI) / 180;

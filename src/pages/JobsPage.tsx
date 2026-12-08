@@ -20,6 +20,7 @@ import {
 } from '@shared/types';
 import {
   displayLocation,
+  findNearestCity,
   isGenericLocation,
   isSpecificLocation,
   jobDistanceKm,
@@ -112,6 +113,11 @@ export function JobsPage({
   const [workModeFilter, setWorkModeFilter] = useState<ExternalJob['workMode']>('');
   const [sourceFilter, setSourceFilter] = useState<'todas' | JobSource>('todas');
   const [proximityKm, setProximityKm] = useState(MAX_PROXIMITY_KM);
+  const [geoStatus, setGeoStatus] = useState<
+    'idle' | 'locating' | 'done' | 'denied' | 'unsupported' | 'far' | 'error'
+  >('idle');
+  const [geoCity, setGeoCity] = useState('');
+  const [geoMessage, setGeoMessage] = useState('');
   const [pcdFilter, setPcdFilter] = useState<PcdFilter>('todos');
   const [contractFilter, setContractFilter] = useState<ContractFilter>('');
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>('');
@@ -171,6 +177,61 @@ export function JobsPage({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void executeSearch(query, location);
+  };
+
+  /**
+   * Geolocalização só quando a pessoa toca no botão — nunca automática ao
+   * abrir a página. A coordenada fica só no navegador (não é enviada a
+   * nenhum servidor): só a cidade mais próxima vira base da busca.
+   */
+  const handleUseMyLocation = () => {
+    if (!('geolocation' in navigator)) {
+      setGeoStatus('unsupported');
+      setGeoMessage(
+        'Seu navegador não tem geolocalização — continue com a cidade digitada.',
+      );
+      return;
+    }
+    setGeoStatus('locating');
+    setGeoMessage('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nearest = findNearestCity(
+          pos.coords.latitude,
+          pos.coords.longitude,
+        );
+        if (!nearest) {
+          setGeoStatus('error');
+          setGeoMessage(
+            'Não encontramos uma cidade conhecida perto de você — continue com a cidade digitada.',
+          );
+          return;
+        }
+        const label = `${nearest.city.name}, ${nearest.city.uf}`;
+        if (nearest.distanceKm > MAX_PROXIMITY_KM) {
+          setGeoStatus('far');
+          setGeoCity(label);
+          setGeoMessage(
+            `A cidade mais próxima é ${label}, a ≈ ${nearest.distanceKm} km de você (mais de ${MAX_PROXIMITY_KM} km) — mantivemos a cidade digitada como base.`,
+          );
+          return;
+        }
+        setGeoCity(label);
+        setGeoStatus('done');
+        setLocation(label);
+        setGeoMessage(
+          `Você está em ${label} (aprox.) — a Localidade e a proximidade já usam essa cidade.`,
+        );
+        onNotify('success', `Localização detectada: ${label} (aprox.).`);
+      },
+      () => {
+        setGeoStatus('denied');
+        setGeoMessage(
+          'Não conseguimos acessar sua localização — continue com a cidade digitada.',
+        );
+      },
+      { timeout: 10000, maximumAge: 60000 },
+    );
   };
 
   const handleAdaptClick = async (job: ExternalJob) => {
@@ -449,6 +510,57 @@ export function JobsPage({
         </div>
       </form>
 
+      {/* Card de localização: só detecta a cidade se a pessoa autorizar */}
+      <section className="editorial-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+            <MapPin className="h-4 w-4 text-accent-strong" />
+            Usar minha localização?
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Toque para detectar sua cidade e usar ela como base do filtro de
+            proximidade. Sua localização fica só no seu navegador — não é
+            enviada a nenhum servidor.
+          </p>
+          {geoMessage && (
+            <p className="mt-1 text-xs font-medium text-ink">{geoMessage}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {geoStatus === 'done' && (
+            <button
+              type="button"
+              onClick={() => {
+                setGeoStatus('idle');
+                setGeoCity('');
+                setGeoMessage('');
+              }}
+              className="btn-ghost min-h-0 px-3 py-2 text-xs"
+            >
+              Limpar
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleUseMyLocation}
+            disabled={geoStatus === 'locating'}
+            className="btn-secondary min-h-0 px-3 py-2 text-xs"
+          >
+            {geoStatus === 'locating' ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Detectando...
+              </>
+            ) : (
+              <>
+                <MapPin className="h-3.5 w-3.5" />
+                Usar minha localização
+              </>
+            )}
+          </button>
+        </div>
+      </section>
+
       {/* Estado antes da primeira busca */}
       {!result && !searching && (
         <section className="editorial-card flex flex-col items-center justify-center px-6 py-12 text-center">
@@ -580,6 +692,9 @@ export function JobsPage({
                     {proximityKm} km
                   </strong>{' '}
                   de {location.trim() || 'sua cidade'}
+                  {geoStatus === 'done' && geoCity
+                    ? ' — você está aqui (aprox.)'
+                    : ''}
                 </label>
                 <span className="text-[11px] text-muted">
                   Vagas remotas não entram no limite de distância.
