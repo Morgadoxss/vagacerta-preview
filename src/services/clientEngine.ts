@@ -11,8 +11,10 @@ import {
   generateCoverLetterLocally,
   improveSectionLocally,
   parseResumeLocally,
+  sanitizeAdaptedContent,
   scoreJobMatch,
 } from '@shared/localEngine';
+import { sanitizeParsedContact } from '@shared/contactUtils';
 import {
   AdaptedResumeResult,
   AiSettings,
@@ -149,6 +151,7 @@ export async function clientParseResume(
       content: {
         type: 'object',
         properties: {
+          objective: { type: 'string' },
           summary: { type: 'string' },
           experiences: {
             type: 'array',
@@ -214,6 +217,7 @@ export async function clientParseResume(
   type RawParsed = {
     contact: Partial<ContactInfo>;
     content: {
+      objective?: string;
       summary: string;
       experiences: Array<{
         role: string;
@@ -245,15 +249,16 @@ export async function clientParseResume(
     apiKey,
     model: aiSettings.model,
     systemInstruction:
-      'Você é um especialista em recrutamento e extração estruturada de currículos em português. Extraia apenas fatos presentes no texto enviado, sem inventar cargos, datas ou habilidades. O nome (fullName) é o nome próprio no cabeçalho do currículo; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. Se um campo não tiver dado confiável, deixe-o vazio.',
+      'Você é um especialista em recrutamento e extração estruturada de currículos em português. REGRAS INVIOLÁVEIS: extraia APENAS fatos presentes no texto enviado. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade/data de nascimento, escolaridade, empresas, cargos, datas ou habilidades. Se um campo não estiver no texto, deixe a string vazia (ou o array vazio) — nunca preencha com dado inventado. "Objetivo" é a seção de objetivo/vaga desejada do candidato: copie o texto declarado, sem reescrevê-lo para outra área. O nome (fullName) é o nome próprio no cabeçalho do currículo; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. E-mail só existe com @ e domínio: um fragmento sem @ NÃO é e-mail e deve ficar vazio.',
     prompt: `Organize o texto abaixo em JSON estruturado de currículo:\n\n${rawText.slice(0, 18000)}`,
     schema,
   });
 
   const now = Date.now();
   return {
-    contact: parsed.contact,
+    contact: sanitizeParsedContact(parsed.contact),
     content: {
+      objective: parsed.content.objective ?? '',
       summary: parsed.content.summary ?? '',
       experiences: (parsed.content.experiences ?? []).map((e, i) => ({
         id: `exp-${now}-${i}`,
@@ -470,9 +475,9 @@ export async function clientAdaptResume(
     model: aiSettings.model,
     systemInstruction: `Você é um estrategista de carreira e otimizador de currículos para sistemas ATS.
 REGRAS INVIOLÁVEIS:
-1. NUNCA invente empregos, empresas, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original.
-2. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}).
-3. Coloque em matchedKeywords os termos da vaga que já existem no currículo e em missingKeywords os requisitos da vaga que o candidato ainda não demonstrou (sem adicioná-los falsamente).
+1. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade, empregos, empresas, cargos, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original. Se faltar dado para uma seção, deixe-a vazia — nunca crie uma persona (nunca transforme o candidato num estudante de 15 anos em busca do primeiro emprego, nunca mude o sobrenome dele).
+2. Mantenha o objetivo declarado do candidato EXATAMENTE como está — adaptar para outra vaga não muda o que ele quer. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}).
+3. Coloque em matchedKeywords os termos da vaga que já existem no currículo e em missingKeywords os requisitos da vaga que o candidato ainda não demonstrou (sem adicioná-los falsamente ao currículo). Em tailoredSkills, use SOMENTE habilidades que já existem no currículo original, apenas reordenadas.
 4. Escreva changesSummary e interviewTips sempre em português do Brasil.`,
     prompt: `VAGA ALVO:
 Cargo: ${job.title}
@@ -498,21 +503,9 @@ ${JSON.stringify(content)}`,
 
   return {
     job,
-    tailoredContent: {
-      ...content,
-      summary: result.tailoredSummary,
-      skills: result.tailoredSkills,
-      experiences: result.tailoredExperiences.map((exp, idx) => ({
-        id: exp.id || content.experiences[idx]?.id || `exp-${idx}`,
-        role: exp.role,
-        company: exp.company,
-        location: exp.location ?? content.experiences[idx]?.location ?? '',
-        startDate: exp.startDate ?? content.experiences[idx]?.startDate ?? '',
-        endDate: exp.endDate ?? content.experiences[idx]?.endDate ?? '',
-        current: Boolean(exp.current),
-        bullets: exp.bullets,
-      })),
-    },
+    // Defesa em profundidade contra invenção do modelo (ver
+    // sanitizeAdaptedContent): cargos/empresas/datas do original.
+    tailoredContent: sanitizeAdaptedContent(content, result),
     beforeScore,
     afterScore,
     subScores: result.subScores,

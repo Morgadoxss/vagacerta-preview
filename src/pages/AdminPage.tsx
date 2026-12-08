@@ -85,7 +85,7 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
           Usuários do site
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Painel da conta dona: quem usa o site e o quanto usa. Você vê só
+          Painel da conta dono: quem usa o site e o quanto usa. Você vê só
           metadados de uso — nunca o conteúdo do currículo, da carta ou das
           candidaturas de ninguém, nem senhas ou códigos.
         </p>
@@ -174,7 +174,7 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
                     <span className="font-medium">{u.email}</span>
                     {u.isAdmin && (
                       <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong">
-                        dona
+                        dono
                       </span>
                     )}
                   </td>

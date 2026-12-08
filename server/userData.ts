@@ -7,7 +7,7 @@
  * - GET /api/user/data/:userId: existe para provar o isolamento — qualquer
  *   tentativa de ler dados de outro usuário (inclusive do admin) dá 403.
  *   O dono NUNCA vê o conteúdo do currículo de outros usuários.
- * - GET /api/admin/users e /api/admin/stats: só para a conta dona/admin.
+ * - GET /api/admin/users e /api/admin/stats: só para a conta dono/admin.
  *   Mostram apenas metadados de uso (e-mail, cadastro, último login,
  *   quantidades). Nunca senha, hash ou código OTP.
  */

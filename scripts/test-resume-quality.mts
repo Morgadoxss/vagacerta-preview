@@ -1,0 +1,346 @@
+/**
+ * Qualidade do currículo — regressão do bug relatado pelo Guilherme.
+ *
+ * O print dele mostrava um currículo ruim: nome vazio ("Seu Nome
+ * Completo"), e-mail "guilhermeroberto2727familia" (sem @), telefone
+ * solto sem rótulo, resumo de um "Guilherme Roberto, 15 anos, primeiro
+ * emprego", e formações (Ensino Médio/Fundamental, Robótica) sob
+ * "Projetos e Certificações".
+ *
+ * Este teste usa o PDF REAL dele (nunca enviado a lugar nenhum, só
+ * lido localmente) e verifica o pipeline completo: extração com ordem
+ * de leitura de 2 colunas -> parse -> adaptação para 3 vagas.
+ *
+ * Uso: npx tsx scripts/test-resume-quality.mts
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+// @ts-expect-error pdfjs legacy build sem tipos no Node
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import {
+  adaptResumeLocally,
+  improveSectionLocally,
+  looksLikeEducationLine,
+  parseResumeLocally,
+  sanitizeAdaptedContent,
+} from '../shared/localEngine.ts';
+import {
+  formatPhoneBr,
+  isValidEmail,
+  sanitizeParsedContact,
+} from '../shared/contactUtils.ts';
+import {
+  groupPdfItemsIntoLines,
+  orderPdfItemsForReading,
+  type PdfTextItemLike,
+} from '../src/utils/pdfReadingOrder.ts';
+import { EMPTY_RESUME } from '../src/data/samples.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PDF_PATH = resolve(
+  HERE,
+  '../../user/files/Guilherme_0_roen.pdf',
+);
+
+const FORBIDDEN = [
+  'Roberto',
+  'roberto',
+  '15 anos',
+  'guilhermeroberto',
+  '97722-0483',
+  '977220483',
+  'Seu Nome Completo',
+  'Empresa informada',
+  'Experiência importada',
+  'primeira oportunidade',
+  'primeiro emprego',
+];
+
+let passed = 0;
+let failed = 0;
+const failures: string[] = [];
+
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } else {
+    failed++;
+    failures.push(name);
+    console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function assertNoForbidden(name: string, text: string) {
+  const found = FORBIDDEN.filter((f) => text.includes(f));
+  check(`${name}: sem dados inventados`, found.length === 0, found.join(', '));
+}
+
+async function extractPdfText(): Promise<string> {
+  const data = new Uint8Array(readFileSync(PDF_PATH));
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
+  const pageTexts: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const content = await page.getTextContent();
+    const items: PdfTextItemLike[] = [];
+    for (const item of content.items) {
+      if (!('str' in item)) continue;
+      const t = item as {
+        str: string;
+        width?: number;
+        height?: number;
+        hasEOL?: boolean;
+        transform?: number[];
+      };
+      const tr = Array.isArray(t.transform) ? t.transform : null;
+      items.push({
+        str: t.str,
+        x: tr ? tr[4] : null,
+        y: tr ? tr[5] : null,
+        width: typeof t.width === 'number' ? t.width : 0,
+        height: t.height || 0,
+        hasEOL: Boolean(t.hasEOL),
+        fontSize: tr
+          ? Math.max(Math.abs(tr[0] || 0), Math.abs(tr[3] || 0))
+          : undefined,
+      });
+    }
+    pageTexts.push(
+      groupPdfItemsIntoLines(orderPdfItemsForReading(items)).join('\n'),
+    );
+  }
+  return pageTexts.join('\n\n').trim();
+}
+
+const job = (title: string, company = '') => ({
+  title,
+  company,
+  location: 'Mogi das Cruzes, SP',
+  workMode: '' as const,
+  description: `Vaga de ${title} em ${company || 'empresa da região'}.`,
+  language: 'pt-BR' as const,
+  tone: 'equilibrado' as const,
+});
+
+console.log('\n== 1. Extração do PDF real (2 colunas) ==');
+const text = await extractPdfText();
+check('texto extraído tem conteúdo', text.length > 500, `${text.length} chars`);
+check('texto traz o nome', text.includes('Guilherme Broggio Sousa'));
+check('texto traz o e-mail', text.includes('guibroggio@gmail.com'));
+
+console.log('\n== 2. Parse do currículo real ==');
+const parsed = parseResumeLocally(text);
+const parsedJson = JSON.stringify(parsed);
+check('nome', parsed.contact.fullName === 'Guilherme Broggio Sousa', parsed.contact.fullName);
+check('e-mail completo', parsed.contact.email === 'guibroggio@gmail.com', parsed.contact.email);
+check('telefone formatado', parsed.contact.phone === '(11) 99269-0636', parsed.contact.phone);
+check('localização', parsed.contact.location === 'Suzano, SP', parsed.contact.location);
+check(
+  'portfólio com URL completa',
+  parsed.contact.portfolio === 'https://bold.pro/my/guilhermebroggio-desousa/157r',
+  parsed.contact.portfolio,
+);
+check(
+  'objetivo extraído',
+  parsed.content.objective.includes('oportunidade de estágio na área de TI') &&
+    parsed.content.objective.includes('recolocação'),
+  parsed.content.objective.slice(0, 80),
+);
+check(
+  'objetivo é seção da ordem',
+  parsed.content.sectionOrder[0] === 'objective',
+  parsed.content.sectionOrder.join(','),
+);
+check('resumo não inventado', parsed.content.summary === '', JSON.stringify(parsed.content.summary));
+check('2 experiências', parsed.content.experiences.length === 2);
+const nadir = parsed.content.experiences.find((e) => e.company === 'Nadir');
+const sniper = parsed.content.experiences.find((e) =>
+  e.company.includes('Sniper'),
+);
+check('Nadir: cargo + período', nadir?.role === 'Assistente administrativo' && nadir?.startDate === '08/2022' && nadir?.endDate === '07/2024');
+check('Nadir tem seus 6 tópicos', (nadir?.bullets.length ?? 0) === 6, `${nadir?.bullets.length ?? 0} tópicos`);
+check('Nadir: 1º tópico é de documentos', (nadir?.bullets[0] ?? '').startsWith('Organização de documentos'));
+check('Sniper: cargo + período', sniper?.role === 'Assistente técnico' && sniper?.startDate === '02/2025' && sniper?.endDate === '07/2025');
+check('Sniper tem seus 4 tópicos', (sniper?.bullets.length ?? 0) === 4, `${sniper?.bullets.length ?? 0} tópicos`);
+check('Sniper: 1º tópico é suporte técnico', (sniper?.bullets[0] ?? '').startsWith('Suporte técnico para instalação'));
+check('3 formações', parsed.content.education.length === 3, JSON.stringify(parsed.content.education.map((e) => e.degree)));
+check(
+  'UMC presente',
+  parsed.content.education.some((e) =>
+    e.institution.includes('Mogi das Cruzes') && e.degree.includes('Desenvolvimento de Sistemas'),
+  ),
+);
+check(
+  'Exército presente',
+  parsed.content.education.some((e) => e.institution.includes('Exercito')),
+);
+check(
+  'Guarda Mirim presente',
+  parsed.content.education.some((e) => e.institution.includes('Guarda Mirim')),
+);
+check('5 habilidades', parsed.content.skills.length === 5, parsed.content.skills.join(' | '));
+check(
+  'habilidade "Rapidez e eficiência..." intacta',
+  parsed.content.skills.includes('Rapidez e eficiência na tomada de decisões'),
+  parsed.content.skills.join(' | '),
+);
+assertNoForbidden('parse do PDF real', parsedJson);
+
+console.log('\n== 3. Adaptação (Estágio em TI / Assistente Administrativo / Jovem Aprendiz) ==');
+for (const target of [
+  job('Estágio em TI'),
+  job('Assistente Administrativo'),
+  job('Jovem Aprendiz'),
+]) {
+  const adapted = adaptResumeLocally(parsed.content, target);
+  const out = JSON.stringify(adapted.tailoredContent);
+  check(
+    `adaptar p/ ${target.title}: objetivo preservado`,
+    adapted.tailoredContent.objective === parsed.content.objective,
+  );
+  check(
+    `adaptar p/ ${target.title}: resumo usa o objetivo`,
+    adapted.tailoredContent.summary.includes('estágio na área de TI'),
+    adapted.tailoredContent.summary.slice(0, 120),
+  );
+  check(
+    `adaptar p/ ${target.title}: Nadir e Sniper intactos`,
+    adapted.tailoredContent.experiences.some((e) => e.company === 'Nadir') &&
+      adapted.tailoredContent.experiences.some((e) => e.company.includes('Sniper')),
+  );
+  assertNoForbidden(`adaptar p/ ${target.title}`, out);
+  check(
+    `adaptar p/ ${target.title}: sem "Git" falso ("digitalizando" não é Git)`,
+    !adapted.matchedKeywords.some((k) => k.toLowerCase() === 'git'),
+    adapted.matchedKeywords.join(', '),
+  );
+}
+
+console.log('\n== 4. Currículo vazio não vira persona ==');
+const emptyAdapted = adaptResumeLocally(EMPTY_RESUME.content, job('Jovem Aprendiz'));
+check(
+  'currículo vazio: resumo vazio (nada inventado)',
+  emptyAdapted.tailoredContent.summary === '',
+  JSON.stringify(emptyAdapted.tailoredContent.summary),
+);
+assertNoForbidden('currículo vazio adaptado', JSON.stringify(emptyAdapted.tailoredContent));
+check(
+  'melhorar seção vazia devolve vazio',
+  improveSectionLocally('summary', '').improvedText === '',
+);
+
+console.log('\n== 5. Sanitização do adaptado (modelo Gemini) ==');
+const poisoned = sanitizeAdaptedContent(parsed.content, {
+  tailoredSummary: 'Resumo reescrito.',
+  tailoredSkills: ['Python', 'Trabalho em equipe para a eficiência do serviço'],
+  tailoredExperiences: [
+    {
+      id: parsed.content.experiences[0].id,
+      role: 'Gerente de Projetos',
+      company: 'Empresa Inventada',
+      location: 'São Paulo',
+      startDate: '01/2020',
+      endDate: '12/2024',
+      current: false,
+      bullets: ['Fiz coisas.'],
+    },
+  ],
+});
+check(
+  'cargo/empresa do modelo descartados, originais mantidos',
+  poisoned.experiences[0].role === 'Assistente administrativo' &&
+    poisoned.experiences[0].company === 'Nadir',
+  `${poisoned.experiences[0].role} @ ${poisoned.experiences[0].company}`,
+);
+check(
+  'habilidade inventada (Python) descartada',
+  !poisoned.skills.includes('Python') &&
+    poisoned.skills.includes('Trabalho em equipe para a eficiência do serviço'),
+);
+check('objetivo intacto no sanitizado', poisoned.objective === parsed.content.objective);
+
+console.log('\n== 6. Contato: e-mail e telefone ==');
+check('fragmento sem @ não é e-mail', !isValidEmail('guilhermeroberto2727familia'));
+check('e-mail real é válido', isValidEmail('guibroggio@gmail.com'));
+check('telefone formatado', formatPhoneBr('11992690636') === '(11) 99269-0636');
+check('telefone com 10 dígitos', formatPhoneBr('1133334444') === '(11) 3333-4444');
+const dirty = sanitizeParsedContact({
+  fullName: '  Guilherme Broggio Sousa ',
+  email: 'guilhermeroberto2727familia',
+  phone: '11992690636',
+});
+check('parse descarta e-mail sem @', dirty.email === '', dirty.email ?? '');
+check('parse formata o telefone', dirty.phone === '(11) 99269-0636', dirty.phone ?? '');
+check(
+  'parse sem nome deixa nome vazio (sem "Seu Nome Completo")',
+  parseResumeLocally('Histórico profissional\nNadir - Assistente administrativo\n08/2022 - 07/2024').contact.fullName === '',
+);
+
+console.log('\n== 7. Separação de seções ==');
+check('Ensino Médio é formação', looksLikeEducationLine('Ensino Médio - 1º Ano Início em 2027'));
+check('Ensino Fundamental é formação', looksLikeEducationLine('Ensino Fundamental II Concluído em 2026'));
+check('Curso de Robótica é formação', looksLikeEducationLine('Curso de Robótica Concluído'));
+check('AWS não é formação escolar', !looksLikeEducationLine('AWS Certified Cloud Practitioner'));
+const mixed = parseResumeLocally(
+  [
+    'Maria Silva',
+    'Projetos e Certificações',
+    'Ensino Médio - 1º Ano Início em 2027',
+    'Ensino Fundamental II Concluído em 2026',
+    'Curso de Robótica Concluído',
+    'AWS Certified Cloud Practitioner',
+  ].join('\n'),
+);
+check(
+  'formações não caem em certificações',
+  mixed.content.certifications.length === 1 &&
+    mixed.content.certifications[0].title.includes('AWS'),
+  JSON.stringify(mixed.content.certifications.map((c) => c.title)),
+);
+check(
+  'formações vão para Formação Acadêmica',
+  mixed.content.education.length === 3,
+  JSON.stringify(mixed.content.education.map((e) => e.degree)),
+);
+
+console.log('\n== 8. Ordem de leitura (2 colunas, sintético) ==');
+const items: PdfTextItemLike[] = [
+  { str: 'Nadir', x: 28, y: 652, width: 30, height: 10, hasEOL: false },
+  { str: 'Formação acadêmica', x: 372, y: 530, width: 100, height: 10, hasEOL: false },
+  { str: '●', x: 28, y: 604, width: 8, height: 10, hasEOL: false },
+  { str: 'Organização de documentos', x: 41, y: 604, width: 150, height: 10, hasEOL: true },
+  { str: 'guibroggio@gmail.com', x: 394, y: 679, width: 120, height: 10, hasEOL: false },
+  { str: 'Sniper', x: 28, y: 389, width: 40, height: 10, hasEOL: false },
+  { str: '02/2025 - 11/2025', x: 372, y: 506, width: 90, height: 10, hasEOL: false },
+  { str: 'Suporte técnico', x: 41, y: 341, width: 100, height: 10, hasEOL: true },
+  { str: 'Exercito Brasileiro', x: 372, y: 491, width: 110, height: 10, hasEOL: false },
+  { str: 'Histórico profissional', x: 28, y: 676, width: 120, height: 10, hasEOL: false },
+  { str: '08/2022 - 07/2024', x: 28, y: 622, width: 90, height: 10, hasEOL: false },
+  { str: 'Universidade de Mogi das Cruzes', x: 372, y: 396, width: 160, height: 10, hasEOL: false },
+  { str: 'Rua Gato Cinzento 999, Suzano, SP', x: 394, y: 639, width: 150, height: 10, hasEOL: false },
+  { str: 'Analise & Desenvolvimento de Sistemas:', x: 372, y: 366, width: 170, height: 10, hasEOL: false },
+  { str: 'Serviço Militar Obrigatório', x: 372, y: 461, width: 130, height: 10, hasEOL: false },
+];
+const ordered = orderPdfItemsForReading(items);
+const orderedStrs = ordered.map((i) => i.str);
+check(
+  'coluna esquerda vem antes da direita',
+  orderedStrs.indexOf('Suporte técnico') < orderedStrs.indexOf('guibroggio@gmail.com') &&
+    orderedStrs.indexOf('Nadir') < orderedStrs.indexOf('Formação acadêmica'),
+  orderedStrs.join(' | '),
+);
+const lines = groupPdfItemsIntoLines(ordered);
+check(
+  'linhas agrupadas mantêm tópico com o cargo certo',
+  lines.indexOf('Nadir') < lines.findIndex((l) => l.includes('Organização de documentos')) &&
+    lines.findIndex((l) => l.includes('Organização de documentos')) < lines.indexOf('Sniper'),
+  lines.join(' / '),
+);
+
+console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);
+if (failed > 0) {
+  console.log('Falhas:', failures.join('; '));
+  process.exit(1);
+}

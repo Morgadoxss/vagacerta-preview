@@ -6,7 +6,7 @@
  * - POST /api/user/alerts/check — verifica os alertas da própria conta e
  *   envia e-mail com as vagas novas (via SMTP já configurado).
  * - POST /api/admin/alerts/check — o mesmo, para todos os usuários
- *   (só a conta dona). Devolve só contagens, nunca conteúdo alheio.
+ *   (só a conta dono). Devolve só contagens, nunca conteúdo alheio.
  * - POST /api/alerts/run — gatilho para agendador externo (cron):
  *   exige o cabeçalho x-alerts-token igual a ALERTS_CHECK_TOKEN.
  *

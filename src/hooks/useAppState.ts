@@ -4,6 +4,7 @@ import {
   AiSettings,
   ApplicationRecord,
   CoverLetter,
+  DEFAULT_SECTION_ORDER,
   GeminiModelId,
   JobAlert,
   ResumeAnalysis,
@@ -72,6 +73,24 @@ function loadInitialState(storageKey: string): PersistedState {
       ? {
           ...EMPTY_RESUME,
           ...parsed.resume,
+          // Migração: currículos salvos antes do campo Objetivo ganham
+          // o campo vazio e a seção no topo da ordem, sem perder nada.
+          content: {
+            ...EMPTY_RESUME.content,
+            ...(parsed.resume.content ?? {}),
+            objective:
+              typeof parsed.resume.content?.objective === 'string'
+                ? parsed.resume.content.objective
+                : '',
+            sectionOrder: (() => {
+              const order = Array.isArray(parsed.resume.content?.sectionOrder)
+                ? [...parsed.resume.content.sectionOrder]
+                : [...DEFAULT_SECTION_ORDER];
+              return order.includes('objective')
+                ? order
+                : ['objective', ...order];
+            })(),
+          },
           template: getTemplateMeta(parsed.resume.template).id,
           accent: getAccentPreset(parsed.resume.accent).id,
         }

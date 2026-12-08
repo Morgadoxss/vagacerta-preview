@@ -13,6 +13,7 @@ import {
   ResumeContent,
 } from './types.js';
 import { CITY_COORDS, STATE_UF } from './jobFilters.js';
+import { sanitizeParsedContact } from './contactUtils.js';
 
 const STOPWORDS = new Set([
   'para', 'como', 'mais', 'sobre', 'com', 'sem', 'pela', 'pelo', 'pelos', 'pelas',
@@ -196,6 +197,7 @@ export function extractKeywords(text: string, limit = 24): string[] {
 
 function flattenResumeText(content: ResumeContent): string {
   const parts: string[] = [
+    content.objective ?? '',
     content.summary ?? '',
     ...(content.skills ?? []),
     ...(content.experiences ?? []).flatMap((exp) => [
@@ -213,7 +215,15 @@ function flattenResumeText(content: ResumeContent): string {
 
 function termMatchesText(term: string, normalizedHaystack: string): boolean {
   const normTerm = normalizeText(term);
-  if (normalizedHaystack.includes(normTerm)) return true;
+  // Termos curtos ("git", "sql") não podem casar por substring:
+  // "digitalizando" contém "git" e não significa que o candidato
+  // saiba Git. Exige palavra inteira para termos de até 3 letras.
+  if (normTerm.length <= 3) {
+    const escaped = normTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\b`).test(normalizedHaystack)) return true;
+  } else if (normalizedHaystack.includes(normTerm)) {
+    return true;
+  }
 
   // Para sinônimos separados por "/", aceita qualquer ramo completo;
   // dentro de cada frase composta, exige todas as palavras-chave significativas
@@ -222,15 +232,25 @@ function termMatchesText(term: string, normalizedHaystack: string): boolean {
     .map((b) => b.trim())
     .filter(Boolean);
 
+  const wordInText = (w: string): boolean => {
+    // Palavras curtas exigem palavra inteira (mesmo motivo do "git"
+    // em "digitalizando").
+    if (w.length <= 3) {
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${escaped}\\b`).test(normalizedHaystack);
+    }
+    return normalizedHaystack.includes(w);
+  };
+
   return slashBranches.some((branch) => {
     const cleanBranch = branch.replace(/[()]/g, ' ').trim();
-    if (cleanBranch.length >= 2 && normalizedHaystack.includes(cleanBranch)) return true;
+    if (cleanBranch.length >= 2 && wordInText(cleanBranch)) return true;
     const words = cleanBranch
       .split(/[\s-]+/)
       .map((p) => p.trim())
       .filter((p) => p.length >= 3 && !STOPWORDS.has(p) && p !== 'sob');
     if (words.length === 0) return false;
-    return words.every((w) => normalizedHaystack.includes(w));
+    return words.every(wordInText);
   });
 }
 
@@ -311,6 +331,20 @@ export function repairBrokenPdfText(rawText: string): string {
       '$1-$2',
     );
   }
+
+  // URL quebrada na quebra de linha ("bold.pro/my/guilhermebroggi\no-desousa/157r"):
+  // junta a continuação (que contém "-" ou "/" e letras) à linha da URL.
+  // Nunca junta datas ("02/2025") nem linhas que não parecem continuação.
+  text = text.replace(
+    /((?:https?:\/\/|www\.|bold\.pro|linkedin\.com|github\.com|behance\.net|dribbble\.com|linktr\.ee)[^\s]*)\n([a-z0-9][^\s]{1,60})/gi,
+    (full, url: string, cont: string) => {
+      if (!/[-/]/.test(cont)) return full;
+      if (!/[a-z]/i.test(cont)) return full;
+      if (/^\d{1,2}\/\d{2,4}/.test(cont)) return full;
+      if (/\s/.test(cont)) return full;
+      return `${url}${cont}`;
+    },
+  );
 
   // Cedilha nunca inicia palavra em português -> cola espaços adjacentes a ç / çã / çõ
   text = text
@@ -430,6 +464,22 @@ export function looksLikePersonName(line: string): boolean {
   });
 }
 
+/**
+ * Linha de escolaridade ("Ensino Médio", "Ensino Fundamental II",
+ * "Curso de Robótica Concluído", "Bacharelado em ..."): identifica
+ * formações que às vezes aparecem listadas sob "Projetos e
+ * Certificações" no currículo de origem — elas pertencem à Formação
+ * Acadêmica e nunca a projetos/certificações.
+ */
+export function looksLikeEducationLine(line: string): boolean {
+  const norm = normalizeText(line);
+  if (/\bensino\s+(medio|fundamental|superior)\b/.test(norm)) return true;
+  if (/\b(bacharelado|licenciatura|tecnologo|tecnico em|ensino medio|ensino fundamental)\b/.test(norm)) return true;
+  if (/\bcurso\s+de\s+[a-zà-ú]{3,}\b/.test(norm) && /\b(concluido|concluído|em andamento|cursando|formado)\b/.test(norm)) return true;
+  if (/^(ensino|escolaridade|educacao|formacao)\b/.test(norm)) return true;
+  return false;
+}
+
 /** Campo de formação: vazio quando não há dado confiável — nunca rótulo genérico nem 1 caractere. */
 function cleanEduField(value: string | undefined): string {
   const v = (value || '').trim();
@@ -531,8 +581,10 @@ export function parseResumeLocally(rawText: string): {
     /^([A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ú]+(?:[ \t]+(?:de|da|do|das|dos|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ú]+)){0,3})$/;
   const ufSuffixPattern =
     /(.+?)[ \t]*[,/\-–][ \t]*(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/;
+  // Localização: procura até a linha 60 — em PDF de 2 colunas o
+  // endereço vem depois do histórico (coluna da direita), não no topo.
   const headerSegments = lines
-    .slice(0, 18)
+    .slice(0, 60)
     .flatMap((line) => line.split(/[|·•;]+|\s{2,}/))
     .map((segment) => segment.trim())
     .filter(Boolean);
@@ -615,18 +667,22 @@ export function parseResumeLocally(rawText: string): {
 
   const sectionHeaders = {
     contact: /^(?:contato|contatos|dados\s+pessoais|informa[çc][õo]es\s+de\s+contato|contact)\b/i,
-    summary: /^(?:resumo(?:\s+profissional)?|sobre(?:\s+mim)?|perfil(?:\s+profissional)?|objetivo(?:\s+profissional)?|summary|about)\b/i,
+    // "Objetivo" é seção própria: o texto declarado pelo candidato nunca
+    // se mistura com o resumo e nunca é reescrito para outra área.
+    objective: /^(?:objetivo(?:\s+profissional)?|objective)\b/i,
+    summary: /^(?:resumo(?:\s+profissional)?|sobre(?:\s+mim)?|perfil(?:\s+profissional)?|summary|about)\b/i,
     experiences: /^(?:experi[êe]ncias?(?:\s+(?:profissiona(?:l|is)|de\s+trabalho|anteriores?))?|hist[óo]rico(?:\s+(?:profissional|de\s+trabalho))?|atua[çc][ãa]o\s+profissional|atividades\s+profissionais|viv[êe]ncia\s+profissional|work\s+experience|experience)\b/i,
     education: /^(?:forma[çc][ãa]o(?:\s+acad[êe]mica)?|educa[çc][ãa]o|escolaridade|education)\b/i,
     skills: /^(?:habilidades(?:\s+e\s+(?:compet[êe]ncias|ferramentas))?|compet[êe]ncias(?:\s+t[ée]cnicas)?|conhecimentos|tecnologias|ferramentas|skills|tech\s+stack)\b/i,
     languages: /^(?:idiomas|l[íi]nguas|languages)\b/i,
-    certifications: /^(?:certifica[çc][õo]es|cursos(?:\s+complementares)?|projetos|certifications|projects)\b/i,
+    certifications: /^(?:projetos\s+e\s+certifica[çc][õo]es|cursos\s+e\s+certifica[çc][õo]es|certifica[çc][õo]es|cursos(?:\s+complementares)?|projetos|certifications|projects)\b/i,
   };
 
   type Bucket = keyof typeof sectionHeaders | 'header';
   const buckets: Record<Bucket, string[]> = {
     header: [],
     contact: [],
+    objective: [],
     summary: [],
     experiences: [],
     education: [],
@@ -637,6 +693,9 @@ export function parseResumeLocally(rawText: string): {
 
   let current: Bucket = 'header';
   for (const line of lines) {
+    // Iniciais do avatar ("GS") soltas no PDF: não são conteúdo de
+    // nenhuma seção e não podem parar dentro do objetivo/resumo.
+    if (/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{1,2}$/.test(line)) continue;
     const cleanHeader = line.replace(/[:\-–]+$/, '').trim();
     const matchedSection = (Object.keys(sectionHeaders) as Array<keyof typeof sectionHeaders>).find(
       (key) => {
@@ -659,21 +718,28 @@ export function parseResumeLocally(rawText: string): {
     buckets[current].push(line);
   }
 
-  let summary = buckets.summary
-    .filter((l) => !isMetadataOrContactLine(l))
-    // CEP sozinho ("08615-070") e resto de URL quebrada ("o-desousa/157r")
-    // não são frase de resumo.
-    .filter(
-      (l) =>
-        !/^\s*\d{5}[-\s]?\d{3}\s*$/.test(l) &&
-        !(/^[\w.-]*\/[\w./-]+$/.test(l) && !/\s/.test(l)),
-    )
-    .map((l) => l.replace(/^[•●\-*▪◦]\s*/, '').trim())
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s*[•●▪◦]\s*/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Objetivo e resumo são textos declarados pelo candidato: o objetivo
+  // fica na sua própria seção e o resumo nunca recebe texto inventado.
+  const cleanDeclaredText = (lines: string[]): string =>
+    lines
+      .filter((l) => !isMetadataOrContactLine(l))
+      // CEP sozinho ("08615-070") e resto de URL quebrada ("o-desousa/157r")
+      // não são frase de objetivo/resumo.
+      .filter(
+        (l) =>
+          !/^\s*\d{5}[-\s]?\d{3}\s*$/.test(l) &&
+          !(/^[\w.-]*\/[\w./-]+$/.test(l) && !/\s/.test(l)),
+      )
+      .map((l) => l.replace(/^[•●\-*▪◦]\s*/, '').trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s*[•●▪◦]\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const objective = cleanDeclaredText(buckets.objective);
+
+  let summary = cleanDeclaredText(buckets.summary);
   if (!summary && buckets.header.length > 2) {
     const narrativeLines = buckets.header
       .slice(2)
@@ -696,11 +762,19 @@ export function parseResumeLocally(rawText: string): {
   // Linha de cidade ("Suzano, São Paulo") após o cabeçalho da vaga.
   const LOCATION_LINE =
     /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+(?:de|da|do|das|dos)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)?\s*,\s*(Brasil|Brazil|[A-Z]{2}|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)*)\s*$/;
+  // O marcador "●" às vezes vem numa linha sozinha (pdfjs): a próxima
+  // linha é o início de um tópico novo, não continuação do anterior.
+  let pendingBulletStart = false;
   for (const line of buckets.experiences) {
     const isBullet = /^[•●\-*▪◦]/.test(line);
     // Linha que é só o marcador ("●" sozinho, comum no pdfjs): não vira
     // bullet vazio.
-    if (/^[•●\-*▪◦]\s*$/.test(line)) continue;
+    if (/^[•●\-*▪◦]\s*$/.test(line)) {
+      pendingBulletStart = true;
+      continue;
+    }
+    const bulletStartFromMarker = pendingBulletStart;
+    pendingBulletStart = false;
     // Linha que é só um período ("08/2022 - 07/2024"): é o período da
     // experiência atual, nunca uma experiência nova.
     if (DATE_RANGE_ONLY.test(line)) {
@@ -738,7 +812,8 @@ export function parseResumeLocally(rawText: string): {
       // "Empresa - Cargo" ou "Cargo - Empresa": o cargo é o lado que
       // começa com palavra de cargo; empresa e cargo nunca trocam.
       let role = segments[0] ?? lineWithoutDates;
-      let company = segments[1] || 'Empresa informada no currículo';
+      // Sem empresa identificável, fica vazio — nunca inventar nome de empresa.
+      let company = segments[1] || '';
       if (segments.length >= 2) {
         const roleSegment = extractRoleFromHeaderLine(lineWithoutDates);
         if (roleSegment !== lineWithoutDates) {
@@ -754,18 +829,33 @@ export function parseResumeLocally(rawText: string): {
         role,
         company,
         location: '',
-        startDate: range ? range.start : 'Período',
+        startDate: range ? range.start : '',
         endDate: isCurrent ? 'Atual' : range?.end || '',
         current: isCurrent,
         bullets: [],
       };
     } else if (currentExp) {
-      currentExp.bullets.push(line.replace(/^[•●\-*▪◦]\s*/, ''));
+      const clean = line.replace(/^[•●\-*▪◦]\s*/, '').trim();
+      // Quebra de linha no meio da frase ("...armazenando adequadamente"
+      // + "arquivos importantes..."): a continuação começa em minúscula
+      // e pertence ao tópico anterior, não vira um tópico novo. Sem
+      // isso, cada linha do PDF virava um bullet fragmentado.
+      const isContinuation =
+        !isBullet &&
+        !bulletStartFromMarker &&
+        currentExp.bullets.length > 0 &&
+        /^[a-zà-ú]/.test(clean);
+      if (isContinuation) {
+        const last = currentExp.bullets.length - 1;
+        currentExp.bullets[last] = `${currentExp.bullets[last]} ${clean}`.trim();
+      } else {
+        currentExp.bullets.push(clean);
+      }
     } else {
       currentExp = {
         id: makeId('exp', 1),
         role: line.replace(/^[•●\-*▪◦]\s*/, '').slice(0, 70),
-        company: 'Experiência importada',
+        company: '',
         location: '',
         startDate: '',
         endDate: '',
@@ -891,7 +981,13 @@ export function parseResumeLocally(rawText: string): {
       const ch = value[i];
       if (ch === '(') depth += 1;
       else if (ch === ')' && depth > 0) depth -= 1;
-      if (depth === 0 && /^\s+e\s+/i.test(value.slice(i))) {
+      // Só separa no " e " quando o lado esquerdo já tem 2+ palavras:
+      // "Rapidez e eficiência na tomada de decisões" é UMA habilidade e
+      // não pode virar "Rapidez" + "eficiência na tomada de decisões".
+      // O marcador "●" no início não conta como palavra.
+      const leftClean = cur.replace(/^[•●\-*▪◦\s]+/, '').trim();
+      const leftWords = leftClean.split(/\s+/).filter(Boolean).length;
+      if (depth === 0 && leftWords >= 2 && /^\s+e\s+/i.test(value.slice(i))) {
         const match = value.slice(i).match(/^\s+e\s+/i);
         if (cur.trim()) out.push(cur.trim());
         cur = '';
@@ -932,8 +1028,18 @@ export function parseResumeLocally(rawText: string): {
     }
   }
 
+  // Habilidades de reserva: só quando o currículo NÃO tem seção de
+  // habilidades. Antes, palavras do resumo/objetivo inteiro viravam
+  // "habilidade" e misturavam as seções (frases do resumo aparecendo
+  // como competência). E nenhuma frase que já está no resumo/objetivo
+  // entra como habilidade.
+  const declaredText = normalizeText(`${objective} ${summary}`);
   const extractedFallbackSkills =
-    parsedSkills.length >= 4 ? [] : extractKeywords(repairedText, 10);
+    buckets.skills.length === 0
+      ? extractKeywords(repairedText, 10).filter(
+          (kw) => kw.length >= 3 && !declaredText.includes(normalizeText(kw)),
+        )
+      : [];
   // Palavras genéricas de texto corrido ("Suzano", "Administrativo",
   // "Suporte"), nomes de seção e partes do nome da pessoa nunca são
   // habilidade sozinhas — valem só em expressões ("Suporte técnico",
@@ -973,7 +1079,24 @@ export function parseResumeLocally(rawText: string): {
     };
   });
 
-  const certifications: ProjectOrCertItem[] = buckets.certifications.slice(0, 5).map((line, index) => {
+  // Separação de seções: linhas de escolaridade ("Ensino Médio",
+  // "Ensino Fundamental", "Curso de Robótica Concluído") NUNCA viram
+  // projeto/certificação — voltam para a Formação Acadêmica, de onde
+  // nunca deveriam ter saído.
+  const misplacedEducation: EducationItem[] = [];
+  const certificationLines = buckets.certifications.filter((line) => {
+    if (!looksLikeEducationLine(line)) return true;
+    const periodMatch = line.match(/\b(?:19|20)\d{2}\b/);
+    misplacedEducation.push({
+      id: makeId('edu', education.length + misplacedEducation.length + 1),
+      degree: cleanEduField(line.replace(/\s*[|·\-–]\s*(?:conclu[íi]do|em andamento|cursando).*$/i, '').trim() || line),
+      institution: '',
+      period: periodMatch ? periodMatch[0] : '',
+    });
+    return false;
+  });
+
+  const certifications: ProjectOrCertItem[] = certificationLines.slice(0, 5).map((line, index) => {
     const [title, issuer, year] = line.split(/[|·\-–]/).map((s) => s.trim());
     return {
       id: makeId('cert', index + 1),
@@ -983,13 +1106,16 @@ export function parseResumeLocally(rawText: string): {
       description: '',
     };
   });
+  education.push(...misplacedEducation);
 
   const portfolioValue = portfolioMatch
     ? (portfolioMatch[1] || portfolioMatch[0]).replace(/[.,;)]+$/, '')
     : '';
 
   return {
-    contact: {
+    // E-mail sem @ e domínio é descartado aqui (nunca vira "e-mail" no
+    // currículo) e o telefone sai formatado — ver contactUtils.
+    contact: sanitizeParsedContact({
       fullName: firstCandidateName,
       headline: secondCandidateHeadline,
       email: emailMatch?.[0] ?? '',
@@ -997,9 +1123,11 @@ export function parseResumeLocally(rawText: string): {
       location: detectedLocation,
       linkedin: linkedinMatch?.[0] ?? '',
       portfolio: portfolioValue,
-    },
+    }),
     content: {
-      summary: summary || 'Profissional com experiência prática em projetos e entregas orientadas a resultados.',
+      // Resumo vazio fica vazio: nunca inventar um perfil genérico.
+      objective,
+      summary,
       experiences,
       education,
       skills,
@@ -1327,6 +1455,20 @@ function isTransferableOperationalSkill(skill: string, domain: JobDomain): numbe
   return isPureCode ? -1 : 1;
 }
 
+/**
+ * Resumo adaptado para a vaga — sempre ancorado nos dados REAIS do
+ * candidato, nunca inventado.
+ *
+ * Regras de fidelidade (o bug que gerava currículos de outra pessoa):
+ * - O objetivo declarado pelo candidato (ex.: "estágio em TI") NUNCA é
+ *   descartado nem reescrito para outra área só porque a vaga é de outro
+ *   domínio (ex.: adaptar para Jovem Aprendiz não transforma o candidato
+ *   num estudante de 15 anos em busca do primeiro emprego).
+ * - Sem texto declarado e sem experiência/formação/habilidades reais, o
+ *   resumo fica VAZIO — nunca um texto genérico de persona.
+ * - Nenhum nome, idade, empresa, cargo, data ou diploma é criado aqui:
+ *   só se reutiliza o que já existe em `content`.
+ */
 function buildRoleAlignedSummary(
   content: ResumeContent,
   targetRole: string,
@@ -1335,33 +1477,24 @@ function buildRoleAlignedSummary(
   topMatched: string[],
   job: JobInput,
 ): string {
-  const rawSummary = content.summary.trim();
-  const normSummary = normalizeText(rawSummary);
+  // O objetivo é do candidato: usa ele como base do resumo quando existe.
+  const baseText = (content.objective || '').trim() || content.summary.trim();
 
-  // Detecta se o resumo original declara objetivo explícito de OUTRA área
-  const declaresTechObjective =
-    /(?:oportunidade de est[áa]gio|tecnologia da informa[çc][ãa]o|desenvolvimento|suporte t[ée]cnico|carreira em ti)/i.test(
-      normSummary,
-    );
-  const declaresOpsObjective =
-    /(?:auxiliar de produ[çc][ãa]o|operador de produ[çc][ãa]o|ch[ãa]o de f[áa]brica)/i.test(
-      normSummary,
-    );
+  const kwSentence =
+    topMatched.length > 0
+      ? job.language === 'en'
+        ? ` Core alignment with ${topMatched.join(', ')}.`
+        : job.language === 'es'
+          ? ` Foco en ${topMatched.join(', ')}.`
+          : ` Competências em destaque: ${topMatched.join(', ')}.`
+      : '';
 
-  const hasObjectiveConflict =
-    (declaresTechObjective && domain !== 'tech') ||
-    (declaresOpsObjective && domain === 'tech') ||
-    (rawSummary.length < 30);
-
-  // Se o resumo antigo não conflita e está limpo, preserva-o com ajuste de foco
-  if (!hasObjectiveConflict && rawSummary.length >= 30) {
+  if (baseText.length >= 30) {
     if (job.language === 'en') {
-      const skillHighlight = topMatched.length > 0 ? ` Core alignment with ${topMatched.join(', ')}.` : '';
-      return `Targeted for ${targetRole}${targetCompany}. ${rawSummary}${skillHighlight}`;
+      return `Targeted for ${targetRole}${targetCompany}. ${baseText}${kwSentence}`;
     }
     if (job.language === 'es') {
-      const skillHighlight = topMatched.length > 0 ? ` Foco en ${topMatched.join(', ')}.` : '';
-      return `Orientado al puesto de ${targetRole}${targetCompany}. ${rawSummary}${skillHighlight}`;
+      return `Orientado al puesto de ${targetRole}${targetCompany}. ${baseText}${kwSentence}`;
     }
     const tonePrefix =
       job.tone === 'executivo'
@@ -1371,13 +1504,11 @@ function buildRoleAlignedSummary(
           : job.tone === 'criativo'
             ? `Profissional orientado(a) a soluções e experiência do usuário para ${targetRole}${targetCompany}.`
             : `Foco direto na posição de ${targetRole}${targetCompany}.`;
-    const kwSentence =
-      topMatched.length > 0 ? ` Competências em destaque: ${topMatched.join(', ')}.` : '';
-    return `${tonePrefix} ${rawSummary}${kwSentence}`.trim();
+    return `${tonePrefix} ${baseText}${kwSentence}`.trim();
   }
 
-  // Caso haja conflito de objetivo (ex.: resumo de estágio em TI aplicando para Auxiliar de Produção):
-  // constrói um resumo 100% honesto usando apenas pontos reais do candidato voltados ao novo cargo!
+  // Sem objetivo nem resumo declarado: só dados reais (experiência,
+  // formação, habilidades). Sem dado real nenhum, resumo vazio.
   const realTransferableSkills = content.skills
     .filter((s) => isTransferableOperationalSkill(s, domain) >= 1)
     .slice(0, 4);
@@ -1395,42 +1526,83 @@ function buildRoleAlignedSummary(
   const latestEdu = content.education[0];
 
   const backgroundClause = recentExp
-    ? `Experiência prévia como ${recentExp.role}${recentExp.company && recentExp.company !== 'Empresa informada no currículo' ? ` (${recentExp.company})` : ''}.`
-    : latestEdu
-      ? `Formação pela ${latestEdu.institution} (${latestEdu.degree}).`
+    ? `Experiência prévia como ${recentExp.role}${recentExp.company ? ` (${recentExp.company})` : ''}.`
+    : latestEdu && (latestEdu.institution || latestEdu.degree)
+      ? `Formação: ${[latestEdu.degree, latestEdu.institution].filter(Boolean).join(' — ')}.`
       : '';
 
-  if (domain === 'production' || domain === 'logistics' || domain === 'maintenance') {
-    return [
-      `Profissional disciplinado(a) e focado(a) na posição de ${targetRole}${targetCompany}, com facilidade para rotinas operacionais, cumprimento rigoroso de normas, metas e trabalho em equipe.`,
-      highlights.length > 0
-        ? `Destaque prático em ${highlights.join(', ')}, mantendo organização, agilidade e equilíbrio sob pressão.`
-        : 'Perfil ágil, organizado e comprometido com qualidade, segurança e produtividade diária.',
-      backgroundClause,
-    ]
-      .filter(Boolean)
-      .join(' ');
-  }
+  if (!backgroundClause && highlights.length === 0) return '';
 
-  if (domain === 'administrative' || domain === 'finance' || domain === 'commercial') {
-    return [
-      `Profissional organizado(a) direcionado(a) à vaga de ${targetRole}${targetCompany}, com sólida facilidade com sistemas, planilhas, controle de processos e atendimento.`,
-      highlights.length > 0
-        ? `Base prática em ${highlights.join(', ')}, unindo agilidade digital e atenção aos detalhes.`
-        : 'Comprometimento com prazos, clareza na comunicação e organização documental.',
-      backgroundClause,
-    ]
-      .filter(Boolean)
-      .join(' ');
-  }
+  const intro =
+    job.language === 'en'
+      ? `Candidate for ${targetRole}${targetCompany}.`
+      : job.language === 'es'
+        ? `Candidato(a) al puesto de ${targetRole}${targetCompany}.`
+        : `Candidato(a) à vaga de ${targetRole}${targetCompany}.`;
 
   return [
-    `Profissional motivado(a) para atuar como ${targetRole}${targetCompany}, aplicando disciplina, rápida adaptação e foco em resultados práticos.`,
-    highlights.length > 0 ? `Competências em destaque: ${highlights.join(', ')}.` : '',
+    intro,
+    highlights.length > 0
+      ? job.language === 'en'
+        ? `Practical strengths: ${highlights.join(', ')}.`
+        : `Competências em destaque: ${highlights.join(', ')}.`
+      : '',
     backgroundClause,
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/**
+ * Defesa em profundidade contra invenção do modelo Gemini (servidor e
+ * navegador usam o mesmo): cargo, empresa, local e datas SEMPRE vêm do
+ * currículo original (por id); só os bullets podem vir reescritos.
+ * Habilidades: só as que já existem no original, reordenadas.
+ * O objetivo fica intacto (vem no spread de `content`).
+ */
+export function sanitizeAdaptedContent(
+  content: ResumeContent,
+  adapted: {
+    tailoredSummary?: string;
+    tailoredSkills?: string[];
+    tailoredExperiences?: ResumeContent['experiences'];
+  },
+): ResumeContent {
+  const normalizeSkill = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const originalSkills = content.skills ?? [];
+  const originalSkillKeys = new Set(originalSkills.map(normalizeSkill));
+  const tailoredSkills = [
+    ...(adapted.tailoredSkills ?? []).filter((s) =>
+      originalSkillKeys.has(normalizeSkill(s)),
+    ),
+    ...originalSkills.filter(
+      (s) =>
+        !(adapted.tailoredSkills ?? []).some(
+          (t) => normalizeSkill(t) === normalizeSkill(s),
+        ),
+    ),
+  ];
+  return {
+    ...content,
+    summary: adapted.tailoredSummary ?? content.summary,
+    skills: tailoredSkills,
+    experiences: (adapted.tailoredExperiences ?? []).map((exp, idx) => {
+      const original =
+        content.experiences.find((e) => e.id === exp.id) ??
+        content.experiences[idx];
+      return {
+        id: original?.id || exp.id || `exp-${idx}`,
+        role: original?.role ?? exp.role,
+        company: original?.company ?? exp.company,
+        location: original?.location ?? exp.location ?? '',
+        startDate: original?.startDate ?? exp.startDate ?? '',
+        endDate: original?.endDate ?? exp.endDate ?? '',
+        current: Boolean(original?.current ?? exp.current),
+        bullets: exp.bullets ?? [],
+      };
+    }),
+  };
 }
 
 export function adaptResumeLocally(
@@ -1537,7 +1709,7 @@ export function adaptResumeLocally(
   );
 
   const changesSummary: string[] = [
-    `Título e resumo reorientados diretamente para "${targetRole}"${targetCompany ? ` (${job.company.trim()})` : ''}, removendo objetivos conflitantes e destacando competências compatíveis.`,
+    `Título e resumo reorientados diretamente para "${targetRole}"${targetCompany ? ` (${job.company.trim()})` : ''}, mantendo o objetivo declarado no currículo e destacando competências compatíveis.`,
     `Habilidades reordenadas por relevância ao cargo para colocar no topo os termos e competências mais aderentes à vaga.`,
     `Conquistas das experiências reorganizadas para priorizar entregas mensuráveis relacionadas ao escopo da vaga.`,
   ];
@@ -1578,12 +1750,11 @@ export function improveSectionLocally(
 ): { improvedText: string; notes: string; engine: 'local' } {
   const trimmed = text.trim();
   if (!trimmed) {
+    // Seção vazia fica vazia: a IA não inventa um texto para o candidato.
     return {
-      improvedText:
-        section === 'summary'
-          ? 'Profissional orientado(a) a resultados, com sólida experiência em entregas de alto impacto, colaboração multidisciplinar e melhoria contínua de processos.'
-          : 'Liderou iniciativas estratégicas com foco em eficiência operacional e melhoria da experiência do usuário.',
-      notes: 'Texto base sugerido para começar a preencher esta seção.',
+      improvedText: '',
+      notes:
+        'Escreva primeiro o texto desta seção — a IA só melhora o que você já escreveu, sem inventar conteúdo.',
       engine: 'local',
     };
   }
@@ -1631,14 +1802,20 @@ export function generateCoverLetterLocally(
   const matched = jobKeywords.filter((kw) => termMatchesText(kw, resumeText)).slice(0, 4);
   const recentExp = content.experiences[0];
 
-  const highlightExp = recentExp
-    ? `Na minha experiência mais recente como ${recentExp.role} (${recentExp.company}), ${recentExp.bullets[0]?.replace(/\.$/, '').toLowerCase() || 'atuei em projetos de alto impacto'}.`
-    : 'Ao longo da minha trajetória, desenvolvi projetos focados em qualidade, colaboração e entregas mensuráveis.';
+  const highlightExp =
+    recentExp && recentExp.bullets[0]
+      ? `Na minha experiência mais recente como ${recentExp.role}${recentExp.company ? ` (${recentExp.company})` : ''}, ${recentExp.bullets[0].replace(/\.$/, '').toLowerCase()}.`
+      : recentExp
+        ? `Minha experiência mais recente foi como ${recentExp.role}${recentExp.company ? ` (${recentExp.company})` : ''}.`
+        : '';
 
   const skillsPhrase =
     matched.length > 0
       ? matched.join(', ')
-      : content.skills.slice(0, 4).join(', ') || 'resolução de problemas e execução orientada a resultados';
+      : content.skills.slice(0, 4).join(', ');
+
+  const skillsSentence =
+    skillsPhrase.length > 0 ? ` com experiência prática em ${skillsPhrase}` : '';
 
   if (job.language === 'en') {
     return {
@@ -1646,7 +1823,7 @@ export function generateCoverLetterLocally(
       company,
       tone,
       subject: `Application for ${role} — ${company}`,
-      body: `Dear Hiring Team at ${company},\n\nI am writing to express my strong interest in the ${role} position. With hands-on experience in ${skillsPhrase}, I am excited about the opportunity to contribute to your team's upcoming goals.\n\n${content.summary}\n\nI would welcome the chance to discuss how my background aligns with ${company}'s needs.\n\nBest regards,\n[Seu Nome]`,
+      body: `Dear Hiring Team at ${company},\n\nI am writing to express my strong interest in the ${role} position${skillsSentence}. I am excited about the opportunity to contribute to your team's upcoming goals.\n\n${content.summary || content.objective || ''}\n\nI would welcome the chance to discuss how my background aligns with ${company}'s needs.\n\nBest regards,\n[Seu Nome]`,
       engine: 'local',
     };
   }
@@ -1655,12 +1832,16 @@ export function generateCoverLetterLocally(
     tone === 'caloroso'
       ? `Olá, time da ${company}! Acompanho com entusiasmo o trabalho de vocês e fiquei muito animado(a) ao ver a oportunidade para ${role}.`
       : tone === 'direto'
-        ? `Prezados(as) da ${company}, apresento minha candidatura à vaga de ${role}, unindo prática comprovada em ${skillsPhrase}.`
+        ? `Prezados(as) da ${company}, apresento minha candidatura à vaga de ${role}${skillsSentence ? `, unindo prática comprovada em ${skillsPhrase}` : ''}.`
         : `Prezados(as) recrutadores(as) da ${company},\n\nVenho por meio desta apresentar minha candidatura para a vaga de ${role}.`;
+
+  const trajectory = skillsPhrase
+    ? `Minha trajetória combina atuação prática em ${skillsPhrase} com foco constante em resultados reais para o usuário e para o negócio.`
+    : 'Minha trajetória é marcada por foco constante em resultados reais para o usuário e para o negócio.';
 
   const body = `${opening}
 
-Minha trajetória combina atuação prática em ${skillsPhrase} com foco constante em resultados reais para o usuário e para o negócio. ${highlightExp}
+${trajectory}${highlightExp ? ` ${highlightExp}` : ''}
 
 Acredito que essa bagagem dialoga diretamente com os desafios descritos para ${role} na ${company}, especialmente pela facilidade em trabalhar em equipe, aprender rápido e transformar demandas complexas em entregas claras.
 

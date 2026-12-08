@@ -13,6 +13,11 @@ import {
   SectionKey,
   TemplateId,
 } from '@shared/types';
+import {
+  buildLabeledContactItems,
+  isValidEmail,
+  phoneDigits,
+} from '@shared/contactUtils';
 
 /**
  * Normalizes non-WinAnsi Unicode characters before writing into built-in jsPDF fonts
@@ -224,17 +229,13 @@ function renderSidebarResumePdf(
     }
   };
 
-  const fullName = sanitizePdfText(contact.fullName || 'Seu Nome Completo');
+  const fullName = sanitizePdfText(contact.fullName || '');
   const headline = sanitizePdfText(contact.headline || '');
-  const contactItems = [
-    contact.email,
-    contact.phone,
-    contact.location,
-    contact.linkedin,
-    contact.portfolio,
-  ]
-    .map(sanitizePdfText)
-    .filter(Boolean);
+  // Contato rotulado ("E-mail: ...", "Telefone: (11) ...") e válido:
+  // e-mail sem @ não entra e o telefone sai formatado.
+  const contactItems = buildLabeledContactItems(contact).map((item) =>
+    sanitizePdfText(`${item.label}: ${item.value}`),
+  );
 
   // Cabeçalho na coluna principal para Criativo
   if (!isLeft) {
@@ -262,6 +263,44 @@ function renderSidebarResumePdf(
   );
 
   for (const key of mainKeys) {
+    if (key === 'objective' && content.objective.trim()) {
+      ensureMainSpace(22);
+      if (!isLeft) {
+        const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), mainW - 8) as string[];
+        const boxH = objLines.length * 4.3 + 6;
+        doc.setFillColor(...preset.softRgb);
+        doc.rect(mainX, cursor.y - 3, mainW, boxH, 'F');
+        doc.setFillColor(...preset.secondaryRgb);
+        doc.rect(mainX, cursor.y - 3, 1.8, boxH, 'F');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(...SLATE_BODY);
+        doc.text(objLines, mainX + 4.5, cursor.y + 1.5);
+        cursor.y += boxH + 4;
+      } else {
+        cursor.y = drawSectionHeaderSingle(
+          doc,
+          'objective',
+          mainX,
+          cursor.y,
+          mainW,
+          'lateral',
+          preset,
+          'helvetica',
+        );
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(...SLATE_BODY);
+        const lines = doc.splitTextToSize(sanitizePdfText(content.objective), mainW) as string[];
+        for (const line of lines) {
+          ensureMainSpace(5);
+          doc.text(line, mainX, cursor.y);
+          cursor.y += 4.3;
+        }
+        cursor.y += 3.5;
+      }
+    }
+
     if (key === 'summary' && content.summary.trim()) {
       ensureMainSpace(22);
       if (!isLeft) {
@@ -538,6 +577,17 @@ export function downloadResumePdf({
   accent?: AccentPresetId;
   fileNameBase?: string;
 }): string {
+  // Sem nome e sem contato, não há currículo para baixar: bloqueia em
+  // vez de gerar um PDF com nome falso ("Seu Nome Completo") ou sem
+  // nenhum meio de contato.
+  if (!contact.fullName.trim()) {
+    throw new Error('Adicione seu nome completo antes de baixar o PDF.');
+  }
+  if (!isValidEmail(contact.email) && phoneDigits(contact.phone).length < 10) {
+    throw new Error(
+      'Adicione um e-mail válido ou um telefone antes de baixar o PDF.',
+    );
+  }
   const resolvedTpl = getTemplateMeta(template).id;
   const preset = getAccentPreset(accent);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
@@ -583,17 +633,13 @@ export function downloadResumePdf({
     }
   };
 
-  const fullName = sanitizePdfText(contact.fullName || 'Seu Nome Completo');
+  const fullName = sanitizePdfText(contact.fullName || '');
   const headline = sanitizePdfText(contact.headline || '');
-  const contactItems = [
-    contact.email,
-    contact.phone,
-    contact.location,
-    contact.linkedin,
-    contact.portfolio,
-  ]
-    .map(sanitizePdfText)
-    .filter(Boolean);
+  // Contato rotulado ("E-mail: ...", "Telefone: (11) ...") e válido:
+  // e-mail sem @ não entra e o telefone sai formatado.
+  const contactItems = buildLabeledContactItems(contact).map((item) =>
+    sanitizePdfText(`${item.label}: ${item.value}`),
+  );
 
   // CABEÇALHOS POR MODELO
   if (resolvedTpl === 'executivo' || resolvedTpl === 'futurista') {
@@ -898,6 +944,38 @@ export function downloadResumePdf({
   const bodyW = isSwiss ? contentWidth - colLabelW - 4 : contentWidth;
 
   for (const key of content.sectionOrder) {
+    if (key === 'objective' && content.objective.trim()) {
+      ensureSpace(16);
+      if (isSwiss) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(...preset.primaryRgb);
+        doc.text(SECTION_LABELS.objective.toUpperCase(), marginX, cursor.y);
+      } else {
+        cursor.y = drawSectionHeaderSingle(
+          doc,
+          'objective',
+          bodyX,
+          cursor.y,
+          bodyW,
+          resolvedTpl,
+          preset,
+          fontFamily,
+        );
+      }
+
+      doc.setFont(fontFamily, 'normal');
+      doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
+      doc.setTextColor(...SLATE_BODY);
+      const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), bodyW) as string[];
+      for (const line of objLines) {
+        ensureSpace(5);
+        doc.text(line, bodyX, cursor.y);
+        cursor.y += resolvedTpl === 'compacto' ? 4 : 4.4;
+      }
+      cursor.y += isSwiss ? 5 : 4;
+    }
+
     if (key === 'summary' && content.summary.trim()) {
       ensureSpace(16);
       if (isSwiss) {

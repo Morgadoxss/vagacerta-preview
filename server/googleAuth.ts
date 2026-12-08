@@ -211,7 +211,7 @@ export function registerGoogleAuthRoutes(app: Express): void {
         }
       } else {
         // Conta nova: hash aleatório inutilizável — login por senha é
-        // impossível; só o Google entra. Primeira conta vira dona/admin.
+        // impossível; só o Google entra. Primeira conta vira dono/admin.
         const unusableHash = await bcrypt.hash(
           crypto.randomBytes(48).toString('hex'),
           12,

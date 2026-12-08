@@ -23,6 +23,7 @@ import {
   SectionKey,
   TemplateId,
 } from '@shared/types';
+import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { analyzeResume, improveResumeSection } from '../services/api';
@@ -457,6 +458,12 @@ export function ResumePage({
                     placeholder="voce@exemplo.com.br"
                     className="field-input"
                   />
+                  {contact.email.trim() && !isValidEmail(contact.email) && (
+                    <p className="mt-1 text-[11px] font-medium text-danger">
+                      E-mail incompleto: falta @ e domínio (ex.:
+                      voce@exemplo.com). Corrija para ele aparecer no currículo.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted">
@@ -465,10 +472,18 @@ export function ResumePage({
                   <input
                     type="text"
                     value={contact.phone}
-                    onChange={(e) => updateContact('phone', e.target.value)}
+                    onChange={(e) =>
+                      updateContact('phone', formatPhoneBr(e.target.value))
+                    }
                     placeholder="(11) 99999-9999"
                     className="field-input"
                   />
+                  {contact.phone.trim() && phoneDigits(contact.phone).length < 10 && (
+                    <p className="mt-1 text-[11px] font-medium text-danger">
+                      Telefone incompleto: use DDD + número, ex.: (11)
+                      99269-0636.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted">
@@ -508,6 +523,32 @@ export function ResumePage({
                 </div>
               </div>
             )}
+          </section>
+
+          {/* Objetivo / Vaga desejada */}
+          <section className="editorial-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl text-ink">Objetivo / Vaga desejada</h2>
+              <span className="text-[11px] text-muted">
+                Aparece no topo do currículo, antes do resumo.
+              </span>
+            </div>
+            <textarea
+              rows={2}
+              value={content.objective}
+              onChange={(e) =>
+                onUpdateResume((prev) => ({
+                  ...prev,
+                  content: { ...prev.content, objective: e.target.value },
+                }))
+              }
+              placeholder="Ex.: Em busca de oportunidade de estágio na área de TI."
+              className="field-input mt-3 resize-y leading-relaxed"
+            />
+            <p className="mt-2 text-[11px] text-muted">
+              Use as suas palavras: a IA nunca reescreve o seu objetivo para
+              outra área — ele é o que você declarou que quer.
+            </p>
           </section>
 
           {/* Resumo profissional */}

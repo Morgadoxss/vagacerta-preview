@@ -1,12 +1,14 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
+  groupPdfItemsIntoLines,
+  orderPdfItemsForReading,
+  type PdfTextItemLike,
+} from './pdfReadingOrder';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
-
-const PAGE_FOOTER_PATTERN =
-  /^(?:.*?\s+)?(?:page|p[áa]gina)\s+\d+\s+(?:of|de)\s+\d+$/i;
 
 export async function extractTextFromPdfFile(file: File): Promise<string> {
   if (file.size > MAX_PDF_BYTES) {
@@ -26,11 +28,7 @@ export async function extractTextFromPdfFile(file: File): Promise<string> {
     const page = await pdf.getPage(pageNumber);
     const content = await page.getTextContent();
 
-    let lastY: number | null = null;
-    let lastEndX: number | null = null;
-    const lines: string[] = [];
-    let currentLine = '';
-
+    const items: PdfTextItemLike[] = [];
     for (const item of content.items) {
       if (!('str' in item)) continue;
       const textItem = item as {
@@ -40,71 +38,24 @@ export async function extractTextFromPdfFile(file: File): Promise<string> {
         hasEOL?: boolean;
         transform?: number[];
       };
-
       const transform = Array.isArray(textItem.transform) ? textItem.transform : null;
-      const x = transform ? transform[4] : null;
-      const y = transform ? Math.round(transform[5]) : null;
-      const fontSize = Math.max(
-        transform ? Math.abs(transform[0] || 0) : 0,
-        transform ? Math.abs(transform[3] || 0) : 0,
-        textItem.height || 0,
-        10,
-      );
-      const width = typeof textItem.width === 'number' ? textItem.width : 0;
-
-      const isNewLine =
-        lastY !== null && y !== null && Math.abs(y - lastY) > 4;
-
-      if (isNewLine) {
-        const trimmed = currentLine.trim();
-        if (trimmed && !PAGE_FOOTER_PATTERN.test(trimmed)) {
-          lines.push(trimmed);
-        }
-        currentLine = textItem.str;
-        lastEndX = x !== null ? x + width : null;
-      } else {
-        const rawStr = textItem.str;
-        if (rawStr.length > 0) {
-          let needsSpace = false;
-          if (
-            currentLine.length > 0 &&
-            !/\s$/.test(currentLine) &&
-            !/^\s/.test(rawStr)
-          ) {
-            if (x === null || lastEndX === null) {
-              needsSpace = true;
-            } else {
-              const gap = x - lastEndX;
-              needsSpace =
-                gap > Math.max(1.2, fontSize * 0.16) || gap < -fontSize * 0.5;
-            }
-          }
-          currentLine += (needsSpace ? ' ' : '') + rawStr;
-          if (x !== null) {
-            lastEndX = Math.max(lastEndX ?? x + width, x + width);
-          }
-        }
-      }
-
-      if (y !== null) {
-        lastY = y;
-      }
-
-      if (textItem.hasEOL) {
-        const trimmed = currentLine.trim();
-        if (trimmed && !PAGE_FOOTER_PATTERN.test(trimmed)) {
-          lines.push(trimmed);
-        }
-        currentLine = '';
-        lastEndX = null;
-      }
+      items.push({
+        str: textItem.str,
+        x: transform ? transform[4] : null,
+        y: transform ? transform[5] : null,
+        width: typeof textItem.width === 'number' ? textItem.width : 0,
+        height: textItem.height || 0,
+        hasEOL: Boolean(textItem.hasEOL),
+        fontSize: transform
+          ? Math.max(Math.abs(transform[0] || 0), Math.abs(transform[3] || 0))
+          : undefined,
+      });
     }
 
-    const tail = currentLine.trim();
-    if (tail && !PAGE_FOOTER_PATTERN.test(tail)) {
-      lines.push(tail);
-    }
-    pageTexts.push(lines.join('\n'));
+    // Ordem de leitura humana (duas colunas: esquerda e depois direita)
+    // antes de agrupar em linhas — ver pdfReadingOrder.ts.
+    const ordered = orderPdfItemsForReading(items);
+    pageTexts.push(groupPdfItemsIntoLines(ordered).join('\n'));
   }
 
   const fullText = pageTexts.join('\n\n').trim();

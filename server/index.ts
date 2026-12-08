@@ -5,7 +5,14 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import { fetchSafePublicUrl } from './safeFetch.js';
-import { CoverLetter, ExternalJob, JobInput, ResumeContent } from '../shared/types.js';
+import {
+  CoverLetter,
+  DEFAULT_SECTION_ORDER,
+  ExternalJob,
+  JobInput,
+  ResumeContent,
+  SectionKey,
+} from '../shared/types.js';
 import {
   adaptResumeWithGemini,
   analyzeResumeWithGemini,
@@ -121,14 +128,26 @@ function resolveRequestAi(req: Request, useEnvKey = true) {
  */
 function normalizeResumeContent(raw: unknown): ResumeContent {
   const c = (raw ?? {}) as Partial<ResumeContent>;
+  // Migração: currículos salvos antes do campo Objetivo ganham a seção
+  // no topo da ordem, sem perder nenhuma outra seção.
+  const storedOrder: SectionKey[] = Array.isArray(c.sectionOrder)
+    ? [...(c.sectionOrder as SectionKey[])]
+    : [];
+  const sectionOrder: SectionKey[] =
+    storedOrder.length > 0
+      ? storedOrder.includes('objective')
+        ? storedOrder
+        : ['objective', ...storedOrder]
+      : [...DEFAULT_SECTION_ORDER];
   return {
+    objective: typeof c.objective === 'string' ? c.objective : '',
     summary: typeof c.summary === 'string' ? c.summary : '',
     experiences: Array.isArray(c.experiences) ? c.experiences : [],
     education: Array.isArray(c.education) ? c.education : [],
     skills: Array.isArray(c.skills) ? c.skills : [],
     languages: Array.isArray(c.languages) ? c.languages : [],
     certifications: Array.isArray(c.certifications) ? c.certifications : [],
-    sectionOrder: Array.isArray(c.sectionOrder) ? c.sectionOrder : [],
+    sectionOrder,
     ...(typeof c.includeExperiences === 'boolean'
       ? { includeExperiences: c.includeExperiences }
       : {}),

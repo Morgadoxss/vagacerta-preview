@@ -27,6 +27,7 @@ export type AccentPresetId =
   | 'petroleo';
 
 export type SectionKey =
+  | 'objective'
   | 'summary'
   | 'experiences'
   | 'skills'
@@ -120,6 +121,9 @@ export interface ProjectOrCertItem {
 }
 
 export interface ResumeContent {
+  /** Objetivo / vaga desejada, com as palavras do próprio candidato.
+   *  Nunca inventado pela IA: vazio quando o currículo não declara um. */
+  objective: string;
   summary: string;
   experiences: ExperienceItem[];
   education: EducationItem[];
@@ -291,6 +295,7 @@ export interface JobSearchResponse {
 }
 
 export const DEFAULT_SECTION_ORDER: SectionKey[] = [
+  'objective',
   'summary',
   'experiences',
   'skills',
@@ -300,6 +305,7 @@ export const DEFAULT_SECTION_ORDER: SectionKey[] = [
 ];
 
 export const SECTION_LABELS: Record<SectionKey, string> = {
+  objective: 'Objetivo',
   summary: 'Resumo profissional',
   experiences: 'Experiência profissional',
   skills: 'Habilidades e ferramentas',

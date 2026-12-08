@@ -20,6 +20,7 @@ export const EMPTY_RESUME: ResumeDocument = {
     portfolio: '',
   },
   content: {
+    objective: '',
     summary: '',
     experiences: [],
     education: [],
@@ -27,6 +28,7 @@ export const EMPTY_RESUME: ResumeDocument = {
     languages: [],
     certifications: [],
     sectionOrder: [
+      'objective',
       'summary',
       'experiences',
       'skills',
@@ -53,6 +55,8 @@ export const SAMPLE_RESUME: ResumeDocument = {
     portfolio: 'github.com/marianacosta',
   },
   content: {
+    objective:
+      'Atuar como Desenvolvedora Full-Stack em produtos digitais de alta escala.',
     summary:
       'Desenvolvedora Full-Stack com mais de 4 anos de experiência criando produtos digitais de alta escala com TypeScript, React, Node.js e bancos SQL/NoSQL. Forte atuação junto a times de Produto e Design (UX), foco em acessibilidade, performance web (Core Web Vitals) e entregas orientadas a métricas de conversão e retenção.',
     experiences: [
@@ -144,6 +148,7 @@ export const SAMPLE_RESUME: ResumeDocument = {
       },
     ],
     sectionOrder: [
+      'objective',
       'summary',
       'experiences',
       'skills',

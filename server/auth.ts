@@ -314,7 +314,7 @@ async function verifyOtpCode(
   return { ok: true };
 }
 
-/** Primeira conta criada vira dona/admin; depois, só o ADMIN_EMAIL. */
+/** Primeira conta criada vira dono/admin; depois, só o ADMIN_EMAIL. */
 export async function computeIsAdmin(
   db: Awaited<ReturnType<typeof getDb>>,
   email: string,
@@ -405,7 +405,7 @@ export function requireAdmin(
   if (!req.authUser?.isAdmin) {
     res
       .status(403)
-      .json({ error: 'Acesso negado: só a conta dona do site pode ver esta página.' });
+      .json({ error: 'Acesso negado: só a conta dono do site pode ver esta página.' });
     return;
   }
   next();

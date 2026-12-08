@@ -443,7 +443,7 @@ export function App() {
 
   const geminiReady = Boolean(state.aiSettings.apiKey.trim() || envKeyConfigured);
 
-  // A aba "Usuários" só existe para a conta dona/admin.
+  // A aba "Usuários" só existe para a conta dono/admin.
   const navItems: Array<{ id: AppTab; label: string; icon: typeof Home }> =
     auth.user?.isAdmin
       ? [...NAV_ITEMS, { id: 'usuarios' as AppTab, label: 'Usuários', icon: Users }]

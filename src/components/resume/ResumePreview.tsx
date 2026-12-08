@@ -30,6 +30,7 @@ import {
   SectionKey,
   TemplateId,
 } from '@shared/types';
+import { buildLabeledContactItems } from '@shared/contactUtils';
 import { downloadResumePdf } from '../../utils/pdfExport';
 
 interface ResumePreviewProps {
@@ -51,17 +52,17 @@ export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): 
   if (contact.fullName) lines.push(`# ${contact.fullName}`);
   if (contact.headline) lines.push(`**${contact.headline}**`);
 
-  const contacts = [
-    contact.email,
-    contact.phone,
-    contact.location,
-    contact.linkedin,
-    contact.portfolio,
-  ].filter(Boolean);
+  const contacts = buildLabeledContactItems(contact).map(
+    (item) => `${item.label}: ${item.value}`,
+  );
   if (contacts.length > 0) lines.push(contacts.join(' | '));
   lines.push('');
 
   for (const key of content.sectionOrder) {
+    if (key === 'objective' && content.objective.trim()) {
+      lines.push(`## Objetivo`);
+      lines.push(content.objective.trim(), '');
+    }
     if (key === 'summary' && content.summary.trim()) {
       lines.push(`## Resumo Profissional`);
       lines.push(content.summary.trim(), '');
@@ -435,7 +436,9 @@ export function ResumePreview({
 
   const preset = getAccentPreset(accent);
   const activeMeta = getTemplateMeta(template);
-  const displayName = contact.fullName || 'Seu Nome Completo';
+  // Sem nome, mostra um estado honesto ("Adicione seu nome") em vez de
+  // um nome falso como "Seu Nome Completo".
+  const displayName = contact.fullName.trim() || 'Adicione seu nome';
 
   const handleCopy = async () => {
     try {
@@ -472,13 +475,26 @@ export function ResumePreview({
     }
   };
 
-  const contactEntries = [
-    { icon: Mail, value: contact.email },
-    { icon: Phone, value: contact.phone },
-    { icon: MapPin, value: contact.location },
-    { icon: Linkedin, value: contact.linkedin },
-    { icon: Globe, value: contact.portfolio },
-  ].filter((item) => Boolean(item.value?.trim()));
+  // Contato sempre rotulado e válido: e-mail sem @ e domínio não entra
+  // (nunca aparece um fragmento como "guilhermeroberto2727familia" como
+  // se fosse e-mail) e o telefone sai formatado (XX) XXXXX-XXXX.
+  const contactEntries = buildLabeledContactItems(contact).map((item) => ({
+    icon:
+      item.label === 'E-mail'
+        ? Mail
+        : item.label === 'Telefone'
+          ? Phone
+          : item.label === 'Localização'
+            ? MapPin
+            : item.label === 'LinkedIn'
+              ? Linkedin
+              : Globe,
+    label: item.label,
+    // O rótulo faz parte do texto exibido: em todos os 16 modelos o
+    // contato aparece como "E-mail: ...", "Telefone: (11) ...", nunca
+    // um valor solto sem dizer o que é.
+    value: `${item.label}: ${item.value}`,
+  }));
 
   const renderSectionContent = (
     key: SectionKey,
@@ -493,6 +509,19 @@ export function ResumePreview({
     },
   ): ReactNode => {
     const variant = options?.variant ?? 'default';
+
+    if (key === 'objective') {
+      if (!content.objective.trim()) return null;
+      return (
+        <p
+          className={`leading-relaxed text-slate-700 ${
+            variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px] sm:text-[13px]'
+          }`}
+        >
+          {content.objective}
+        </p>
+      );
+    }
 
     if (key === 'summary') {
       if (!content.summary.trim()) return null;
@@ -863,7 +892,7 @@ export function ResumePreview({
           >
             <div className="flex flex-col items-start gap-2.5 border-b border-white/15 pb-4">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 text-sm font-bold tracking-wide text-white ring-1 ring-white/25">
-                {getInitials(displayName)}
+                {getInitials(contact.fullName)}
               </div>
               <div>
                 <h1 className="text-base font-bold leading-tight text-white sm:text-lg">
