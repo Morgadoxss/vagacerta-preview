@@ -609,6 +609,19 @@ export function publishedAtMs(job: { publishedAt?: string }): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+/**
+ * Data de publicação de uma vaga no formato brasileiro DD/MM/AAAA
+ * (ex.: 09/12/2026). `publishedAt` vem em ISO `YYYY-MM-DD`; a conversão é
+ * por texto (sem `Date`) para não deslocar o dia com fuso horário.
+ * Sem data ou com formato inesperado, devolve o valor original.
+ */
+export function formatJobDate(publishedAt?: string): string {
+  if (!publishedAt) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(publishedAt.trim());
+  if (!match) return publishedAt;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 /** Quantos meses uma vaga pode ter para continuar no feed. */
 export const RECENCY_MONTHS = 3;
 

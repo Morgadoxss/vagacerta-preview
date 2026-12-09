@@ -29,6 +29,7 @@ import {
   displayLocation,
   findCityCoord,
   findNearestCity,
+  formatJobDate,
   formatUpdatedAgo,
   isGenericLocation,
   isJobOlderThanMonths,
@@ -1584,7 +1585,7 @@ export function JobsPage({
                           )}
                           {job.publishedAt && (
                             <span className="text-[11px] text-muted tabular-nums">
-                              {job.publishedAt}
+                              {formatJobDate(job.publishedAt)}
                             </span>
                           )}
                         </div>
