@@ -27,6 +27,7 @@ import {
 import {
   detectNewJobs,
   displayLocation,
+  findCityCoord,
   findNearestCity,
   formatUpdatedAgo,
   isGenericLocation,
@@ -423,15 +424,26 @@ export function JobsPage({
     setSearchHistory(recordJobInterest(storageKey, job));
   };
 
-  /** Vagas com a distância aproximada até a cidade digitada (quando calculável). */
+  /** Cidade de referência da distância: a digitada no campo Localidade, ou
+   *  a cidade do currículo quando nada foi digitado. Sem uma cidade-base
+   *  com coordenada conhecida o filtro de proximidade não tem como
+   *  funcionar: toda distância fica desconhecida e passava pelo filtro
+   *  (foi assim que uma vaga da Bahia apareceu num filtro de 20 km). */
+  const profileCity = (resume.contact?.location || '').trim();
+  const baseLocation = location.trim() || profileCity;
+  const baseCoord = useMemo(() => findCityCoord(baseLocation), [baseLocation]);
+  const hasProximityBase = Boolean(baseCoord);
+  const proximityActive = proximityKm < MAX_PROXIMITY_KM;
+
+  /** Vagas com a distância aproximada até a cidade de referência (quando calculável). */
   const jobsWithDistance = useMemo(() => {
     if (!result) return [];
     return result.jobs.map((job) => {
       if (job.workMode === 'Remoto') return { ...job, distanceKm: undefined };
-      const km = jobDistanceKm(job.location, location);
+      const km = jobDistanceKm(job.location, baseLocation);
       return { ...job, distanceKm: km ?? undefined };
     });
-  }, [result, location]);
+  }, [result, baseLocation]);
 
   const hasActiveQuickFilters =
     pcdFilter !== 'todos' ||
@@ -468,12 +480,16 @@ export function JobsPage({
         job.workMode,
         location,
       );
-      // Proximidade: vagas remotas não entram no limite; sem coordenada
-      // conhecida a vaga não é excluída por falta de dado.
+      // Proximidade: vagas remotas não entram no limite. Com o limite ativo
+      // e uma cidade-base conhecida, só entram vagas com distância conhecida
+      // dentro do limite — vaga sem cidade calculável não passa como se
+      // fosse perto (era assim que uma vaga da Bahia passava num filtro de
+      // 20 km). Sem cidade-base o limite não tem como ser aplicado.
       const matchProximity =
         job.workMode === 'Remoto' ||
-        job.distanceKm === undefined ||
-        job.distanceKm <= proximityKm;
+        !proximityActive ||
+        !hasProximityBase ||
+        (job.distanceKm !== undefined && job.distanceKm <= proximityKm);
       const matchPcd =
         pcdFilter === 'todos'
           ? true
@@ -531,6 +547,8 @@ export function JobsPage({
     workModeFilter,
     location,
     proximityKm,
+    proximityActive,
+    hasProximityBase,
     pcdFilter,
     contractFilter,
     shiftFilter,
@@ -608,7 +626,7 @@ export function JobsPage({
     if (sourceFilter !== 'todas') labels.push(`portal ${sourceFilter}`);
     if (workModeFilter) labels.push(workModeFilter);
     if (proximityKm < MAX_PROXIMITY_KM)
-      labels.push(`até ${proximityKm} km de ${location || 'sua cidade'}`);
+      labels.push(`até ${proximityKm} km de ${baseLocation || 'sua cidade'}`);
     if (pcdFilter === 'pcd') labels.push('PCD');
     if (pcdFilter === 'nao-pcd') labels.push('não PCD');
     if (contractFilter) labels.push(contractFilter);
@@ -618,7 +636,7 @@ export function JobsPage({
     sourceFilter,
     workModeFilter,
     proximityKm,
-    location,
+    baseLocation,
     pcdFilter,
     contractFilter,
     shiftFilter,
@@ -990,13 +1008,13 @@ export function JobsPage({
                   <strong className="text-accent-strong tabular-nums">
                     {proximityKm} km
                   </strong>{' '}
-                  de {location.trim() || 'sua cidade'}
+                  de {baseLocation || 'sua cidade'}
                   {geoStatus === 'done' && geoCity
                     ? ' — você está aqui (aprox.)'
                     : ''}
                 </label>
                 <span className="text-[11px] text-muted">
-                  Vagas remotas não entram no limite de distância.
+                  Com um limite ativo, só aparecem vagas com distância conhecida dentro do limite — além das remotas, que valem de qualquer lugar.
                 </span>
               </div>
               <input
@@ -1010,6 +1028,11 @@ export function JobsPage({
                 className="mt-2 w-full accent-[#2563eb]"
                 aria-label="Distância máxima em quilômetros"
               />
+              {proximityActive && !hasProximityBase && (
+                <p className="mt-1 text-[11px] font-medium text-warn">
+                  Para o filtro de distância funcionar, informe sua cidade no campo Localidade ou toque em “Usar minha localização”.
+                </p>
+              )}
               <div className="flex justify-between text-[11px] text-muted tabular-nums">
                 <span>0 km (só a cidade)</span>
                 <span>75 km</span>
@@ -1448,7 +1471,7 @@ export function JobsPage({
                 {activeFilterLabels.length > 0
                   ? `Filtros ativos: ${activeFilterLabels.join(' · ')}. `
                   : ''}
-                Os filtros só escondem vagas que dizem o contrário do que você escolheu — vagas sem essa informação continuam na lista.
+                Os filtros só escondem vagas que dizem o contrário do que você escolheu — vagas sem essa informação continuam na lista. Exceção: com um limite de distância ativo, só entram vagas presenciais/híbridas com distância conhecida dentro do limite (e as remotas).
               </p>
               <p>
                 Tente limpar os filtros rápidos, aumentar a distância ou buscar outro termo.
@@ -1541,11 +1564,18 @@ export function JobsPage({
                         <span>
                           {job.company} · {displayLocation(job.location)}
                         </span>
-                        {job.distanceKm !== undefined && (
+                        {job.workMode !== 'Remoto' && job.distanceKm !== undefined && (
                           <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong tabular-nums">
-                            ≈ {job.distanceKm} km de {location.trim() || 'você'}
+                            ≈ {job.distanceKm} km de {baseLocation || 'você'}
                           </span>
                         )}
+                        {job.workMode !== 'Remoto' &&
+                          job.distanceKm === undefined &&
+                          hasProximityBase && (
+                            <span className="rounded-full border border-line bg-track/50 px-2 py-0.5 text-[11px] font-medium text-muted">
+                              distância desconhecida
+                            </span>
+                          )}
                       </p>
 
                       {job.workMode === 'Remoto' && specificLocation && (

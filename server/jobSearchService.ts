@@ -214,7 +214,7 @@ export function parseInfoJobsHtml(html: string): ExternalJob[] {
 
 async function searchInfoJobsJobs(
   query: string,
-  limit = 10,
+  limit = 20,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const url = clean
@@ -284,7 +284,7 @@ export function parseCathoHtml(html: string): ExternalJob[] {
 
 async function searchCathoJobs(
   query: string,
-  limit = 10,
+  limit = 20,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const url = clean
@@ -350,7 +350,7 @@ export function parseVagasComHtml(html: string): ExternalJob[] {
 
 async function searchVagasComJobs(
   query: string,
-  limit = 10,
+  limit = 20,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const slug = clean ? toSearchSlug(clean) : 'emprego';
@@ -444,7 +444,7 @@ export function parseEmpregosComHtml(html: string): ExternalJob[] {
 
 async function searchEmpregosComJobs(
   query: string,
-  limit = 10,
+  limit = 20,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const url = clean
@@ -465,7 +465,7 @@ function normalizeWorkMode(
   return '';
 }
 
-async function searchGupyJobs(query: string, limit = 10): Promise<ExternalJob[]> {
+async function searchGupyJobs(query: string, limit = 20): Promise<ExternalJob[]> {
   const url = `https://portal.gupy.io/job-search/term=${encodeURIComponent(query)}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -535,7 +535,7 @@ async function searchGupyJobs(query: string, limit = 10): Promise<ExternalJob[]>
 async function searchLinkedInJobs(
   query: string,
   location: string,
-  limit = 10,
+  limit = 20,
 ): Promise<ExternalJob[]> {
   const cleanLoc = location.trim();
   const isDefaultBrazil =
@@ -643,7 +643,7 @@ export async function fetchLinkedInJobDescription(
   return clean.slice(0, 12000);
 }
 
-async function searchRemotarJobs(query: string, limit = 8): Promise<ExternalJob[]> {
+async function searchRemotarJobs(query: string, limit = 16): Promise<ExternalJob[]> {
   const url = `https://api.remotar.com.br/jobs?search=${encodeURIComponent(query)}&limit=${limit}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -704,7 +704,7 @@ async function searchRemotarJobs(query: string, limit = 8): Promise<ExternalJob[
   });
 }
 
-async function searchRemotiveJobs(query: string, limit = 6): Promise<ExternalJob[]> {
+async function searchRemotiveJobs(query: string, limit = 12): Promise<ExternalJob[]> {
   const url = `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(query)}&limit=${limit}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -914,14 +914,14 @@ export async function searchAllExternalJobs({
 
   const [gupyRes, linkedinRes, remotarRes, remotiveRes, infoJobsRes, cathoRes, vagasComRes, empregosComRes, webSearchRes] =
     await Promise.allSettled([
-      searchGupyJobs(cleanQuery, 10),
-      searchLinkedInJobs(cleanQuery, cleanLocation, 10),
-      searchRemotarJobs(cleanQuery, 8),
-      searchRemotiveJobs(cleanQuery, 6),
-      searchInfoJobsJobs(cleanQuery, 10),
-      searchCathoJobs(cleanQuery, 10),
-      searchVagasComJobs(cleanQuery, 10),
-      searchEmpregosComJobs(cleanQuery, 10),
+      searchGupyJobs(cleanQuery, 20),
+      searchLinkedInJobs(cleanQuery, cleanLocation, 20),
+      searchRemotarJobs(cleanQuery, 16),
+      searchRemotiveJobs(cleanQuery, 12),
+      searchInfoJobsJobs(cleanQuery, 20),
+      searchCathoJobs(cleanQuery, 20),
+      searchVagasComJobs(cleanQuery, 20),
+      searchEmpregosComJobs(cleanQuery, 20),
       // Sem termo digitado não há o que pesquisar via Google Search: o
       // feed vazio usa só as fontes públicas diretas (mais recentes).
       apiKey && !isBrowse
