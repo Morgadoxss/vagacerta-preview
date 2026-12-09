@@ -137,6 +137,41 @@ async function fetchPortalHtml(
 }
 
 /**
+ * Busca várias páginas de um portal em paralelo e junta os resultados
+ * sem repetir vagas (por id). Páginas que falharem são ignoradas; se
+ * todas falharem, o erro da primeira é lançado para o portal aparecer
+ * como indisponível em vez de vazio silencioso.
+ */
+async function fetchPortalPages(
+  buildUrl: (page: number) => string,
+  parse: (html: string, limit: number) => ExternalJob[],
+  limit: number,
+  maxPages: number,
+): Promise<ExternalJob[]> {
+  const urls = Array.from({ length: maxPages }, (_, i) => buildUrl(i + 1));
+  const settled = await Promise.allSettled(
+    urls.map((u) => fetchPortalHtml(u)),
+  );
+  const seen = new Set<string>();
+  const jobs: ExternalJob[] = [];
+  let firstError: unknown = null;
+  for (const s of settled) {
+    if (s.status === 'rejected') {
+      firstError ??= s.reason;
+      continue;
+    }
+    for (const job of parse(s.value, limit)) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      jobs.push(job);
+      if (jobs.length >= limit) return jobs;
+    }
+  }
+  if (jobs.length === 0 && firstError) throw firstError;
+  return jobs;
+}
+
+/**
  * InfoJobs — cartões server-rendered (`id="vacancy..."`, `js_vacancyLoad`).
  * URL com termo: /empregos.aspx?palabra=<termo>; sem termo: /empregos.aspx
  * (vagas recentes de todas as áreas).
@@ -214,7 +249,7 @@ export function parseInfoJobsHtml(html: string, limit = 20): ExternalJob[] {
 
 async function searchInfoJobsJobs(
   query: string,
-  limit = 20,
+  limit = 40,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const url = clean
@@ -284,14 +319,22 @@ export function parseCathoHtml(html: string, limit = 20): ExternalJob[] {
 
 async function searchCathoJobs(
   query: string,
-  limit = 20,
+  limit = 40,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
-  const url = clean
-    ? `https://www.catho.com.br/vagas/?q=${encodeURIComponent(clean)}`
-    : 'https://www.catho.com.br/vagas/';
-  const html = await fetchPortalHtml(url);
-  return parseCathoHtml(html, limit);
+  // Catho tem paginação (`?page=N`, 20 vagas por página, verificada).
+  const pages = Math.min(3, Math.max(1, Math.ceil(limit / 20)));
+  return fetchPortalPages(
+    (page) => {
+      const base = clean
+        ? `https://www.catho.com.br/vagas/?q=${encodeURIComponent(clean)}`
+        : 'https://www.catho.com.br/vagas/';
+      return page <= 1 ? base : `${base}${base.includes('?') ? '&' : '?'}page=${page}`;
+    },
+    parseCathoHtml,
+    limit,
+    pages,
+  );
 }
 
 /**
@@ -350,13 +393,21 @@ export function parseVagasComHtml(html: string, limit = 20): ExternalJob[] {
 
 async function searchVagasComJobs(
   query: string,
-  limit = 20,
+  limit = 40,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
   const slug = clean ? toSearchSlug(clean) : 'emprego';
-  const url = `https://www.vagas.com.br/vagas-de-${slug}?ordenar_por=mais_recentes`;
-  const html = await fetchPortalHtml(url);
-  return parseVagasComHtml(html, limit);
+  // Vagas.com traz ~40 vagas na 1ª página e mais algumas na 2ª (`&pagina=N`, verificada).
+  const pages = Math.min(2, Math.max(1, Math.ceil(limit / 40)));
+  return fetchPortalPages(
+    (page) => {
+      const base = `https://www.vagas.com.br/vagas-de-${slug}?ordenar_por=mais_recentes`;
+      return page <= 1 ? base : `${base}&pagina=${page}`;
+    },
+    parseVagasComHtml,
+    limit,
+    pages,
+  );
 }
 
 /**
@@ -444,14 +495,22 @@ export function parseEmpregosComHtml(html: string, limit = 20): ExternalJob[] {
 
 async function searchEmpregosComJobs(
   query: string,
-  limit = 20,
+  limit = 40,
 ): Promise<ExternalJob[]> {
   const clean = query.trim();
-  const url = clean
-    ? `https://www.empregos.com.br/vagas/${toSearchSlug(clean)}`
-    : 'https://www.empregos.com.br/vagas/';
-  const html = await fetchPortalHtml(url);
-  return parseEmpregosComHtml(html, limit);
+  // Empregos.com tem paginação (`?pagina=N`, 20 vagas por página, verificada).
+  const pages = Math.min(3, Math.max(1, Math.ceil(limit / 20)));
+  return fetchPortalPages(
+    (page) => {
+      const base = clean
+        ? `https://www.empregos.com.br/vagas/${toSearchSlug(clean)}`
+        : 'https://www.empregos.com.br/vagas/';
+      return page <= 1 ? base : `${base}?pagina=${page}`;
+    },
+    parseEmpregosComHtml,
+    limit,
+    pages,
+  );
 }
 
 function normalizeWorkMode(
@@ -465,7 +524,7 @@ function normalizeWorkMode(
   return '';
 }
 
-async function searchGupyJobs(query: string, limit = 20): Promise<ExternalJob[]> {
+async function searchGupyJobs(query: string, limit = 40): Promise<ExternalJob[]> {
   const url = `https://portal.gupy.io/job-search/term=${encodeURIComponent(query)}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -550,9 +609,14 @@ async function searchLinkedInJobs(
     params.set('geoId', '106057199');
   }
 
-  // A API de convidados devolve 10 vagas por página (`start`): buscamos as
-  // 2 primeiras em paralelo e juntamos, para o limite por fonte valer.
-  // Se uma página falhar, a outra ainda vale; só erro se as duas falharem.
+  // A API de convidados devolve 10 vagas por página (`start`): buscamos
+  // até 4 páginas em paralelo e juntamos, para o limite por fonte valer.
+  // Se uma página falhar (ex.: 429), as outras ainda valem; só erro se
+  // todas falharem.
+  const pageStarts = [0, 10, 20, 30].slice(
+    0,
+    Math.min(4, Math.max(1, Math.ceil(limit / 10))),
+  );
   const fetchPage = (start: number) => {
     const pageParams = new URLSearchParams(params);
     pageParams.set('start', String(start));
@@ -568,7 +632,7 @@ async function searchLinkedInJobs(
       },
     );
   };
-  const pages = await Promise.allSettled([fetchPage(0), fetchPage(10)]);
+  const pages = await Promise.allSettled(pageStarts.map(fetchPage));
   const blocks: string[] = [];
   let anyOk = false;
   for (const page of pages) {
@@ -661,7 +725,7 @@ export async function fetchLinkedInJobDescription(
   return clean.slice(0, 12000);
 }
 
-async function searchRemotarJobs(query: string, limit = 16): Promise<ExternalJob[]> {
+async function searchRemotarJobs(query: string, limit = 40): Promise<ExternalJob[]> {
   const url = `https://api.remotar.com.br/jobs?search=${encodeURIComponent(query)}&limit=${limit}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -722,7 +786,7 @@ async function searchRemotarJobs(query: string, limit = 16): Promise<ExternalJob
   });
 }
 
-async function searchRemotiveJobs(query: string, limit = 12): Promise<ExternalJob[]> {
+async function searchRemotiveJobs(query: string, limit = 40): Promise<ExternalJob[]> {
   const url = `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(query)}&limit=${limit}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -918,6 +982,7 @@ export async function searchAllExternalJobs({
   resumeContent,
   apiKey = '',
   model,
+  limit = 40,
 }: {
   query: string;
   location?: string;
@@ -925,6 +990,8 @@ export async function searchAllExternalJobs({
   resumeContent?: ResumeContent;
   apiKey?: string;
   model?: GeminiModelId;
+  /** Máximo de vagas por fonte (padrão 40; "Carregar mais" pede 100). */
+  limit?: number;
 }): Promise<JobSearchResponse> {
   const cleanQuery = query.trim();
   const cleanLocation = location.trim() || 'Brasil';
@@ -932,14 +999,14 @@ export async function searchAllExternalJobs({
 
   const [gupyRes, linkedinRes, remotarRes, remotiveRes, infoJobsRes, cathoRes, vagasComRes, empregosComRes, webSearchRes] =
     await Promise.allSettled([
-      searchGupyJobs(cleanQuery, 20),
-      searchLinkedInJobs(cleanQuery, cleanLocation, 20),
-      searchRemotarJobs(cleanQuery, 16),
-      searchRemotiveJobs(cleanQuery, 12),
-      searchInfoJobsJobs(cleanQuery, 20),
-      searchCathoJobs(cleanQuery, 20),
-      searchVagasComJobs(cleanQuery, 20),
-      searchEmpregosComJobs(cleanQuery, 20),
+      searchGupyJobs(cleanQuery, limit),
+      searchLinkedInJobs(cleanQuery, cleanLocation, limit),
+      searchRemotarJobs(cleanQuery, limit),
+      searchRemotiveJobs(cleanQuery, limit),
+      searchInfoJobsJobs(cleanQuery, limit),
+      searchCathoJobs(cleanQuery, limit),
+      searchVagasComJobs(cleanQuery, limit),
+      searchEmpregosComJobs(cleanQuery, limit),
       // Sem termo digitado não há o que pesquisar via Google Search: o
       // feed vazio usa só as fontes públicas diretas (mais recentes).
       apiKey && !isBrowse

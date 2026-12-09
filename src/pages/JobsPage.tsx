@@ -82,6 +82,10 @@ const SOURCE_BADGE_STYLES: Record<JobSource, string> = {
 
 const MAX_PROXIMITY_KM = 150;
 
+/** Vagas por fonte na busca normal; "Carregar mais vagas" pede o máximo. */
+const DEFAULT_RESULT_LIMIT = 40;
+const MAX_RESULT_LIMIT = 100;
+
 type PcdFilter = 'todos' | 'pcd' | 'nao-pcd';
 type ContractFilter = '' | 'Estágio' | 'Jovem Aprendiz' | 'CLT';
 type ShiftFilter = '' | 'Diurno' | 'Matutino' | 'Vespertino' | 'Noturno';
@@ -147,6 +151,8 @@ export function JobsPage({
   const [result, setResult] = useState<JobSearchResponse | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Limite de vagas por fonte da busca atual (40; 100 após "Carregar mais"). */
+  const [resultLimit, setResultLimit] = useState(DEFAULT_RESULT_LIMIT);
 
   // --- Aprendizado por conta (feed vazio personalizado) ---
   // Histórico de buscas e cliques desta conta, só no navegador dela.
@@ -177,6 +183,7 @@ export function JobsPage({
   const liveRef = useRef({
     query,
     location,
+    resultLimit,
     aiSettings,
     hasResumeContent,
     resumeContent: resume.content,
@@ -185,6 +192,7 @@ export function JobsPage({
   liveRef.current = {
     query,
     location,
+    resultLimit,
     aiSettings,
     hasResumeContent,
     resumeContent: resume.content,
@@ -211,7 +219,11 @@ export function JobsPage({
     return items.slice(0, 4);
   }, [resume]);
 
-  const executeSearch = async (searchTerm: string, searchLoc: string) => {
+  const executeSearch = async (
+    searchTerm: string,
+    searchLoc: string,
+    limitOverride?: number,
+  ) => {
     const cleanTerm = searchTerm.trim();
     // Só 1 caractere é recusado; vazio = navegar (mais recentes de tudo).
     if (cleanTerm.length === 1) {
@@ -230,6 +242,7 @@ export function JobsPage({
           query: cleanTerm,
           location: searchLoc.trim() || 'Brasil',
           resumeContent: hasResumeContent ? resume.content : undefined,
+          limit: limitOverride ?? resultLimit,
         },
         aiSettings,
       );
@@ -279,6 +292,7 @@ export function JobsPage({
     const {
       query: q,
       location: loc,
+      resultLimit: liveLimit,
       aiSettings: settings,
       hasResumeContent: hasResume,
       resumeContent,
@@ -295,6 +309,7 @@ export function JobsPage({
           query: cleanTerm,
           location: loc.trim() || 'Brasil',
           resumeContent: hasResume ? resumeContent : undefined,
+          limit: liveLimit,
         },
         settings,
       );
@@ -352,6 +367,14 @@ export function JobsPage({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void executeSearch(query, location);
+  };
+
+  /** "Carregar mais vagas": refaz a mesma busca pedindo o máximo por
+   *  fonte (100). A atualização automática continua com esse limite,
+   *  então a lista não encolhe de volta sozinha. */
+  const handleLoadMore = () => {
+    setResultLimit(MAX_RESULT_LIMIT);
+    void executeSearch(query, location, MAX_RESULT_LIMIT);
   };
 
   /**
@@ -1677,6 +1700,31 @@ export function JobsPage({
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {/* Carregar mais vagas: refaz a busca pedindo o máximo por fonte */}
+          {visibleJobs.length > 0 && resultLimit < MAX_RESULT_LIMIT && (
+            <div className="flex flex-col items-center gap-1 pt-2">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={searching}
+                className="btn-secondary"
+              >
+                {searching ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Buscando mais vagas...
+                  </>
+                ) : (
+                  'Carregar mais vagas'
+                )}
+              </button>
+              <p className="text-[11px] text-muted">
+                Mostrando {visibleJobs.length} de {jobsWithDistance.length}{' '}
+                encontradas — carrega até 100 vagas por portal.
+              </p>
             </div>
           )}
         </>

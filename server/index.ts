@@ -404,6 +404,12 @@ app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
   const query = String(req.body?.query ?? '').trim();
   const location = String(req.body?.location ?? 'Brasil').trim();
   const workMode = (req.body?.workMode as ExternalJob['workMode']) || '';
+  const rawLimit = Number(req.body?.limit);
+  // Limite por fonte: padrão 40, "Carregar mais" pede 100. Travado entre
+  // 5 e 100 para ninguém pedir um volume absurdo aos portais.
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(100, Math.max(5, Math.floor(rawLimit)))
+    : 40;
   const rawResume = req.body?.resumeContent as ResumeContent | undefined;
   const resumeContent = rawResume ? normalizeResumeContent(rawResume) : undefined;
 
@@ -427,6 +433,7 @@ app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
       resumeContent,
       apiKey,
       model,
+      limit,
     });
     return res.json(results);
   } catch (error) {

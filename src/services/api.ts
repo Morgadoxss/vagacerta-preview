@@ -211,6 +211,8 @@ export async function searchExternalJobs(
     location: string;
     workMode?: ExternalJob['workMode'];
     resumeContent?: ResumeContent;
+    /** Máximo de vagas por fonte (padrão 40; "Carregar mais" pede 100). */
+    limit?: number;
   },
   aiSettings: AiSettings,
 ): Promise<JobSearchResponse> {
