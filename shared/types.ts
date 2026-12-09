@@ -296,6 +296,8 @@ export interface JobSearchResponse {
   sources: JobSourceStatus[];
   portalLinks: PortalQuickLink[];
   searchedAt: string;
+  /** Vagas descartadas por recência: data conhecida e mais de 3 meses. */
+  discardedOld?: number;
 }
 
 export const DEFAULT_SECTION_ORDER: SectionKey[] = [

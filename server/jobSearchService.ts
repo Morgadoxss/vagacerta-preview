@@ -14,6 +14,7 @@ import {
   enrichJobInfo,
   extractSalary,
   formatSalaryValue,
+  isJobOlderThanMonths,
   locationMatchesForJob,
 } from '../shared/jobFilters.js';
 
@@ -1100,25 +1101,38 @@ export async function searchAllExternalJobs({
       };
     });
 
-  const hasScores = scored.some((j) => j.matchScore > 0);
+  // Recência: vagas com data de publicação conhecida e mais de 3 meses
+  // são descartadas — o feed só mostra vagas recentes. Sem data, a vaga
+  // fica (não descartamos por falta de data). A contagem vai para o
+  // cliente, que avisa quantas vagas antigas não aparecem. Vale para a
+  // busca vazia, para buscas com termo, para o "Carregar mais" e para a
+  // atualização automática — tudo passa por aqui.
+  const discardedOld = scored.filter((job) =>
+    isJobOlderThanMonths(job),
+  ).length;
+  const freshScored = scored.filter(
+    (job) => !isJobOlderThanMonths(job),
+  );
+
+  const hasScores = freshScored.some((j) => j.matchScore > 0);
   if (isBrowse) {
     // Feed vazio: mais recentes primeiro, de todas as áreas. O boost
     // pessoal (o que a pessoa mais busca) é aplicado no cliente, por cima
     // desta ordem — nunca no lugar dela.
     const publishedMs = (job: ExternalJob) =>
       job.publishedAt ? Date.parse(job.publishedAt) || 0 : 0;
-    scored.sort(
+    freshScored.sort(
       (a, b) => publishedMs(b) - publishedMs(a) || b.matchScore - a.matchScore,
     );
   } else if (hasScores) {
-    scored.sort((a, b) => b.matchScore - a.matchScore);
+    freshScored.sort((a, b) => b.matchScore - a.matchScore);
   }
 
   // Contadores por fonte refletem as vagas após o filtro de localidade —
   // antes, somavam os retornos brutos de cada fonte, e o total não batia
   // com as vagas exibidas.
   const displayedBySource = new Map<string, number>();
-  for (const job of scored) {
+  for (const job of freshScored) {
     const key = `${job.source}|${job.sourceLabel}`;
     displayedBySource.set(key, (displayedBySource.get(key) ?? 0) + 1);
   }
@@ -1142,9 +1156,10 @@ export async function searchAllExternalJobs({
   return {
     query: cleanQuery,
     location: cleanLocation,
-    jobs: scored,
+    jobs: freshScored,
     sources: finalSources,
     portalLinks: buildPortalLinks(cleanQuery, cleanLocation),
     searchedAt: new Date().toISOString(),
+    discardedOld,
   };
 }

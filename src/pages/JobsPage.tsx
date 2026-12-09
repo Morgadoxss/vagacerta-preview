@@ -31,6 +31,7 @@ import {
   findNearestCity,
   formatUpdatedAgo,
   isGenericLocation,
+  isJobOlderThanMonths,
   isSpecificLocation,
   jobDistanceKm,
   jobIdentityKey,
@@ -529,6 +530,9 @@ export function JobsPage({
         job.contractType === contractFilter;
       const matchShift =
         !shiftFilter || !job.shift || job.shift === shiftFilter;
+      // Recência: vagas com data conhecida e mais de 3 meses não aparecem
+      // (o servidor já descarta, isto é só uma garantia no cliente).
+      const matchRecency = !isJobOlderThanMonths(job);
       return (
         matchSource &&
         matchMode &&
@@ -536,7 +540,8 @@ export function JobsPage({
         matchProximity &&
         matchPcd &&
         matchContract &&
-        matchShift
+        matchShift &&
+        matchRecency
       );
     });
     // Vagas com cidade conhecida primeiro (prioriza fontes que informam
@@ -1398,6 +1403,12 @@ export function JobsPage({
               encontrada(s)
               {activeFilterLabels.length > 0 &&
                 ` · filtros: ${activeFilterLabels.join(' · ')}`}
+              {result.discardedOld ? (
+                <>
+                  {' · '}
+                  {result.discardedOld} com mais de 3 meses não aparecem
+                </>
+              ) : null}
             </p>
             {lastUpdatedAt !== null && (
               <span className="inline-flex items-center gap-1.5 text-xs text-muted">
@@ -1499,6 +1510,12 @@ export function JobsPage({
               <p>
                 Tente limpar os filtros rápidos, aumentar a distância ou buscar outro termo.
               </p>
+              {result.discardedOld ? (
+                <p>
+                  Vagas publicadas há mais de 3 meses não aparecem no feed
+                  ({result.discardedOld} descartada(s) nesta busca).
+                </p>
+              ) : null}
               {hasActiveQuickFilters && (
                 <button
                   type="button"

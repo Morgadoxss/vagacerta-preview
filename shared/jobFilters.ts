@@ -608,3 +608,35 @@ export function publishedAtMs(job: { publishedAt?: string }): number {
   const ms = Date.parse(job.publishedAt);
   return Number.isFinite(ms) ? ms : 0;
 }
+
+/** Quantos meses uma vaga pode ter para continuar no feed. */
+export const RECENCY_MONTHS = 3;
+
+/**
+ * Início do dia de N meses atrás (calendário, com o dia limitado aos dias
+ * do mês de destino — ex.: 31/05 menos 3 meses vira 28/02, não 03/03).
+ */
+export function monthsAgoStartMs(months: number, now: Date = new Date()): number {
+  const targetMonth = now.getMonth() - months;
+  const targetYear =
+    now.getFullYear() + Math.floor(targetMonth / 12);
+  const month = ((targetMonth % 12) + 12) % 12;
+  const daysInMonth = new Date(targetYear, month + 1, 0).getDate();
+  const day = Math.min(now.getDate(), daysInMonth);
+  return new Date(targetYear, month, day, 0, 0, 0, 0).getTime();
+}
+
+/**
+ * Verdadeiro só quando a vaga tem data de publicação conhecida e ela é
+ * mais antiga que `months` meses. Sem data (ou data inválida), a vaga
+ * fica — não descartamos vaga por falta de data.
+ */
+export function isJobOlderThanMonths(
+  job: { publishedAt?: string },
+  months: number = RECENCY_MONTHS,
+  now: Date = new Date(),
+): boolean {
+  const ms = publishedAtMs(job);
+  if (ms <= 0) return false;
+  return ms < monthsAgoStartMs(months, now);
+}
