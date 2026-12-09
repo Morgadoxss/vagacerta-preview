@@ -25,6 +25,12 @@ interface OnboardingTourProps {
   /** Chamado ao fechar por qualquer caminho (fim, pular, X, Escape). */
   onDone: () => void;
   onNavigate: (tab: AppTab) => void;
+  /**
+   * Quando outro overlay está por cima (ex.: a busca global aberta),
+   * o tour não rouba o foco nem fecha com Escape — fechar a busca tem
+   * que restaurar o app exatamente como estava, com o tour intacto.
+   */
+  suspended?: boolean;
 }
 
 interface TargetRect {
@@ -40,7 +46,7 @@ const CUTOUT_PAD = 6;
 const TOOLTIP_GAP = 12;
 const TOOLTIP_WIDTH = 320;
 
-export function OnboardingTour({ open, onDone, onNavigate }: OnboardingTourProps) {
+export function OnboardingTour({ open, onDone, onNavigate, suspended = false }: OnboardingTourProps) {
   const [step, setStep] = useState(0);
   const [rect, setRect] = useState<TargetRect | null>(null);
   const [isFallback, setIsFallback] = useState(false);
@@ -122,14 +128,14 @@ export function OnboardingTour({ open, onDone, onNavigate }: OnboardingTourProps
   }, [open, measure]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || suspended) return;
     nextRef.current?.focus({ preventScroll: true });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDone();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onDone, rect]);
+  }, [open, onDone, rect, suspended]);
 
   if (!open) return null;
 

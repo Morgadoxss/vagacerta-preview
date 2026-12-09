@@ -45,6 +45,18 @@ export function GlobalSearch({ open, items, onClose }: GlobalSearchProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  // IMPORTANTE: todos os hooks ficam ANTES do `if (!open) return null`
+  // abaixo. Um hook depois do retorno antecipado muda a quantidade de
+  // hooks entre renders (8 fechado → 9 aberto) e o React derruba o app
+  // inteiro com o erro #310 ("Rendered more hooks than during the
+  // previous render") — foi o que deixava a tela em branco ao abrir a
+  // busca. Ver scripts/test-search-blank.mts.
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector('[data-active="true"]');
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
   if (!open) return null;
 
   const choose = (item: SearchItem) => {
@@ -74,11 +86,6 @@ export function GlobalSearch({ open, items, onClose }: GlobalSearchProps) {
       onClose();
     }
   };
-
-  useEffect(() => {
-    const el = listRef.current?.querySelector('[data-active="true"]');
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
 
   return (
     <div

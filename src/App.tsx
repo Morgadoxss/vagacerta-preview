@@ -23,6 +23,7 @@ import {
 } from '@shared/types';
 import { ResumeImportModal } from './components/resume/ResumeImportModal';
 import { AiConfigModal } from './components/ui/AiConfigModal';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import {
   AppSidebar,
   SidebarLogo,
@@ -707,6 +708,10 @@ export function App() {
       <div className="md:pl-72">
       {/* Conteúdo principal */}
       <main id="conteudo" tabIndex={-1} className="page-container pt-6 outline-none sm:pt-8">
+      {/* Se uma aba quebrar na renderização, só ela cai (com aviso) —
+          o resto do site nunca fica em branco. A chave reseta o erro ao
+          trocar de aba. */}
+      <ErrorBoundary key={activeTab}>
       <div key={activeTab} className="page-in">
         {activeTab === 'inicio' && (
           <HomePage
@@ -825,6 +830,7 @@ export function App() {
           <AdminPage token={auth.token} onNotify={notify} />
         )}
       </div>
+      </ErrorBoundary>
       </main>
 
       {/* Rodapé minimalista */}
@@ -922,17 +928,34 @@ export function App() {
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      <GlobalSearch
-        open={searchOpen}
-        items={searchItems}
-        onClose={() => setSearchOpen(false)}
-      />
+      {/* Se a busca ou o tour quebrarem na renderização, eles somem com
+          um aviso em toast — o app por trás continua visível e usável. */}
+      <ErrorBoundary
+        fallback={null}
+        onError={() =>
+          notify('error', 'Não foi possível abrir a busca. Tente novamente.')
+        }
+      >
+        <GlobalSearch
+          open={searchOpen}
+          items={searchItems}
+          onClose={() => setSearchOpen(false)}
+        />
+      </ErrorBoundary>
 
-      <OnboardingTour
-        open={tourOpen}
-        onDone={dismissTour}
-        onNavigate={handleNavigate}
-      />
+      <ErrorBoundary
+        fallback={null}
+        onError={() =>
+          notify('error', 'Não foi possível abrir o tour. Tente novamente.')
+        }
+      >
+        <OnboardingTour
+          open={tourOpen}
+          suspended={searchOpen}
+          onDone={dismissTour}
+          onNavigate={handleNavigate}
+        />
+      </ErrorBoundary>
     </div>
   );
 }
