@@ -456,7 +456,10 @@ export function JobsPage({
           : sourceFilter === 'indeed'
             ? job.source === 'indeed' || job.source === 'ciee'
             : job.source === sourceFilter;
-      const matchMode = !workModeFilter || job.workMode === workModeFilter;
+      const matchMode =
+        !workModeFilter ||
+        !job.workMode ||
+        job.workMode === workModeFilter;
       // A localidade digitada filtra aqui também, em tempo real, sem nova busca.
       // Presencial/híbrida de outra cidade sai; remota fica, mas é sinalizada
       // como remota no card (não como se fosse da cidade).
@@ -477,12 +480,16 @@ export function JobsPage({
           : pcdFilter === 'pcd'
             ? job.isPcd === true
             : job.isPcd !== true;
-      // Contrato e turno só mostram vagas com o valor confirmado quando o
-      // filtro está ativo; vagas sem essa informação ficam de fora e a
-      // mensagem de "nenhuma vaga" explica isso.
+      // Modalidade, contrato e turno só escondem a vaga quando ela diz o
+      // contrário do filtro; vagas sem essa informação continuam na lista,
+      // porque a maioria das fontes não informa esses dados. (PCD continua
+      // estrito: só entram vagas marcadas como PCD.)
       const matchContract =
-        !contractFilter || job.contractType === contractFilter;
-      const matchShift = !shiftFilter || job.shift === shiftFilter;
+        !contractFilter ||
+        !job.contractType ||
+        job.contractType === contractFilter;
+      const matchShift =
+        !shiftFilter || !job.shift || job.shift === shiftFilter;
       return (
         matchSource &&
         matchMode &&
@@ -1122,7 +1129,7 @@ export function JobsPage({
                 </button>
               )}
               <p className="text-[11px] text-muted">
-                Contrato e turno só mostram vagas que informam esse dado — vagas sem essa informação ficam de fora quando o filtro está ativo.
+                Modalidade, contrato e turno só escondem vagas que dizem o contrário do filtro — vagas sem essa informação continuam na lista.
               </p>
             </div>
             </div>
@@ -1441,7 +1448,7 @@ export function JobsPage({
                 {activeFilterLabels.length > 0
                   ? `Filtros ativos: ${activeFilterLabels.join(' · ')}. `
                   : ''}
-                Contrato e turno só exibem vagas com o valor confirmado — muitas vagas não informam esses dados.
+                Os filtros só escondem vagas que dizem o contrário do que você escolheu — vagas sem essa informação continuam na lista.
               </p>
               <p>
                 Tente limpar os filtros rápidos, aumentar a distância ou buscar outro termo.
