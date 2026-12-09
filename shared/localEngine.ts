@@ -14,6 +14,16 @@ import {
 } from './types.js';
 import { CITY_COORDS, STATE_UF } from './jobFilters.js';
 import { sanitizeParsedContact } from './contactUtils.js';
+import {
+  analyzeResumeCompanies,
+  extractRoleFromHeaderLine,
+  normalizeExperiences,
+  parseCompanyHeaderLine,
+  ROLE_START_WORDS,
+  stripBulletMarker,
+} from './experienceUtils.js';
+
+export { extractRoleFromHeaderLine };
 
 const STOPWORDS = new Set([
   'para', 'como', 'mais', 'sobre', 'com', 'sem', 'pela', 'pelo', 'pelos', 'pelas',
@@ -395,8 +405,9 @@ export function repairBrokenPdfText(rawText: string): string {
   );
 
   // Insere quebra de linha antes de cabeçalhos em CAIXA ALTA que vieram colados na mesma linha
+  // (inclui os cabeçalhos em inglês do PDF exportado pelo LinkedIn).
   text = text.replace(
-    /(?<=[^\n])[ \t]+(?=(?:CONTATO|CONTATOS|DADOS\s+PESSOAIS|OBJETIVO(?:\s+PROFISSIONAL)?|RESUMO(?:\s+PROFISSIONAL)?|FORMA[ÇC][ÃA]O(?:\s+ACAD[ÊE]MICA)?|ESCOLARIDADE|EXPERI[ÊE]NCIA(?:\s+(?:PROFISSIONAL|DE\s+TRABALHO|ANTERIOR(?:ES)?))?|EXPERI[ÊE]NCIAS(?:\s+(?:PROFISSIONAIS|ANTERIORES))?|HIST[ÓO]RICO(?:\s+(?:PROFISSIONAL|DE\s+TRABALHO))?|ATUA[ÇC][ÃA]O\s+PROFISSIONAL|ATIVIDADES\s+PROFISSIONAIS|VIV[ÊE]NCIA\s+PROFISSIONAL|COMPET[ÊE]NCIAS|HABILIDADES|IDIOMAS|CERTIFICA[ÇC][ÕO]ES|CURSOS(?:\s+COMPLEMENTARES)?)\b)/g,
+    /(?<=[^\n])[ \t]+(?=(?:CONTATO|CONTATOS|DADOS\s+PESSOAIS|OBJETIVO(?:\s+PROFISSIONAL)?|RESUMO(?:\s+PROFISSIONAL)?|FORMA[ÇC][ÃA]O(?:\s+ACAD[ÊE]MICA)?|ESCOLARIDADE|EXPERI[ÊE]NCIA(?:\s+(?:PROFISSIONAL|DE\s+TRABALHO|ANTERIOR(?:ES)?))?|EXPERI[ÊE]NCIAS(?:\s+(?:PROFISSIONAIS|ANTERIORES))?|HIST[ÓO]RICO(?:\s+(?:PROFISSIONAL|DE\s+TRABALHO))?|ATUA[ÇC][ÃA]O\s+PROFISSIONAL|ATIVIDADES\s+PROFISSIONAIS|VIV[ÊE]NCIA\s+PROFISSIONAL|COMPET[ÊE]NCIAS|HABILIDADES|IDIOMAS|CERTIFICA[ÇC][ÕO]ES|CURSOS(?:\s+COMPLEMENTARES)?|CONTACT|OBJECTIVE|SUMMARY|ABOUT|WORK\s+EXPERIENCE|EXPERIENCE|EDUCATION|SKILLS|TECH\s+STACK|LANGUAGES|CERTIFICATIONS|PROJECTS|COURSES)\b)/g,
     '\n',
   );
 
@@ -413,7 +424,7 @@ function splitTopLevelList(raw: string): string[] {
     if (ch === '(') depth += 1;
     else if (ch === ')' && depth > 0) depth -= 1;
 
-    if (depth === 0 && (ch === ',' || ch === '•' || ch === '|' || ch === ';' || ch === '\n')) {
+    if (depth === 0 && (ch === ',' || ch === '•' || ch === '·' || ch === '|' || ch === ';' || ch === '\n')) {
       if (buf.trim()) items.push(buf.trim());
       buf = '';
     } else {
@@ -493,46 +504,130 @@ const DATE_RANGE_ONLY =
   /^\s*(?:\d{2}\/\d{4}|\d{4})\s*[-–]\s*(?:\d{2}\/\d{4}|\d{4}|atual|presente|em andamento|cursando)\s*$/i;
 
 /** Extrai início/fim de um período ("08/2022 - 07/2024", "2022 - atual"). */
+/** Mês por nome (inglês do PDF exportado pelo LinkedIn e português). */
+const MONTH_NAME_TO_NUMBER: Record<string, string> = {
+  jan: '01', january: '01', janeiro: '01',
+  feb: '02', february: '02', fevereiro: '02', fev: '02',
+  mar: '03', march: '03', marco: '03', março: '03',
+  apr: '04', april: '04', abril: '04', abr: '04',
+  may: '05', maio: '05', mai: '05',
+  jun: '06', june: '06', junho: '06',
+  jul: '07', july: '07', julho: '07',
+  aug: '08', august: '08', agosto: '08', ago: '08',
+  sep: '09', sept: '09', september: '09', setembro: '09', set: '09',
+  oct: '10', october: '10', outubro: '10', out: '10',
+  nov: '11', november: '11', novembro: '11',
+  dec: '12', december: '12', dezembro: '12', dez: '12',
+};
+
+function monthNameToNumber(name: string): string | null {
+  const norm = normalizeText(name).replace(/[^a-z]/g, '');
+  return MONTH_NAME_TO_NUMBER[norm] ?? MONTH_NAME_TO_NUMBER[norm.slice(0, 3)] ?? null;
+}
+
 function parseDateRange(line: string): { start: string; end: string; raw: string } | null {
   const m = line.match(
     /(\d{2}\/\d{4}|\d{4})\s*[-–]\s*(\d{2}\/\d{4}|\d{4}|atual|presente|em andamento|cursando)/i,
   );
-  if (!m) return null;
-  return { start: m[1], end: m[2], raw: m[0] };
+  if (m) return { start: m[1], end: m[2], raw: m[0] };
+  // "Aug 2022 - Jul 2024" / "Jan 2025 - Present" (exportação do LinkedIn)
+  // e "ago 2022 - jul 2024": mês por nome vira MM/AAAA.
+  const mm = line.match(
+    /([A-Za-zÀ-ú]{3,9})\s+(\d{4})\s*[-–]\s*(?:([A-Za-zÀ-ú]{3,9})\s+)?(\d{4}|present|atual|presente|em andamento|cursando)/i,
+  );
+  if (mm) {
+    const startMonth = monthNameToNumber(mm[1]);
+    const endMonth = mm[3] ? monthNameToNumber(mm[3]) : null;
+    if (startMonth && (!mm[3] || endMonth)) {
+      const isCurrentEnd =
+        /present|atual|presente|em andamento|cursando/i.test(mm[4]);
+      return {
+        start: `${startMonth}/${mm[2]}`,
+        end: isCurrentEnd ? mm[4] : `${endMonth}/${mm[4]}`,
+        raw: mm[0],
+      };
+    }
+  }
+  return null;
 }
 
-/** Palavras que abrem um cargo ("Assistente administrativo", "Analista de RH"). */
-const ROLE_START_WORDS = new Set([
-  'assistente', 'analista', 'auxiliar', 'tecnico', 'gerente',
-  'coordenador', 'coordenadora', 'desenvolvedor', 'desenvolvedora',
-  'engenheiro', 'engenheira', 'supervisor', 'supervisora', 'vendedor',
-  'vendedora', 'atendente', 'operador', 'operadora', 'estagiario',
-  'estagiaria', 'professor', 'professora', 'enfermeiro', 'enfermeira',
-  'contador', 'contadora', 'advogado', 'advogada', 'administrador',
-  'administradora', 'consultor', 'consultora', 'diretor', 'diretora',
-  'lider', 'arquiteto', 'arquiteta', 'recepcionista', 'motorista',
-  'cozinheiro', 'cozinheira', 'eletricista', 'mecanico', 'programador',
-  'programadora', 'designer', 'jornalista', 'medico', 'psicologo',
-  'fiscal', 'almoxarife', 'estoquista', 'caixa', 'balconista', 'zelador',
-  'porteiro', 'seguranca', 'vigilante', 'inspetor', 'auditor',
-  'secretario', 'secretaria', 'chefe', 'encarregado', 'mestre',
-  'tecnologo',
-]);
-
 /**
- * "Empresa - Cargo" ou "Cargo - Empresa": devolve o cargo quando dá para
- * identificar qual lado é o cargo. Sem cargo identificável, devolve a linha.
+ * Formato do PDF exportado pelo LinkedIn: empresa e cargo em linhas
+ * separadas, com o período na linha seguinte ("Nadir · Full-time" /
+ * "Assistente Administrativo" / "Aug 2022 - Jul 2024 · 2 yrs"). Sem
+ * juntar as três linhas, a empresa virava cargo, o cargo virava
+ * tópico e a data virava uma experiência nova e quebrada. Esta passada
+ * junta o trio num cabeçalho só ("Nadir - Assistente Administrativo
+ * Aug 2022 - Jul 2024") antes do loop principal — nunca inventa nada,
+ * só reordena o que já está no texto. Também vale para currículo em
+ * português com empresa/cargo em linhas separadas.
  */
-export function extractRoleFromHeaderLine(line: string): string {
-  const segments = line
-    .split(/\s*[|·]\s*|\s+[-–]\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (segments.length < 2) return line;
-  const firstWord = (s: string) => normalizeText(s.split(/\s+/)[0] ?? '');
-  if (ROLE_START_WORDS.has(firstWord(segments[1]))) return segments[1];
-  if (ROLE_START_WORDS.has(firstWord(segments[0]))) return segments[0];
-  return line;
+const LINKEDIN_EMPLOYMENT_SUFFIX =
+  /\s*[·|]\s*(?:full-time|part-time|internship|contract|freelance|temporary|apprenticeship|self-employed|tempo integral|meio período|estágio)\s*$/i;
+
+function isDateOnlyLine(line: string): boolean {
+  const range = parseDateRange(line);
+  if (!range) return false;
+  const rest = line
+    .replace(range.raw, '')
+    .replace(/^[|·\-–\s]+/, '')
+    .replace(/[|·\-–\s]+$/, '')
+    .trim();
+  if (!rest) return true;
+  return /^\d+\s*(?:yrs?|mos?|years?|months?|anos?|meses?)(?:\s+\d+\s*(?:mos?|months?|meses?))?$/i.test(
+    rest,
+  );
+}
+
+export function collapseLinkedInJobHeaders(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!isDateOnlyLine(line)) {
+      out.push(line);
+      continue;
+    }
+    const range = parseDateRange(line);
+    // Linha do cargo: curta, sem ponto final, começando com palavra de cargo.
+    const roleIdx = out.length - 1;
+    const roleLine = roleIdx >= 0 ? out[roleIdx] : '';
+    const roleWords = roleLine.trim().split(/\s+/);
+    const roleOk =
+      Boolean(roleLine) &&
+      !/^[•●\-*▪◦]/.test(roleLine) &&
+      roleLine.trim().length <= 70 &&
+      roleWords.length <= 8 &&
+      !/[.!?]\s*$/.test(roleLine.trim()) &&
+      ROLE_START_WORDS.has(normalizeText(roleWords[0] ?? ''));
+    if (!roleOk || !range) {
+      out.push(line);
+      continue;
+    }
+    // Linha da empresa (opcional): curta, sem ponto final, sem marcador.
+    const companyIdx = roleIdx - 1;
+    const companyLine = companyIdx >= 0 ? out[companyIdx] : '';
+    const companyWords = companyLine.trim().split(/\s+/);
+    const companyOk =
+      Boolean(companyLine) &&
+      !/^[•●\-*▪◦]/.test(companyLine) &&
+      companyLine.trim().length <= 60 &&
+      companyWords.length <= 6 &&
+      !/[.!?]\s*$/.test(companyLine.trim()) &&
+      /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9]/.test(companyLine.trim());
+    const company = companyOk
+      ? companyLine
+          .trim()
+          .replace(LINKEDIN_EMPLOYMENT_SUFFIX, '')
+          .replace(/\s*[|·]\s*$/, '')
+          .trim()
+      : '';
+    const role = roleLine.trim();
+    const header = company
+      ? `${company} - ${role} ${range.raw}`
+      : `${role} ${range.raw}`;
+    if (companyOk) out.splice(companyIdx, 2, header);
+    else out.splice(roleIdx, 1, header);
+  }
+  return out;
 }
 
 /** Palavras genéricas de texto corrido: nunca são habilidade sozinhas. */
@@ -598,10 +693,12 @@ export function parseResumeLocally(rawText: string): {
         break;
       }
     }
-    // "Cidade, Nome do Estado" (ex.: "Suzano, São Paulo").
+    // "Cidade, Nome do Estado" (ex.: "Suzano, São Paulo" ou
+    // "Suzano, São Paulo, Brazil" — o país depois da vírgula é ignorado).
     const stateMatch = segment.match(/^(.+?),\s*(.+)$/);
     if (stateMatch) {
-      const uf = STATE_UF[normalizeText(stateMatch[2])];
+      const stateName = stateMatch[2].split(',')[0]?.trim() ?? '';
+      const uf = STATE_UF[normalizeText(stateName)];
       const lastCommaPart = stateMatch[1].split(',').pop()?.trim() ?? '';
       if (uf && cityUfStrict.test(lastCommaPart)) {
         detectedLocation = `${lastCommaPart}, ${uf}`;
@@ -759,13 +856,16 @@ export function parseResumeLocally(rawText: string): {
       currentExp = null;
     }
   };
-  // Linha de cidade ("Suzano, São Paulo") após o cabeçalho da vaga.
+  // Linha de cidade ("Suzano, São Paulo" ou "Suzano, São Paulo, Brazil")
+  // após o cabeçalho da vaga.
   const LOCATION_LINE =
-    /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+(?:de|da|do|das|dos)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)?\s*,\s*(Brasil|Brazil|[A-Z]{2}|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)*)\s*$/;
+    /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+(?:de|da|do|das|dos)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)?\s*,\s*(?:Brasil|Brazil|[A-Z]{2}|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)*)(?:\s*,\s*(?:Brasil|Brazil))?\s*$/;
   // O marcador "●" às vezes vem numa linha sozinha (pdfjs): a próxima
   // linha é o início de um tópico novo, não continuação do anterior.
   let pendingBulletStart = false;
-  for (const line of buckets.experiences) {
+  // Formato do LinkedIn (empresa/cargo em linhas separadas + período
+  // na linha seguinte) é juntado num cabeçalho só antes do loop.
+  for (const line of collapseLinkedInJobHeaders(buckets.experiences)) {
     const isBullet = /^[•●\-*▪◦]/.test(line);
     // Linha que é só o marcador ("●" sozinho, comum no pdfjs): não vira
     // bullet vazio.
@@ -799,12 +899,33 @@ export function parseResumeLocally(rawText: string): {
     }
     const hasDateHint = /\b(?:19|20)\d{2}\b|\batual\b|\bpresent\b/i.test(line);
 
-    if (!isBullet && (hasDateHint || line.includes('·') || line.includes('|') || line.includes(' - ')) && line.length <= 120) {
+    // O período é retirado da linha ANTES de identificar o cabeçalho:
+    // sem isso, "Assistente Administrativo Aug 2022" virava o cargo
+    // (o mês/ano do período vazava para dentro do cargo).
+    const range = parseDateRange(line);
+    const lineWithoutDates = range
+      ? line.replace(range.raw, ' ').replace(/[|·\-–\s]+$/, '').trim()
+      : line;
+    // Cabeçalho de empresa ("Empresa – Cargo" / "Empresa - Cargo"): o
+    // separador pode ser hífen, travessão, "·" ou "|". Antes só o hífen
+    // era reconhecido, então um cabeçalho com travessão ("Sniper
+    // Segurança e Serviços – Assistente Técnico") caía como tópico
+    // dentro da experiência anterior e as empresas se juntavam.
+    const headerInfo = !isBullet
+      ? parseCompanyHeaderLine(stripBulletMarker(lineWithoutDates))
+      : null;
+    if (
+      (headerInfo ||
+        (!isBullet &&
+          (hasDateHint ||
+            line.includes('·') ||
+            line.includes('|') ||
+            line.includes(' - ') ||
+            line.includes(' – ') ||
+            line.includes(' — ')))) &&
+      line.length <= 120
+    ) {
       pushExp();
-      const range = parseDateRange(line);
-      const lineWithoutDates = range
-        ? line.replace(range.raw, ' ').replace(/[|·\-–\s]+$/, '').trim()
-        : line;
       const segments = lineWithoutDates
         .split(/\s*[|·]\s*|\s+[-–]\s+/)
         .map((s) => s.trim())
@@ -814,7 +935,10 @@ export function parseResumeLocally(rawText: string): {
       let role = segments[0] ?? lineWithoutDates;
       // Sem empresa identificável, fica vazio — nunca inventar nome de empresa.
       let company = segments[1] || '';
-      if (segments.length >= 2) {
+      if (headerInfo) {
+        role = headerInfo.role;
+        company = headerInfo.company;
+      } else if (segments.length >= 2) {
         const roleSegment = extractRoleFromHeaderLine(lineWithoutDates);
         if (roleSegment !== lineWithoutDates) {
           role = roleSegment;
@@ -1108,6 +1232,14 @@ export function parseResumeLocally(rawText: string): {
   });
   education.push(...misplacedEducation);
 
+  // Análise em várias passadas (identificar → repartir → verificar):
+  // se alguma empresa veio juntada dentro de outra (ex.: cabeçalho com
+  // travessão que o detector não pegou), ela é separada aqui — nunca
+  // exibida ou adaptada como um bloco só.
+  const analyzedExperiences = analyzeResumeCompanies({
+    experiences,
+  } as ResumeContent).experiences;
+
   const portfolioValue = portfolioMatch
     ? (portfolioMatch[1] || portfolioMatch[0]).replace(/[.,;)]+$/, '')
     : '';
@@ -1128,7 +1260,7 @@ export function parseResumeLocally(rawText: string): {
       // Resumo vazio fica vazio: nunca inventar um perfil genérico.
       objective,
       summary,
-      experiences,
+      experiences: analyzedExperiences,
       education,
       skills,
       languages,
@@ -1583,14 +1715,14 @@ export function sanitizeAdaptedContent(
         ),
     ),
   ];
-  return {
-    ...content,
-    summary: adapted.tailoredSummary ?? content.summary,
-    skills: tailoredSkills,
-    experiences: (adapted.tailoredExperiences ?? []).map((exp, idx) => {
+  // Base normalizada para o casamento por id/índice: se o currículo base
+  // veio com empresas juntadas, o casamento não pode herdar a junção.
+  const baseExperiences = normalizeExperiences(content.experiences ?? []);
+  const mappedExperiences = (adapted.tailoredExperiences ?? []).map(
+    (exp, idx) => {
       const original =
-        content.experiences.find((e) => e.id === exp.id) ??
-        content.experiences[idx];
+        baseExperiences.find((e) => e.id === exp.id) ??
+        baseExperiences[idx];
       return {
         id: original?.id || exp.id || `exp-${idx}`,
         role: original?.role ?? exp.role,
@@ -1601,7 +1733,18 @@ export function sanitizeAdaptedContent(
         current: Boolean(original?.current ?? exp.current),
         bullets: exp.bullets ?? [],
       };
-    }),
+    },
+  );
+  // Passo de verificação: nenhuma empresa pode sair daqui juntada com
+  // outra. Se o modelo devolveu tópicos-cabeçalho, eles são repartidos.
+  const verifiedExperiences = normalizeExperiences(
+    mappedExperiences.length > 0 ? mappedExperiences : baseExperiences,
+  );
+  return {
+    ...content,
+    summary: adapted.tailoredSummary ?? content.summary,
+    skills: tailoredSkills,
+    experiences: verifiedExperiences,
   };
 }
 
@@ -1609,6 +1752,13 @@ export function adaptResumeLocally(
   content: ResumeContent,
   job: JobInput,
 ): Omit<AdaptedResumeResult, 'id' | 'createdAt'> {
+  // Passada 1 da análise (identificar → repartir → verificar): cada
+  // empresa é identificada e separada ANTES de adaptar. Adaptar nunca
+  // começa com empresas juntadas — qualidade antes de velocidade.
+  content = {
+    ...content,
+    experiences: analyzeResumeCompanies(content).experiences,
+  };
   const hasDescription = job.description.trim().length >= 20;
   const extracted = extractKeywords(
     `${job.title}\n${job.description}`,
@@ -1692,12 +1842,17 @@ export function adaptResumeLocally(
       bullets: rankedBullets,
     };
   });
+  // Passo de verificação do resultado adaptado: nenhuma empresa pode
+  // sair daqui juntada com outra, mesmo que a reordenação tenha
+  // embaralhado os tópicos.
+  const verifiedTailoredExperiences =
+    normalizeExperiences(tailoredExperiences);
 
   const tailoredContent: ResumeContent = {
     ...content,
     summary: tailoredSummary.trim(),
     skills: sortedSkills,
-    experiences: tailoredExperiences,
+    experiences: verifiedTailoredExperiences,
   };
 
   const kwScoreAfter = Math.min(96, Math.max(baseAnalysis.subScores.keywords, Math.round(52 + matchRatio * 44)));

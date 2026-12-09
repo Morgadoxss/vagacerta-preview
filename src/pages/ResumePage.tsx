@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
+  Linkedin,
   Loader2,
   Plus,
   ShieldCheck,
@@ -36,7 +37,7 @@ interface ResumePageProps {
     updater: ResumeDocument | ((prev: ResumeDocument) => ResumeDocument),
   ) => void;
   onSetAnalysis: (analysis: ResumeAnalysis | null) => void;
-  onOpenImport: (mode: 'pdf' | 'paste') => void;
+  onOpenImport: (mode: 'pdf' | 'paste' | 'linkedin') => void;
   onOpenAiConfig: () => void;
   onNotify: (
     type: 'success' | 'error' | 'info',
@@ -304,6 +305,15 @@ export function ResumePage({
           >
             <Upload className="h-4 w-4" />
             Importar PDF / texto
+          </button>
+          <button
+            type="button"
+            id="btn-importar-linkedin"
+            onClick={() => onOpenImport('linkedin')}
+            className="btn-secondary"
+          >
+            <Linkedin className="h-4 w-4" />
+            Importar do LinkedIn
           </button>
           <button
             type="button"

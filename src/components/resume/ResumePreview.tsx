@@ -32,6 +32,7 @@ import {
 } from '@shared/types';
 import { buildLabeledContactItems } from '@shared/contactUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
+import { normalizeExperiences } from '@shared/experienceUtils';
 import { downloadResumePdf } from '../../utils/pdfExport';
 
 interface ResumePreviewProps {
@@ -70,7 +71,9 @@ export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): 
     }
     if (key === 'experiences' && content.includeExperiences !== false && content.experiences.length > 0) {
       lines.push(`## Experiência Profissional`);
-      for (const exp of content.experiences) {
+      // Defesa: dados antigos guardados com empresas juntadas são
+      // repartidos na hora de exibir/exportar, sem tocar nos dados.
+      for (const exp of normalizeExperiences(content.experiences)) {
         const period = [exp.startDate, exp.current ? 'Atual' : exp.endDate]
           .filter(Boolean)
           .join(' – ');
@@ -542,7 +545,10 @@ export function ResumePreview({
 
     if (key === 'experiences') {
       if (!showExperiences) return null;
-      if (content.experiences.length === 0) {
+      // Defesa: dados antigos guardados com empresas juntadas são
+      // repartidos na hora de exibir, sem tocar nos dados guardados.
+      const experiences = normalizeExperiences(content.experiences);
+      if (experiences.length === 0) {
         return (
           <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-[11.5px] text-slate-600">
             <span>
@@ -568,7 +574,7 @@ export function ResumePreview({
             className="relative space-y-4 border-l-2 pl-4 sm:pl-5"
             style={{ borderColor: preset.border }}
           >
-            {content.experiences.map((exp, idx) => {
+            {experiences.map((exp, idx) => {
               const period = [exp.startDate, exp.current ? 'Atual' : exp.endDate]
                 .filter(Boolean)
                 .join(' – ');
@@ -624,7 +630,7 @@ export function ResumePreview({
 
       return (
         <div className={variant === 'compacto' ? 'space-y-2.5' : 'space-y-3.5'}>
-          {content.experiences.map((exp) => {
+          {experiences.map((exp) => {
             const period = [exp.startDate, exp.current ? 'Atual' : exp.endDate]
               .filter(Boolean)
               .join(' – ');

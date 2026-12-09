@@ -23,6 +23,11 @@ import {
   TemplateId,
 } from '@shared/types';
 import { recommendStyleForJob } from '@shared/resumeThemes';
+import {
+  analyzeResumeCompanies,
+  normalizeExperiences,
+  verifyExperienceSplit,
+} from '@shared/experienceUtils';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
@@ -90,6 +95,10 @@ export function AdaptPage({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [fetchingUrl, setFetchingUrl] = useState(false);
   const [generating, setGenerating] = useState(false);
+  // Etapa atual da análise — a adaptação prioriza fazer direito em vez
+  // de ser instantânea: cada empresa é identificada e verificada antes
+  // de entregar, e o usuário vê em que passo está.
+  const [adaptStage, setAdaptStage] = useState<string | null>(null);
   const [insightTab, setInsightTab] = useState<'keywords' | 'changes' | 'edit'>(
     'keywords',
   );
@@ -118,20 +127,55 @@ export function AdaptPage({
       }
 
       setGenerating(true);
+      // Análise em várias passadas, com o passo visível: qualidade antes
+      // de velocidade. Cada etapa faz trabalho de verdade; a pequena
+      // pausa entre elas só deixa o passo aparecer na tela.
+      const runStage = async (label: string) => {
+        setAdaptStage(label);
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      };
       try {
         const preparedJob: JobInput = {
           ...targetJob,
           title: targetJob.title.trim() || 'Vaga analisada',
           company: targetJob.company.trim() || 'Empresa alvo',
         };
+        // Passada 1 — identificar: cada empresa do currículo base é
+        // identificada antes de qualquer adaptação.
+        await runStage('Identificando as empresas do seu currículo…');
+        const companyAnalysis = analyzeResumeCompanies(resume.content);
+        // Passada 2 — repartir: cada experiência fica com a sua empresa.
+        await runStage('Separando cada experiência por empresa…');
+        const analyzedContent = {
+          ...resume.content,
+          experiences: companyAnalysis.experiences,
+        };
+        // Passada 3 — adaptar (o motor Gemini leva segundos; o local é
+        // rápido, mas a análise das empresas já foi feita com calma).
+        setAdaptStage('Adaptando o conteúdo para a vaga…');
         const result = await adaptResumeForJob(
-          resume.content,
+          analyzedContent,
           preparedJob,
           aiSettings,
         );
+        // Passada 4 — verificação final antes de entregar: nenhuma
+        // empresa pode sair daqui juntada com outra.
+        setAdaptStage('Verificando cada empresa antes de entregar…');
+        const verification = verifyExperienceSplit(
+          result.tailoredContent.experiences,
+        );
+        const verifiedContent = verification.ok
+          ? result.tailoredContent
+          : {
+              ...result.tailoredContent,
+              experiences: normalizeExperiences(
+                result.tailoredContent.experiences,
+              ),
+            };
         const styleRec = recommendStyleForJob(preparedJob);
         const created: AdaptedResumeResult = {
           ...result,
+          tailoredContent: verifiedContent,
           id: `adapt-${Date.now()}`,
           createdAt: new Date().toISOString(),
           tailoredHeadline: result.tailoredHeadline || preparedJob.title,
@@ -153,6 +197,7 @@ export function AdaptPage({
         );
       } finally {
         setGenerating(false);
+        setAdaptStage(null);
       }
     },
     [
@@ -511,7 +556,7 @@ export function AdaptPage({
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Adaptando currículo...
+                {adaptStage ?? 'Adaptando currículo...'}
               </>
             ) : (
               <>
@@ -523,7 +568,8 @@ export function AdaptPage({
         </div>
         <p className="mt-3 text-center text-[11px] text-muted sm:text-right">
           Automático: a IA adapta título, resumo e habilidades sozinha — sem
-          você editar nada.
+          você editar nada. A análise leva alguns segundos: cada empresa é
+          identificada e conferida antes de entregar.
         </p>
       </section>
 

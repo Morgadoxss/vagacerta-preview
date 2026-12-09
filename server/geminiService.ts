@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { sanitizeAdaptedContent, scoreJobMatch } from './localEngine.js';
 import { sanitizeParsedContact } from '../shared/contactUtils.js';
+import { normalizeExperiences } from '../shared/experienceUtils.js';
 import {
   AdaptedResumeResult,
   ContactInfo,
@@ -219,7 +220,7 @@ export async function parseResumeWithGemini(
     apiKey,
     model,
     systemInstruction:
-      'Você é um especialista em recrutamento e extração estruturada de currículos em português. REGRAS INVIOLÁVEIS: extraia APENAS fatos presentes no texto enviado. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade/data de nascimento, escolaridade, empresas, cargos, datas ou habilidades. Se um campo não estiver no texto, deixe a string vazia (ou o array vazio) — nunca preencha com dado inventado. "Objetivo" é a seção de objetivo/vaga desejada do candidato: copie o texto declarado, sem reescrevê-lo para outra área. O nome (fullName) é o nome próprio no cabeçalho; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. E-mail só existe com @ e domínio: um fragmento sem @ NÃO é e-mail e deve ficar vazio.',
+      'Você é um especialista em recrutamento e extração estruturada de currículos em português. REGRAS INVIOLÁVEIS: extraia APENAS fatos presentes no texto enviado. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade/data de nascimento, escolaridade, empresas, cargos, datas ou habilidades. Se um campo não estiver no texto, deixe a string vazia (ou o array vazio) — nunca preencha com dado inventado. "Objetivo" é a seção de objetivo/vaga desejada do candidato: copie o texto declarado, sem reescrevê-lo para outra área. O nome (fullName) é o nome próprio no cabeçalho; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. E-mail só existe com @ e domínio: um fragmento sem @ NÃO é e-mail e deve ficar vazio. Cada empresa é um item SEPARADO em experiences: se o texto traz "Empresa – Cargo" (com hífen ou travessão), isso é uma experiência nova, com seus próprios tópicos. NUNCA coloque o nome de uma empresa dentro dos bullets de outra experiência, nem junte duas empresas num item só.',
     prompt: `Organize o texto abaixo em JSON estruturado de currículo:\n\n${rawText.slice(0, 18000)}`,
     schema,
   });
@@ -232,16 +233,19 @@ export async function parseResumeWithGemini(
     content: {
       objective: parsed.content.objective ?? '',
       summary: parsed.content.summary ?? '',
-      experiences: (parsed.content.experiences ?? []).map((e, i) => ({
-        id: `exp-${now}-${i}`,
-        role: e.role,
-        company: e.company,
-        location: e.location ?? '',
-        startDate: e.startDate ?? '',
-        endDate: e.endDate ?? (e.current ? 'Atual' : ''),
-        current: Boolean(e.current),
-        bullets: e.bullets ?? [],
-      })),
+      // Verificação: nenhuma empresa pode voltar juntada com outra.
+      experiences: normalizeExperiences(
+        (parsed.content.experiences ?? []).map((e, i) => ({
+          id: `exp-${now}-${i}`,
+          role: e.role,
+          company: e.company,
+          location: e.location ?? '',
+          startDate: e.startDate ?? '',
+          endDate: e.endDate ?? (e.current ? 'Atual' : ''),
+          current: Boolean(e.current),
+          bullets: e.bullets ?? [],
+        })),
+      ),
       education: (parsed.content.education ?? []).map((edu, i) => ({
         id: `edu-${now}-${i}`,
         degree: edu.degree,
@@ -424,7 +428,7 @@ export async function adaptResumeWithGemini(
     systemInstruction: `Você é um estrategista de carreira e otimizador de currículos para sistemas ATS.
 REGRAS INVIOLÁVEIS:
 1. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade, empregos, empresas, cargos, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original. Se faltar dado para uma seção, deixe-a vazia — nunca crie uma persona (nunca transforme o candidato num estudante de 15 anos em busca do primeiro emprego, nunca mude o sobrenome dele).
-2. Mantenha o objetivo declarado do candidato EXATAMENTE como está — adaptar para outra vaga não muda o que ele quer. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}).
+2. Mantenha o objetivo declarado do candidato EXATAMENTE como está — adaptar para outra vaga não muda o que ele quer. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}). Cada empresa continua sendo um item SEPARADO em tailoredExperiences, com seus próprios bullets — nunca junte duas empresas num item só nem coloque o nome de uma empresa dentro dos bullets de outra.
 3. Coloque em matchedKeywords os termos da vaga que já existem no currículo e em missingKeywords os requisitos da vaga que o candidato ainda não demonstrou (sem adicioná-los falsamente ao currículo). Em tailoredSkills, use SOMENTE habilidades que já existem no currículo original, apenas reordenadas.
 4. Escreva changesSummary e interviewTips sempre em português do Brasil.`,
     prompt: `VAGA ALVO:

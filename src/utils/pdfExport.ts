@@ -19,6 +19,7 @@ import {
   phoneDigits,
 } from '@shared/contactUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
+import { normalizeExperiences } from '@shared/experienceUtils';
 
 /**
  * Normalizes non-WinAnsi Unicode characters before writing into built-in jsPDF fonts
@@ -341,6 +342,9 @@ function renderSidebarResumePdf(
     }
 
     if (key === 'experiences' && content.includeExperiences !== false && content.experiences.length > 0) {
+      // Defesa: dados antigos guardados com empresas juntadas são
+      // repartidos na hora de exportar, sem tocar nos dados guardados.
+      const experiences = normalizeExperiences(content.experiences);
       ensureMainSpace(18);
       cursor.y = drawSectionHeaderSingle(
         doc,
@@ -352,7 +356,7 @@ function renderSidebarResumePdf(
         preset,
         'helvetica',
       );
-      for (const exp of content.experiences) {
+      for (const exp of experiences) {
         ensureMainSpace(14);
         const role = sanitizePdfText(exp.role || 'Cargo');
         const company = sanitizePdfText(exp.company);
@@ -1009,6 +1013,9 @@ export function downloadResumePdf({
     }
 
     if (key === 'experiences' && content.includeExperiences !== false && content.experiences.length > 0) {
+      // Defesa: dados antigos guardados com empresas juntadas são
+      // repartidos na hora de exportar, sem tocar nos dados guardados.
+      const experiences = normalizeExperiences(content.experiences);
       ensureSpace(18);
       const sectionStartY = cursor.y;
       if (isSwiss) {
@@ -1033,8 +1040,8 @@ export function downloadResumePdf({
       const expX = isTimeline ? bodyX + 6 : bodyX;
       const expW = isTimeline ? bodyW - 6 : bodyW;
 
-      for (let i = 0; i < content.experiences.length; i++) {
-        const exp = content.experiences[i];
+      for (let i = 0; i < experiences.length; i++) {
+        const exp = experiences[i];
         ensureSpace(15);
         const itemTopY = cursor.y;
 

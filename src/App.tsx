@@ -31,6 +31,7 @@ import {
 } from './components/ui/AppSidebar';
 import { GlobalSearch } from './components/ui/GlobalSearch';
 import { OnboardingTour } from './components/ui/OnboardingTour';
+import { normalizeExperiences } from '@shared/experienceUtils';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
 import {
   buildSearchItems,
@@ -124,7 +125,7 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [importMode, setImportMode] = useState<'pdf' | 'paste'>('pdf');
+  const [importMode, setImportMode] = useState<'pdf' | 'paste' | 'linkedin'>('pdf');
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [envKeyConfigured, setEnvKeyConfigured] = useState(false);
   const [selectedAdaptedId, setSelectedAdaptedId] = useState<string | null>(null);
@@ -170,10 +171,45 @@ export function App() {
               serverResume.content.experiences.length > 0),
         );
         if (serverHasContent) {
+          // Dados antigos guardados com empresas juntadas num item só
+          // são repartidos ao carregar — o usuário não precisa
+          // reimportar o PDF; o salvamento com debounce persiste a
+          // versão separada no servidor.
+          const loadedResume = {
+            ...serverData.resume,
+            content: {
+              ...((serverData.resume.content ?? {}) as Record<
+                string,
+                unknown
+              >),
+              experiences: normalizeExperiences(
+                ((serverData.resume.content ?? {}) as Record<string, unknown>)
+                  .experiences as never[] ?? [],
+              ),
+            },
+          } as never;
+          const loadedAdapted = (
+            (serverData.adaptedResumes as never[]) ?? []
+          ).map((adapted) => {
+            const raw = adapted as unknown as Record<string, unknown>;
+            const tailored = (raw.tailoredContent ?? {}) as Record<
+              string,
+              unknown
+            >;
+            return {
+              ...raw,
+              tailoredContent: {
+                ...tailored,
+                experiences: normalizeExperiences(
+                  (tailored.experiences as never[] | undefined) ?? [],
+                ),
+              },
+            };
+          }) as never;
           replaceState({
-            resume: serverData.resume as never,
+            resume: loadedResume,
             analysis: null,
-            adaptedResumes: serverData.adaptedResumes as never,
+            adaptedResumes: loadedAdapted,
             coverLetters: serverData.coverLetters as never,
             applications: serverData.applications as never,
             savedJobs: state.savedJobs,
@@ -267,7 +303,7 @@ export function App() {
     [],
   );
 
-  const handleOpenImport = (mode: 'pdf' | 'paste' = 'pdf') => {
+  const handleOpenImport = (mode: 'pdf' | 'paste' | 'linkedin' = 'pdf') => {
     setImportMode(mode);
     setImportOpen(true);
   };
@@ -892,8 +928,29 @@ export function App() {
         open={importOpen}
         initialMode={importMode}
         aiSettings={state.aiSettings}
+        currentContact={state.resume.contact}
+        currentContent={state.resume.content}
         onClose={() => setImportOpen(false)}
         onUseSample={handleUseSample}
+        onMerged={({ contact, content, report }) => {
+          setResume((prev) => ({
+            ...prev,
+            contact,
+            content,
+          }));
+          setAnalysis(null);
+          setActiveTab('curriculo');
+          const addedCount =
+            report.addedExperiences.length +
+            report.addedSkills.length +
+            report.addedEducation.length;
+          notify(
+            'success',
+            addedCount > 0
+              ? `LinkedIn importado: ${addedCount} ${addedCount === 1 ? 'item novo' : 'itens novos'} no seu currículo. Confira o que foi adicionado e o que ainda falta.`
+              : 'LinkedIn importado: seu currículo já tinha tudo — nada foi duplicado.',
+          );
+        }}
         onImported={({ contact, content }) => {
           setResume((prev) => ({
             ...prev,
