@@ -40,37 +40,66 @@ import type { AppTab } from '../hooks/useAppState';
 export interface TourStep {
   title: string;
   body: string;
-  /** Aba mostrada por trás do pop-up enquanto o passo está ativo. */
+  /** Aba mostrada enquanto o passo está ativo. */
   tab: AppTab;
   icon: LucideIcon;
+  /** id do elemento real que o passo destaca com o holofote. */
+  targetId: string;
+  /** id de reserva quando o alvo principal ainda não existe na tela. */
+  fallbackTargetId?: string;
+  /** Texto usado quando o passo cai no alvo reserva. */
+  fallbackBody?: string;
 }
 
 export const TOUR_STEPS: TourStep[] = [
   {
     title: 'Seu currículo base',
-    body: 'Tudo começa no Currículo: envie seu PDF ou cole o texto e a IA organiza tudo sozinha. É a base de todo o resto.',
+    body: 'É aqui que você envia seu currículo: toque em Importar PDF / texto e escolha o PDF. A IA organiza tudo sozinha — é a base de todo o resto.',
     tab: 'curriculo',
     icon: FileText,
+    targetId: 'btn-enviar-curriculo',
   },
   {
     title: 'Gerar currículo com IA',
-    body: 'Depois, toque no botão azul “Gerar currículo com IA” e informe só o cargo. A IA cria uma versão sob medida para a vaga — sem você editar nada.',
+    body: 'É aqui: toque no botão azul Gerar currículo com IA e informe só o cargo. A IA cria a versão sob medida para a vaga — sem você editar nada.',
     tab: 'adaptar',
     icon: Wand2,
+    targetId: 'btn-gerar-curriculo-ia',
   },
   {
     title: 'Achar vagas',
-    body: 'Em Vagas você busca vagas reais, vê o quanto combinam com você e adapta o currículo em 1 clique.',
+    body: 'É aqui que você busca vagas: digite o cargo nesta busca e veja o quanto cada vaga combina com você. Dá para adaptar o currículo em 1 clique.',
     tab: 'vagas',
     icon: Search,
+    targetId: 'jobs-query-input',
   },
   {
     title: 'Baixar o PDF pronto',
-    body: 'A versão adaptada fica em Adaptar, pronta para baixar em PDF e enviar. Suas candidaturas ficam salvas em Candidaturas.',
+    body: 'É aqui que você baixa o PDF pronto: toque em Baixar PDF e envie a versão adaptada. Suas candidaturas ficam salvas em Candidaturas.',
     tab: 'adaptar',
     icon: Download,
+    targetId: 'btn-baixar-pdf-adaptado',
+    fallbackTargetId: 'btn-gerar-curriculo-ia',
+    fallbackBody:
+      'Você ainda não tem uma versão adaptada — então é aqui que tudo começa: toque em Gerar currículo com IA. Depois que gerar, o botão Baixar PDF aparece neste mesmo lugar.',
   },
 ];
+
+/**
+ * Resolve qual elemento o passo do tour deve destacar: o alvo principal
+ * quando ele existe na tela, senão o alvo reserva, senão nenhum.
+ * Recebe `exists` como parâmetro para ser testável sem navegador.
+ */
+export function resolveTourTarget(
+  step: TourStep,
+  exists: (id: string) => boolean,
+): { id: string; fallback: boolean } | null {
+  if (exists(step.targetId)) return { id: step.targetId, fallback: false };
+  if (step.fallbackTargetId && exists(step.fallbackTargetId)) {
+    return { id: step.fallbackTargetId, fallback: true };
+  }
+  return null;
+}
 
 export const TOUR_SEEN_KEY = 'vc-tour-seen-v1';
 

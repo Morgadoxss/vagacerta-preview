@@ -532,6 +532,7 @@ export function AdaptPage({
 
           <button
             type="button"
+            id="btn-gerar-curriculo-ia"
             onClick={handleGenerate}
             disabled={
               generating ||

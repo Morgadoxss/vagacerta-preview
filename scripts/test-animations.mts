@@ -59,9 +59,10 @@ check('sem zoom lento / Ken Burns', !/ken-?burns|scale\(1\.[2-9]|zoom/i.test(css
 const slowDurations = [...cssNoComments.matchAll(/animation:[^;]*?(\d+(?:\.\d+)?)s/g)]
   .map((m) => parseFloat(m[1]))
   .filter((d) => d > 0.6);
-// O brilho do CTA (2.6s) e o shimmer (1.4s) são loops suaves contínuos
-// (sombra e brilho deslizante), não durações de entrada; ambos são
-// permitidos e verificados à parte. Entradas são ≤ 0,6s.
+// O brilho do CTA (2.6s), o shimmer (1.4s) e o pulso do holofote do
+// tour (1.6s) são loops suaves contínuos (sombra e brilho deslizante),
+// não durações de entrada; todos são permitidos e verificados à
+// parte. Entradas são ≤ 0,6s.
 const entryDurations = [...cssNoComments.matchAll(/animation: (?:page-in|stagger-in|drawer-in|overlay-in|toast-in|auth-mode-in)[^;]*?(\d+(?:\.\d+)?)s/g)]
   .map((m) => parseFloat(m[1]));
 check(
@@ -70,9 +71,14 @@ check(
   `entradas: ${entryDurations.join(', ')}s`,
 );
 check(
-  'acima de 0,6s só os loops suaves (glow do CTA 2.6s, shimmer 1.4s)',
-  slowDurations.every((d) => d === 2.6 || d === 1.4),
+  'acima de 0,6s só os loops suaves (glow do CTA 2.6s, shimmer 1.4s, pulso do tour 1.6s)',
+  slowDurations.every((d) => d === 2.6 || d === 1.4 || d === 1.6),
   `durações > 0,6s: ${slowDurations.join(', ') || 'nenhuma'}s`,
+);
+check(
+  'tour-pulse é só sombra (sem transform/scale), como o cta-glow',
+  /@keyframes tour-pulse[\s\S]*?box-shadow/.test(css) &&
+    !/@keyframes tour-pulse[\s\S]*?transform/.test(css.split('@keyframes tour-pulse')[1]?.split('@keyframes')[0] ?? ''),
 );
 check(
   'cta-glow é só sombra (sem transform/scale)',

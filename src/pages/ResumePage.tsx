@@ -330,6 +330,7 @@ export function ResumePage({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            id="btn-enviar-curriculo"
             onClick={() => onOpenImport('pdf')}
             className="btn-secondary"
           >

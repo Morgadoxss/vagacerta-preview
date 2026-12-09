@@ -15,6 +15,7 @@ import {
   filterSearchItems,
   hasSeenTour,
   markTourSeen,
+  resolveTourTarget,
   tourSeenKey,
 } from '../src/utils/onboarding';
 
@@ -115,6 +116,71 @@ check(
   helpModal.includes('role="dialog"') &&
     helpModal.includes(`e.key === 'Escape'`) &&
     helpModal.includes('Entendi'),
+);
+
+// ---------------------------------------------------------------------------
+// Parte 1D: tour com holofote (tooltip pequeno ancorado no lugar real)
+// ---------------------------------------------------------------------------
+const tourTargets: Array<[string, string]> = [
+  ['src/pages/ResumePage.tsx', 'btn-enviar-curriculo'],
+  ['src/pages/AdaptPage.tsx', 'btn-gerar-curriculo-ia'],
+  ['src/pages/JobsPage.tsx', 'jobs-query-input'],
+  ['src/pages/AdaptPage.tsx', 'btn-baixar-pdf-adaptado'],
+];
+for (const [file, id] of tourTargets) {
+  check(
+    `alvo do tour '${id}' existe de verdade em ${file.split('/').pop()}`,
+    read(file).includes(`id="${id}"`),
+    id,
+  );
+}
+check(
+  'cada passo do tour aponta para um elemento real (targetId)',
+  TOUR_STEPS.every((s) => typeof s.targetId === 'string' && s.targetId.length > 0) &&
+    TOUR_STEPS.map((s) => s.targetId).join(',') ===
+      'btn-enviar-curriculo,btn-gerar-curriculo-ia,jobs-query-input,btn-baixar-pdf-adaptado',
+);
+check(
+  'passo do PDF tem alvo reserva (gerar IA) e texto próprio para ele',
+  TOUR_STEPS[3].fallbackTargetId === 'btn-gerar-curriculo-ia' &&
+    typeof TOUR_STEPS[3].fallbackBody === 'string' &&
+    TOUR_STEPS[3].fallbackBody.length > 20,
+);
+check(
+  'textos do tour enfatizam o lugar ("É aqui...") em todos os passos',
+  TOUR_STEPS.every((s) => s.body.startsWith('É aqui')),
+);
+check(
+  'tour usa holofote: recorte sobre o alvo, rola até ele e descreve o alvo',
+  tour.includes('tour-cutout') &&
+    tour.includes('getBoundingClientRect') &&
+    tour.includes('scrollIntoView') &&
+    tour.includes(`aria-describedby', 'tour-tooltip`) &&
+    !tour.includes('items-center justify-center bg-black/45'),
+);
+check(
+  'tooltip do tour é pequeno e ancorado (embaixo/acima do alvo, encaixe em baixo no celular)',
+  tour.includes(`'below'`) &&
+    tour.includes(`'above'`) &&
+    tour.includes(`'dock'`) &&
+    tour.includes('clamp(12px') &&
+    tour.includes('safe-area-inset-bottom'),
+);
+const css = read('src/index.css');
+check(
+  'CSS tem o holofote com pulso (tour-pulse) e o tooltip',
+  css.includes('@keyframes tour-pulse') &&
+    css.includes('.tour-cutout') &&
+    css.includes('.tooltip-in') &&
+    css.includes('prefers-reduced-motion'),
+);
+check(
+  'ajuda virou tooltip pequeno ancorado no botão "?" (sem modal central)',
+  helpModal.includes('anchorRect') &&
+    helpModal.includes('getBoundingClientRect') &&
+    helpModal.includes('Entendi') &&
+    helpModal.includes(`e.key === 'Escape'`) &&
+    !helpModal.includes('items-center justify-center bg-black/45'),
 );
 
 // ---------------------------------------------------------------------------
@@ -287,6 +353,36 @@ check(
   'outra conta ainda vê o tour (chave separada por conta)',
   !hasSeenTour('user:456', store) &&
     tourSeenKey('user:123') !== tourSeenKey('user:456'),
+);
+
+// ---------------------------------------------------------------------------
+// Parte 2D: resolução do alvo do tour (lógica de verdade)
+// ---------------------------------------------------------------------------
+const stepPdf = TOUR_STEPS[3];
+check(
+  'alvo principal existe → usa o principal, sem reserva',
+  (() => {
+    const r = resolveTourTarget(stepPdf, () => true);
+    return r?.id === 'btn-baixar-pdf-adaptado' && r.fallback === false;
+  })(),
+);
+check(
+  'alvo principal falta → cai no reserva e marca fallback',
+  (() => {
+    const r = resolveTourTarget(
+      stepPdf,
+      (id) => id === 'btn-gerar-curriculo-ia',
+    );
+    return r?.id === 'btn-gerar-curriculo-ia' && r.fallback === true;
+  })(),
+);
+check(
+  'nem principal nem reserva existem → nenhum alvo (nunca aponta para o nada)',
+  resolveTourTarget(stepPdf, () => false) === null,
+);
+check(
+  'passo sem reserva e sem alvo principal → nenhum alvo',
+  resolveTourTarget(TOUR_STEPS[0], () => false) === null,
 );
 
 const failed = results.filter((r) => !r.ok);

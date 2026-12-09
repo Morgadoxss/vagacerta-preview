@@ -318,6 +318,51 @@
   animation: toast-in 0.25s ease-out both;
 }
 
+/* Holofote do tour: recorte transparente sobre o alvo com anel laranja
+   pulsante; a sombra gigante escurece todo o resto da tela. O alvo fica
+   visível pelo recorte — sem precisar de z-index nele (evita briga com
+   o stacking context da animação page-in). */
+@keyframes tour-pulse {
+  0% {
+    box-shadow:
+      0 0 0 3px #f97316,
+      0 0 0 8px rgba(249, 115, 22, 0.35),
+      0 0 0 9999px rgba(0, 0, 0, 0.6);
+  }
+  70% {
+    box-shadow:
+      0 0 0 3px #f97316,
+      0 0 0 16px rgba(249, 115, 22, 0),
+      0 0 0 9999px rgba(0, 0, 0, 0.6);
+  }
+  100% {
+    box-shadow:
+      0 0 0 3px #f97316,
+      0 0 0 8px rgba(249, 115, 22, 0),
+      0 0 0 9999px rgba(0, 0, 0, 0.6);
+  }
+}
+
+.tour-cutout {
+  animation: tour-pulse 1.6s ease-out infinite;
+}
+
+/* Tooltip do tour e da ajuda: entra com um leve deslize. */
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tooltip-in {
+  animation: tooltip-in 0.2s ease-out both;
+}
+
 /* Acessibilidade: quem pede movimento reduzido não recebe animação. */
 @media (prefers-reduced-motion: reduce) {
   *,
