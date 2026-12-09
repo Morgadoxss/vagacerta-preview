@@ -94,6 +94,20 @@ const MAX_PROXIMITY_KM = 150;
 const DEFAULT_RESULT_LIMIT = 40;
 const MAX_RESULT_LIMIT = 100;
 
+/**
+ * Termo efetivo da busca: com o filtro "Jovem Aprendiz" ligado, o termo
+ * "jovem aprendiz" vai junto na busca às fontes. Só filtrar a lista não
+ * basta, porque quase nenhuma fonte informa o tipo de contrato (no feed
+ * geral, de 238 vagas só 2 vinham marcadas como aprendiz); com o termo
+ * na busca, voltam ~150 vagas de aprendiz de verdade.
+ */
+function withContractTerm(term: string, filter: ContractFilter): string {
+  if (filter !== 'Jovem Aprendiz') return term;
+  const t = term.trim();
+  if (/aprendiz/i.test(t)) return t;
+  return t ? `${t} jovem aprendiz` : 'jovem aprendiz';
+}
+
 type PcdFilter = 'todos' | 'pcd' | 'nao-pcd';
 type ContractFilter = '' | 'Estágio' | 'Jovem Aprendiz' | 'CLT';
 type ShiftFilter = '' | 'Diurno' | 'Matutino' | 'Vespertino' | 'Noturno';
@@ -198,6 +212,7 @@ export function JobsPage({
   const liveRef = useRef({
     query,
     location,
+    contractFilter,
     resultLimit,
     aiSettings,
     hasResumeContent,
@@ -208,6 +223,7 @@ export function JobsPage({
   liveRef.current = {
     query,
     location,
+    contractFilter,
     resultLimit,
     aiSettings,
     hasResumeContent,
@@ -240,13 +256,19 @@ export function JobsPage({
     searchTerm: string,
     searchLoc: string,
     limitOverride?: number,
+    contractOverride?: ContractFilter,
   ) => {
-    const cleanTerm = searchTerm.trim();
+    const typedTerm = searchTerm.trim();
     // Só 1 caractere é recusado; vazio = navegar (mais recentes de tudo).
-    if (cleanTerm.length === 1) {
+    if (typedTerm.length === 1) {
       onNotify('error', 'Digite um cargo ou área com pelo menos 2 letras.');
       return;
     }
+    // Com "Jovem Aprendiz" ligado, o termo vai junto na busca às fontes.
+    const cleanTerm = withContractTerm(
+      typedTerm,
+      contractOverride ?? contractFilter,
+    );
     // Aprende com a busca real desta conta (nunca com termo inventado).
     if (cleanTerm.length >= 2) {
       setSearchHistory(recordSearch(storageKey, cleanTerm));
@@ -309,6 +331,7 @@ export function JobsPage({
     const {
       query: q,
       location: loc,
+      contractFilter: liveContract,
       resultLimit: liveLimit,
       aiSettings: settings,
       hasResumeContent: hasResume,
@@ -316,9 +339,12 @@ export function JobsPage({
       alerts: liveAlerts,
       onNotify: notify,
     } = liveRef.current;
-    const cleanTerm = q.trim();
+    const typedTerm = q.trim();
+    // A busca com "Jovem Aprendiz" ligado leva o termo junto, senão a
+    // atualização automática voltaria o feed geral a cada 60 segundos.
+    const cleanTerm = withContractTerm(typedTerm, liveContract);
     // Busca vazia também renova (feed de mais recentes); só 1 letra não.
-    if (cleanTerm.length === 1) return;
+    if (typedTerm.length === 1) return;
     refreshingRef.current = true;
     setRefreshing(true);
     try {
@@ -518,11 +544,33 @@ export function JobsPage({
     proximityKm < MAX_PROXIMITY_KM;
 
   const clearQuickFilters = () => {
+    const wasApprentice = contractFilter === 'Jovem Aprendiz';
     setPcdFilter('todos');
     setContractFilter('');
     setShiftFilter('');
     setWorkModeFilter('');
     setProximityKm(MAX_PROXIMITY_KM);
+    // Saindo de "Jovem Aprendiz", volta o feed geral (a busca estava com
+    // o termo "jovem aprendiz" junto).
+    if (wasApprentice) {
+      void executeSearch(query, location, undefined, '');
+    }
+  };
+
+  /**
+   * Troca o filtro de contrato (chips rápidos e cartão de Filtros).
+   * Ligar ou desligar "Jovem Aprendiz" refaz a busca, porque o termo
+   * "jovem aprendiz" vai junto na busca às fontes; os outros filtros
+   * só refiltram a lista que já está na tela.
+   */
+  const handleContractFilter = (value: ContractFilter) => {
+    const next: ContractFilter = contractFilter === value ? '' : value;
+    const touchesApprentice =
+      contractFilter === 'Jovem Aprendiz' || next === 'Jovem Aprendiz';
+    setContractFilter(next);
+    if (touchesApprentice) {
+      void executeSearch(query, location, undefined, next);
+    }
   };
 
   const visibleJobs = useMemo(() => {
@@ -565,10 +613,14 @@ export function JobsPage({
       // contrário do filtro; vagas sem essa informação continuam na lista,
       // porque a maioria das fontes não informa esses dados. (PCD continua
       // estrito: só entram vagas marcadas como PCD.)
+      // Exceção: "Jovem Aprendiz" é estrito — o termo já vai na busca às
+      // fontes, então a lista é de vagas de aprendiz; mostrar vaga sem
+      // essa marca seria mostrar vaga que não é de aprendiz.
       const matchContract =
         !contractFilter ||
-        !job.contractType ||
-        job.contractType === contractFilter;
+        (contractFilter === 'Jovem Aprendiz'
+          ? job.contractType === 'Jovem Aprendiz'
+          : !job.contractType || job.contractType === contractFilter);
       const matchShift =
         !shiftFilter || !job.shift || job.shift === shiftFilter;
       // Recência: vagas com data conhecida e mais de 3 meses não aparecem
@@ -891,17 +943,19 @@ export function JobsPage({
           </FilterChip>
           <FilterChip
             active={contractFilter === 'Estágio'}
-            onClick={() =>
-              setContractFilter(contractFilter === 'Estágio' ? '' : 'Estágio')
-            }
+            onClick={() => handleContractFilter('Estágio')}
           >
             Estágio
           </FilterChip>
           <FilterChip
+            active={contractFilter === 'Jovem Aprendiz'}
+            onClick={() => handleContractFilter('Jovem Aprendiz')}
+          >
+            Jovem Aprendiz
+          </FilterChip>
+          <FilterChip
             active={contractFilter === 'CLT'}
-            onClick={() =>
-              setContractFilter(contractFilter === 'CLT' ? '' : 'CLT')
-            }
+            onClick={() => handleContractFilter('CLT')}
           >
             CLT
           </FilterChip>
@@ -1174,25 +1228,25 @@ export function JobsPage({
                 <span className="w-20 shrink-0 text-xs font-medium text-muted">Contrato</span>
                 <FilterChip
                   active={contractFilter === ''}
-                  onClick={() => setContractFilter('')}
+                  onClick={() => handleContractFilter('')}
                 >
                   Todos
                 </FilterChip>
                 <FilterChip
                   active={contractFilter === 'Estágio'}
-                  onClick={() => setContractFilter('Estágio')}
+                  onClick={() => handleContractFilter('Estágio')}
                 >
                   Estágio
                 </FilterChip>
                 <FilterChip
                   active={contractFilter === 'Jovem Aprendiz'}
-                  onClick={() => setContractFilter('Jovem Aprendiz')}
+                  onClick={() => handleContractFilter('Jovem Aprendiz')}
                 >
                   Jovem Aprendiz
                 </FilterChip>
                 <FilterChip
                   active={contractFilter === 'CLT'}
-                  onClick={() => setContractFilter('CLT')}
+                  onClick={() => handleContractFilter('CLT')}
                 >
                   CLT
                 </FilterChip>
