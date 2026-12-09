@@ -14,7 +14,13 @@ export type TemplateId =
   | 'moderno'
   | 'classico'
   | 'compacto'
-  | 'minimalista';
+  | 'minimalista'
+  | 'aprendiz'
+  | 'ats'
+  | 'vitrine'
+  | 'trilha'
+  | 'sereno'
+  | 'painel';
 
 export type AccentPresetId =
   | 'azul'

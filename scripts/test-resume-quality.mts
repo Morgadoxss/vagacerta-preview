@@ -232,12 +232,15 @@ check(
 );
 
 console.log('\n== 5. Sanitização do adaptado (modelo Gemini) ==');
+const nadirOriginal = parsed.content.experiences.find(
+  (e) => e.company === 'Nadir',
+);
 const poisoned = sanitizeAdaptedContent(parsed.content, {
   tailoredSummary: 'Resumo reescrito.',
   tailoredSkills: ['Python', 'Trabalho em equipe para a eficiência do serviço'],
   tailoredExperiences: [
     {
-      id: parsed.content.experiences[0].id,
+      id: nadirOriginal?.id ?? parsed.content.experiences[0].id,
       role: 'Gerente de Projetos',
       company: 'Empresa Inventada',
       location: 'São Paulo',
@@ -248,11 +251,12 @@ const poisoned = sanitizeAdaptedContent(parsed.content, {
     },
   ],
 });
+const nadirPoisoned = poisoned.experiences.find((e) => e.company === 'Nadir');
 check(
   'cargo/empresa do modelo descartados, originais mantidos',
-  poisoned.experiences[0].role === 'Assistente administrativo' &&
-    poisoned.experiences[0].company === 'Nadir',
-  `${poisoned.experiences[0].role} @ ${poisoned.experiences[0].company}`,
+  nadirPoisoned?.role === 'Assistente administrativo' &&
+    nadirPoisoned?.company === 'Nadir',
+  `${nadirPoisoned?.role} @ ${nadirPoisoned?.company}`,
 );
 check(
   'habilidade inventada (Python) descartada',

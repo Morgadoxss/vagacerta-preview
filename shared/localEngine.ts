@@ -14,6 +14,7 @@ import {
 } from './types.js';
 import { CITY_COORDS, STATE_UF } from './jobFilters.js';
 import { sanitizeParsedContact } from './contactUtils.js';
+import { isPlaceholderEduText } from './educationUtils.js';
 import {
   analyzeResumeCompanies,
   extractRoleFromHeaderLine,
@@ -435,6 +436,99 @@ function splitTopLevelList(raw: string): string[] {
   return items;
 }
 
+/**
+ * Habilidades multi-palavras em pt-BR para reagrupar listas corridas
+ * ("Excel Pacote Office Organização ..." → "Excel", "Pacote Office",
+ * "Organização", ...). Comparação normalizada, sem acento.
+ */
+const MULTIWORD_SKILL_PHRASES: string[][] = [
+  ['pacote', 'office'],
+  ['power', 'bi'],
+  ['microsoft', 'excel'],
+  ['microsoft', 'word'],
+  ['microsoft', 'powerpoint'],
+  ['microsoft', 'teams'],
+  ['trabalho', 'em', 'equipe'],
+  ['atendimento', 'ao', 'cliente'],
+  ['atendimento', 'a', 'clientes'],
+  ['atendimento', 'ao', 'publico'],
+  ['comunicacao', 'interpessoal'],
+  ['resolucao', 'de', 'problemas'],
+  ['gestao', 'de', 'tempo'],
+  ['controle', 'de', 'estoque'],
+  ['controle', 'de', 'qualidade'],
+  ['excel', 'basico'],
+  ['excel', 'intermediario'],
+  ['excel', 'avancado'],
+  ['ingles', 'basico'],
+  ['ingles', 'intermediario'],
+  ['ingles', 'avancado'],
+  ['ingles', 'fluente'],
+  ['espanhol', 'basico'],
+  ['espanhol', 'intermediario'],
+  ['espanhol', 'avancado'],
+];
+
+/** Conectivos minúsculos que denunciam frase legítima, não lista corrida. */
+const RUN_ON_SKILL_CONNECTIVES = new Set([
+  'de', 'em', 'para', 'com', 'e', 'na', 'no', 'nas', 'nos', 'do', 'da',
+  'dos', 'das', 'a', 'o', 'as', 'os', 'por', 'ao', 'que', 'se',
+]);
+
+/**
+ * Lista corrida de habilidades sem separadores ("Excel Pacote Office
+ * Organização Pedidos Atendimento ..."): 3+ palavras, 80%+ começando
+ * com maiúscula e sem conectivos minúsculos — frases legítimas como
+ * "Rapidez e eficiência na tomada de decisões" têm conectivos ("e",
+ * "na", "de") e ficam intactas. Divide em palavras e reagrupa com o
+ * dicionário de habilidades multi-palavras. Devolve null quando não é
+ * uma lista corrida. Também serve para não promover uma lista corrida
+ * a headline: uma lista de habilidades não é um título.
+ */
+function splitRunOnSkillList(value: string): string[] | null {
+  const words = value.split(/\s+/).filter(Boolean);
+  if (words.length < 3) return null;
+  if (
+    words.some(
+      (w) =>
+        w === w.toLowerCase() &&
+        RUN_ON_SKILL_CONNECTIVES.has(normalizeText(w)),
+    )
+  ) {
+    return null;
+  }
+  const capitalized = words.filter((w) => /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(w)).length;
+  if (capitalized / words.length < 0.8) return null;
+  const minor = new Set(['ao', 'a', 'em', 'de', 'do', 'da', 'dos', 'das']);
+  const titleCasePhrase = (ws: string[]): string =>
+    ws
+      .map((w, idx) => {
+        if (idx > 0 && minor.has(normalizeText(w))) return w.toLowerCase();
+        return w.charAt(0).toUpperCase() + w.slice(1);
+      })
+      .join(' ');
+  const out: string[] = [];
+  let i = 0;
+  while (i < words.length) {
+    let matched: string[] | null = null;
+    for (const phrase of MULTIWORD_SKILL_PHRASES) {
+      if (phrase.length > words.length - i) continue;
+      const slice = words.slice(i, i + phrase.length);
+      if (slice.every((w, idx) => normalizeText(w) === phrase[idx])) {
+        if (!matched || phrase.length > matched.length) matched = slice;
+      }
+    }
+    if (matched) {
+      out.push(titleCasePhrase(matched));
+      i += matched.length;
+    } else {
+      out.push(words[i]);
+      i += 1;
+    }
+  }
+  return out;
+}
+
 /** Palavras que nunca fazem parte de um nome próprio: rótulos e dados pessoais. */
 const NAME_BLOCKLIST = new Set([
   'idade', 'perfil', 'brasileiro', 'brasileira', 'solteiro', 'solteira',
@@ -499,9 +593,9 @@ function cleanEduField(value: string | undefined): string {
   return v;
 }
 
-/** Linha que é só um período ("08/2022 - 07/2024", "08/2024 - em andamento"). */
+/** Linha que é só um período ("08/2022 - 07/2024", "08/2024 - em andamento", "Out/2025 - Jan/2026"). */
 const DATE_RANGE_ONLY =
-  /^\s*(?:\d{2}\/\d{4}|\d{4})\s*[-–]\s*(?:\d{2}\/\d{4}|\d{4}|atual|presente|em andamento|cursando)\s*$/i;
+  /^\s*(?:\d{2}\/\d{4}|\d{4}|[A-Za-zÀ-ú]{3,9}[/\s]+\d{4})\s*[-–]\s*(?:\d{2}\/\d{4}|\d{4}|[A-Za-zÀ-ú]{3,9}[/\s]+\d{4}|atual|presente|em andamento|cursando)\s*$/i;
 
 /** Extrai início/fim de um período ("08/2022 - 07/2024", "2022 - atual"). */
 /** Mês por nome (inglês do PDF exportado pelo LinkedIn e português). */
@@ -531,9 +625,11 @@ function parseDateRange(line: string): { start: string; end: string; raw: string
   );
   if (m) return { start: m[1], end: m[2], raw: m[0] };
   // "Aug 2022 - Jul 2024" / "Jan 2025 - Present" (exportação do LinkedIn)
-  // e "ago 2022 - jul 2024": mês por nome vira MM/AAAA.
+  // e "ago 2022 - jul 2024": mês por nome vira MM/AAAA. O mês por nome
+  // também aceita barra entre mês e ano ("Out/2025 - Jan/2026",
+  // "Mai/2026 - Out/2026", "Jul/2024 - Jan/2025").
   const mm = line.match(
-    /([A-Za-zÀ-ú]{3,9})\s+(\d{4})\s*[-–]\s*(?:([A-Za-zÀ-ú]{3,9})\s+)?(\d{4}|present|atual|presente|em andamento|cursando)/i,
+    /([A-Za-zÀ-ú]{3,9})[/\s]+(\d{4})\s*[-–]\s*(?:([A-Za-zÀ-ú]{3,9})[/\s]+)?(\d{4}|present|atual|presente|em andamento|cursando)/i,
   );
   if (mm) {
     const startMonth = monthNameToNumber(mm[1]);
@@ -721,6 +817,37 @@ export function parseResumeLocally(rawText: string): {
       line.replace(/[:\-–]+$/, '').trim(),
     );
 
+  /**
+   * Linha de objetivo no cabeçalho ("- Busco oportunidade como Jovem
+   * Aprendiz/Estagiário"): é o objetivo declarado pelo candidato, nunca
+   * headline. Sem ela, a linha virava o título do currículo e o objetivo
+   * ficava vazio.
+   */
+  const OBJECTIVE_HEADER_LINE =
+    /^(?:[-•●*]\s*)?(busco|em busca de|procuro|buscando|objetivo\s*:|quero (uma )?oportunidade|desejo atuar|disponível para|disponivel para)/i;
+
+  /**
+   * Extrai o objetivo de uma linha do cabeçalho: tira o marcador inicial
+   * e descarta eventuais fragmentos de contato grudados na mesma linha
+   * (segmentos com @, telefone ou cidade/UF, separados por "|").
+   */
+  const extractObjectiveFromHeaderLine = (line: string): string => {
+    const stripped = stripBulletMarker(line);
+    return stripped
+      .split('|')
+      .map((s) => s.trim())
+      .filter(
+        (seg) =>
+          seg &&
+          !seg.includes('@') &&
+          !/\(?\d{2}\)?\s*\d{4,5}[-\s]?\d{4}/.test(seg) &&
+          !ufSuffixPattern.test(seg),
+      )
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
   // Nome: só a primeira linha do cabeçalho que parece nome próprio.
   // Rótulos ("Idade", "Perfil") e dados pessoais ("15 anos · Brasileiro,
   // Solteiro") nunca são nome. Sem candidato confiável, fica vazio.
@@ -740,7 +867,10 @@ export function parseResumeLocally(rawText: string): {
 
   // Título/área: a primeira linha do cabeçalho que não é nome, contato,
   // cabeçalho de seção ("Histórico profissional") nem período. Em
-  // "Empresa - Cargo", fica só o cargo.
+  // "Empresa - Cargo", fica só o cargo. Linhas de objetivo ("Busco
+  // oportunidade como...") nunca são headline — são o objetivo. Linhas
+  // terminadas com ponto são frases (resumo/tópicos), não título, e
+  // listas corridas de habilidades também não são título.
   const rawSecondCandidateHeadline =
     lines.find(
       (line) =>
@@ -750,6 +880,9 @@ export function parseResumeLocally(rawText: string): {
         !isMetadataOrContactLine(line) &&
         !isGenericHeading(line) &&
         !isPersonalDataLine(line) &&
+        !OBJECTIVE_HEADER_LINE.test(line) &&
+        !/\.\s*$/.test(line) &&
+        !splitRunOnSkillList(line) &&
         !DATE_RANGE_ONLY.test(line) &&
         !/^(?:hist[óo]rico|forma[çc][ãa]o|experi[êe]ncia|habilidades|compet[êe]ncias|resumo|objetivo|perfil|contato|idiomas|certifica[çc][õo]es|cursos|educa[çc][ãa]o)\b/i.test(
           line.replace(/[:\-–]+$/, '').trim(),
@@ -759,7 +892,7 @@ export function parseResumeLocally(rawText: string): {
         ),
     ) ?? '';
   const secondCandidateHeadline = rawSecondCandidateHeadline
-    ? extractRoleFromHeaderLine(rawSecondCandidateHeadline)
+    ? extractRoleFromHeaderLine(stripBulletMarker(rawSecondCandidateHeadline))
     : '';
 
   const sectionHeaders = {
@@ -834,7 +967,18 @@ export function parseResumeLocally(rawText: string): {
       .replace(/\s+/g, ' ')
       .trim();
 
-  const objective = cleanDeclaredText(buckets.objective);
+  const objectiveFromBucket = cleanDeclaredText(buckets.objective);
+  // Sem seção de objetivo: uma linha de objetivo no cabeçalho ("- Busco
+  // oportunidade como Jovem Aprendiz/Estagiário") É o objetivo — nunca
+  // headline e nunca resumo.
+  const headerObjectiveLine = objectiveFromBucket
+    ? ''
+    : (buckets.header.find((l) => OBJECTIVE_HEADER_LINE.test(l)) ?? '');
+  const objective =
+    objectiveFromBucket ||
+    (headerObjectiveLine
+      ? extractObjectiveFromHeaderLine(headerObjectiveLine)
+      : '');
 
   let summary = cleanDeclaredText(buckets.summary);
   if (!summary && buckets.header.length > 2) {
@@ -843,7 +987,8 @@ export function parseResumeLocally(rawText: string): {
       .filter(
         (l) =>
           l.length > 35 &&
-          !isMetadataOrContactLine(l),
+          !isMetadataOrContactLine(l) &&
+          !OBJECTIVE_HEADER_LINE.test(l),
       );
     summary = narrativeLines.slice(0, 3).join(' ');
   }
@@ -1038,35 +1183,117 @@ export function parseResumeLocally(rawText: string): {
         /^(?:conclu[íi]d|em andamento|cursando|trancad)/i.test(l),
       );
       if (hasMultiLineGroups) {
-        let pending: string[] = [];
-        for (const line of buckets.education) {
-          pending.push(line);
-          if (/(?:conclu[íi]d|em andamento|cursando|trancad|\d{4})/i.test(line) && pending.length >= 2) {
-            const period = pending[pending.length - 1];
-            // Grupo de 3+ linhas: [instituição, curso, ..., período].
-            // Grupo de 2 linhas: [curso, período] — instituição desconhecida.
-            const institution =
-              pending.length >= 3 ? cleanEduField(pending[0]) : '';
-            const degree = cleanEduField(
-              pending.length >= 3 ? pending.slice(1, -1).join(' · ') : pending[0],
-            );
-            education.push({
-              id: makeId('edu', education.length + 1),
-              degree,
-              institution,
-              period,
-            });
-            pending = [];
+        // Grupo sensível a marcadores e a campos: cada linha é classificada
+        // em grau/instituição/período, e uma linha começando com "- " ou
+        // "• " abre um item novo (descarrega o grupo pendente antes).
+        // "Período: Manhã" / "Turno:" é turno de aula, não formação —
+        // descartado. Uma linha terminando com ano contribui o ano como
+        // período e o resto como grau ("Pacote Office 2025" → grau
+        // "Pacote Office", período "2025").
+        const SCHOOL_WORDS =
+          /universidade|faculdade|escola|instituto|senai|senac|col[ée]gio|fatec|etec|centro\s+universit[áa]rio|unip|unopar|est[áa]cio|anhanguera|guarda|ex[ée]rcito/i;
+        type EduField = 'degree' | 'institution' | 'period' | 'discard';
+        const classifyEduLine = (
+          rawLine: string,
+        ): { field: EduField; value: string; extraPeriod?: string } => {
+          const clean = stripBulletMarker(rawLine);
+          if (/^(?:per[ií]odo|turno)\s*:/i.test(clean)) {
+            return { field: 'discard', value: '' };
           }
-        }
-        if (pending.length > 0) {
+          if (/^\d{4}$/.test(clean) || DATE_RANGE_ONLY.test(clean)) {
+            return { field: 'period', value: clean };
+          }
+          if (
+            /^(?:conclu[íi]d[oa]|em andamento|cursando|trancad[oa]|formad[oa])\b/i.test(
+              clean,
+            )
+          ) {
+            return { field: 'period', value: clean };
+          }
+          if (SCHOOL_WORDS.test(clean) || isPlaceholderEduText(clean)) {
+            return { field: 'institution', value: clean };
+          }
+          const yearEnd = clean.match(/^(.*?)[\s,]+(\d{4})\.?$/);
+          if (yearEnd && yearEnd[1].trim().length >= 2) {
+            const rest = yearEnd[1].trim();
+            if (SCHOOL_WORDS.test(rest)) {
+              return {
+                field: 'institution',
+                value: rest,
+                extraPeriod: yearEnd[2],
+              };
+            }
+            if (
+              /^(?:conclu[íi]d[oa]|em andamento|cursando|trancad[oa]|formad[oa])\b/i.test(
+                rest,
+              )
+            ) {
+              return { field: 'period', value: clean };
+            }
+            return {
+              field: 'degree',
+              value: rest,
+              extraPeriod: yearEnd[2],
+            };
+          }
+          return { field: 'degree', value: clean };
+        };
+        let pending: {
+          degree: string[];
+          institution: string[];
+          period: string[];
+        } = { degree: [], institution: [], period: [] };
+        const flushPending = () => {
+          if (
+            pending.degree.length === 0 &&
+            pending.institution.length === 0 &&
+            pending.period.length === 0
+          ) {
+            return;
+          }
+          const degree = cleanEduField(pending.degree.join(' · '));
+          const institution = cleanEduField(pending.institution.join(' · '));
+          const period = pending.period.join(' ');
+          pending = { degree: [], institution: [], period: [] };
+          if (!degree && !institution) return;
           education.push({
             id: makeId('edu', education.length + 1),
-            degree: cleanEduField(pending[1] || pending[0]),
-            institution: pending[1] ? cleanEduField(pending[0]) : '',
-            period: pending[2] || '',
+            degree,
+            institution,
+            period,
           });
+        };
+        const addPeriod = (value: string) => {
+          if (!value) return;
+          const norm = normalizeText(value);
+          if (!pending.period.some((p) => normalizeText(p) === norm)) {
+            pending.period.push(value);
+          }
+        };
+        for (const line of buckets.education) {
+          const isBullet = /^[-•●*▪◦]\s/.test(line);
+          const cls = classifyEduLine(line);
+          if (cls.field === 'discard') continue;
+          if (isBullet) {
+            flushPending();
+          } else if (
+            cls.field === 'degree' &&
+            pending.degree.length > 0 &&
+            (pending.period.length > 0 || pending.institution.length > 0) &&
+            /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9]/.test(cls.value)
+          ) {
+            // Nova linha de grau com o grupo já completo (grau + período
+            // ou instituição): é outra formação, não continuação da
+            // anterior.
+            flushPending();
+          }
+          if (cls.field === 'degree') pending.degree.push(cls.value);
+          else if (cls.field === 'institution') {
+            pending.institution.push(cls.value);
+          } else if (cls.field === 'period') addPeriod(cls.value);
+          if (cls.extraPeriod) addPeriod(cls.extraPeriod);
         }
+        flushPending();
       } else {
         for (const [index, line] of buckets.education.slice(0, 6).entries()) {
           const parts = line.split(/\s*[|·\-–]\s*/).map((s) => s.trim()).filter(Boolean);
@@ -1140,12 +1367,15 @@ export function parseResumeLocally(rawText: string): {
           /(?:page|p[áa]gina)\s+\d+/i.test(clean) ||
           (firstCandidateName && normalizeText(clean).includes(normalizeText(firstCandidateName))) ||
           clean.includes('@');
-        if (
-          clean.length >= 2 &&
-          clean.length <= 72 &&
-          openCount === closeCount &&
-          !isPageJunk
-        ) {
+        if (clean.length < 2 || openCount !== closeCount || isPageJunk) {
+          continue;
+        }
+        // Lista corrida sem separadores ("Excel Pacote Office ..."): divide
+        // em habilidades antes do limite de 72 caracteres descartar tudo.
+        const runOn = splitRunOnSkillList(clean);
+        if (runOn) {
+          parsedSkills.push(...runOn);
+        } else if (clean.length <= 72) {
           parsedSkills.push(clean);
         }
       }

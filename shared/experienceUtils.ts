@@ -201,18 +201,95 @@ export function splitMergedExperiences(
 }
 
 /**
+ * Chave de ordenação cronológica: "MM/AAAA" ou "AAAA" viram mês absoluto;
+ * sem data válida vai para o fim (Number.NEGATIVE_INFINITY).
+ */
+function startDateSortKey(value: string | undefined): number {
+  const v = (value || '').trim();
+  const monthYear = v.match(/^(\d{2})\/(\d{4})$/);
+  if (monthYear) return Number(monthYear[2]) * 12 + Number(monthYear[1]);
+  const yearOnly = v.match(/^(\d{4})$/);
+  if (yearOnly) return Number(yearOnly[1]) * 12;
+  return Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * Tópico que é uma lista de tarefas separadas por vírgula ("A, B, C, D"):
+ * 3+ partes, cada uma com até 9 palavras e 60 caracteres, sem ". " interno
+ * (só o ponto final) — vira tópicos separados. Frases corridas com vírgulas
+ * ("Organização de documentos, armazenando adequadamente arquivos...")
+ * não passam (partes longas demais) e ficam intactas.
+ */
+function splitTaskListBullet(bullet: string): string[] {
+  const parts = bullet
+    .split(/,\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 3) return [bullet];
+  const cleaned = parts.map((p) => p.replace(/\.$/, '').trim());
+  const ok = cleaned.every((p) => {
+    if (!p) return false;
+    if (p.includes('.')) return false;
+    if (p.length > 60) return false;
+    if (p.split(/\s+/).length > 9) return false;
+    return true;
+  });
+  return ok ? cleaned : [bullet];
+}
+
+/**
+ * Chave de comparação de tópicos: normalizada e com o 's' final removido
+ * de palavras com mais de 3 letras — "Atendimentos a chamados" e
+ * "Atendimento a chamados" contam como um só tópico.
+ */
+function bulletDedupeKey(bullet: string): string {
+  return normalizeExpText(bullet)
+    .split(/\s+/)
+    .map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
+    .join(' ');
+}
+
+/** Divide tópicos-lista e elimina tópicos duplicados dentro da experiência. */
+function normalizeBullets(bullets: string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of bullets ?? []) {
+    const bullet = (raw || '').trim();
+    if (!bullet) continue;
+    for (const part of splitTaskListBullet(bullet)) {
+      const key = bulletDedupeKey(part);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(part);
+    }
+  }
+  return out;
+}
+
+/**
  * Normalização completa: reparte empresas juntadas, descarta itens
- * vazios e itens duplicados (mesma empresa + cargo). Usada na
- * importação, na adaptação e na exibição — os dados guardados não são
- * tocados aqui, só a lista devolvida.
+ * vazios e itens duplicados (mesma empresa + cargo), divide tópicos que
+ * são listas de tarefas, elimina tópicos duplicados e ordena em ordem
+ * cronológica reversa por data de início. Usada na importação, na
+ * adaptação e na exibição — os dados guardados não são tocados aqui,
+ * só a lista devolvida.
  */
 export function normalizeExperiences(
   experiences: ExperienceItem[],
 ): ExperienceItem[] {
   const split = splitMergedExperiences(experiences ?? []);
+  const withBullets = split.map((exp) => ({
+    ...exp,
+    bullets: normalizeBullets(exp.bullets),
+  }));
+  // Ordem cronológica reversa por data de início; sem data válida vai
+  // para o fim mantendo a ordem relativa (sort estável).
+  withBullets.sort(
+    (a, b) => startDateSortKey(b.startDate) - startDateSortKey(a.startDate),
+  );
   const seen = new Set<string>();
   const out: ExperienceItem[] = [];
-  for (const exp of split) {
+  for (const exp of withBullets) {
     const hasData = Boolean(
       (exp.company || '').trim() ||
         (exp.role || '').trim() ||

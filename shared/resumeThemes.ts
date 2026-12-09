@@ -34,7 +34,13 @@ export type TemplateLayoutKind =
   | 'accent-bar'
   | 'editorial-serif'
   | 'compact-grid'
-  | 'minimal-zen';
+  | 'minimal-zen'
+  | 'apprentice-focus'
+  | 'single-column-ats'
+  | 'showcase-hero'
+  | 'milestone-cards'
+  | 'soft-editorial'
+  | 'dashboard-panels';
 
 export type TemplateGroupFilter =
   | 'todos'
@@ -321,6 +327,60 @@ export const RESUME_TEMPLATES: ResumeTemplateMeta[] = [
     layoutKind: 'minimal-zen',
     recommendedFor: 'Pesquisa, Produto, Estratégia e Perfis Sêniores',
   },
+  {
+    id: 'aprendiz',
+    name: 'Primeiro Emprego',
+    category: 'Entrada & Aprendiz',
+    group: 'modernos',
+    tagline: 'Objetivo em destaque e formação em primeiro plano, feito para quem está começando.',
+    layoutKind: 'apprentice-focus',
+    recommendedFor: 'Jovem Aprendiz, Primeiro Emprego, Estágio',
+  },
+  {
+    id: 'ats',
+    name: 'ATS Clean',
+    category: 'Coluna Única ATS',
+    group: 'modernos',
+    tagline: 'Coluna única limpa, sem fundos coloridos, com máxima compatibilidade com sistemas ATS.',
+    layoutKind: 'single-column-ats',
+    recommendedFor: 'Portais ATS (Gupy, LinkedIn, Indeed) e triagens automáticas',
+  },
+  {
+    id: 'vitrine',
+    name: 'Vitrine Pro',
+    category: 'Cabeçalho Grande',
+    group: 'destaque',
+    tagline: 'Cabeçalho grande com nome e contato em linha e corpo em 2 colunas.',
+    layoutKind: 'showcase-hero',
+    recommendedFor: 'Comercial, Vendas, Atendimento e Perfis de Destaque',
+  },
+  {
+    id: 'trilha',
+    name: 'Trilha de Carreira',
+    category: 'Marcos Numerados',
+    group: 'modernos',
+    tagline: 'Cada experiência como um cartão numerado em sequência, contando a evolução da carreira.',
+    layoutKind: 'milestone-cards',
+    recommendedFor: 'Trajetórias em Evolução, Promoções Internas e Carreiras Longas',
+  },
+  {
+    id: 'sereno',
+    name: 'Sereno Editorial',
+    category: 'Editorial Suave',
+    group: 'classicos',
+    tagline: 'Regras finas, small caps, títulos serifados e tons suaves de leitura calma.',
+    layoutKind: 'soft-editorial',
+    recommendedFor: 'Jurídico, Educação, Saúde e Perfis Institucionais',
+  },
+  {
+    id: 'painel',
+    name: 'Painel Executivo',
+    category: 'Dashboard',
+    group: 'destaque',
+    tagline: 'Faixa superior escura com painéis organizados e chips de habilidades em destaque.',
+    layoutKind: 'dashboard-panels',
+    recommendedFor: 'Gestão, Liderança, Operações e Cargos Executivos',
+  },
 ];
 
 export function getAccentPreset(id?: string): AccentPreset {
@@ -356,6 +416,18 @@ export function recommendStyleForJob(
   const fullNorm = normalizeForMatch(
     `${job.title || ''} ${job.company || ''} ${job.description || ''}`
   );
+
+  // 0. Jovem Aprendiz, primeiro emprego e vagas de entrada — em primeiro
+  // lugar para nenhuma regra genérica engolir o termo (ex.: a regra 1
+  // casa 'producao' em "Aprendiz de Produção" e a regra 7 casa 'estagio')
+  if (/(\bjovem aprendiz\b|\bprimeiro emprego\b|\baprendiz\b)/.test(titleNorm)) {
+    return {
+      template: 'aprendiz',
+      accent: 'esmeralda',
+      reason:
+        'Primeiro Emprego em Verde Esmeralda — objetivo e formação em destaque, feito para quem está começando e quer mostrar potencial.',
+    };
+  }
 
   // 1. Produção, indústria, fábrica, montagem e manutenção (antes de genéricos como "auxiliar")
   if (

@@ -14,22 +14,79 @@ export function normalizeEduText(value: string | undefined): string {
   return (value || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+/**
+ * Rótulos placeholder que às vezes ocupam o lugar da instituição (ou do
+ * grau) no currículo de origem — "Instituição de ensino" não é o nome
+ * de uma escola, é o rótulo vazio do campo. Comparação normalizada
+ * exata: "Escola Luiz Bianconi" nunca é placeholder, só o rótulo
+ * sozinho.
+ */
+export const EDU_PLACEHOLDER_VALUES = new Set([
+  'instituicao de ensino',
+  'instituicao',
+  'nome da instituicao',
+  'a definir',
+  'nao informado',
+  'nao informada',
+  'n/a',
+]);
+
+export function isPlaceholderEduText(value: string | undefined): boolean {
+  // Comparação sem acento: "Instituição de ensino" casa com
+  // "instituicao de ensino" do conjunto.
+  const norm = (value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return EDU_PLACEHOLDER_VALUES.has(norm);
+}
+
+/**
+ * Colapsa anos repetidos dentro de um mesmo campo ("2025 2025" →
+ * "2025"): remove as ocorrências seguintes do mesmo token de 4 dígitos,
+ * mantendo a primeira. Anos diferentes ("2024 2025") ficam intactos.
+ */
+function collapseRepeatedYears(value: string): string {
+  const seenYears = new Set<string>();
+  return value
+    .split(/\s+/)
+    .filter((token) => {
+      if (/^\d{4}$/.test(token)) {
+        if (seenYears.has(token)) return false;
+        seenYears.add(token);
+      }
+      return true;
+    })
+    .join(' ');
+}
+
 export function dedupeEducationItem(edu: EducationItem): EducationItem {
   const degree = normalizeEduText(edu.degree);
   const institution = normalizeEduText(edu.institution);
   const period = normalizeEduText(edu.period);
+  // Um grau que é só um rótulo placeholder também é descartado — nunca
+  // exibido como formação.
+  const keepDegree = Boolean(degree) && !isPlaceholderEduText(edu.degree);
   // Mantém o primeiro campo com cada texto; descarta só o que repete um
   // campo já mantido (ex.: institution = period mostra a linha uma vez,
-  // não zero vezes).
-  const keepInstitution = Boolean(institution) && institution !== degree;
+  // não zero vezes) ou o que é só um rótulo placeholder.
+  const keepInstitution =
+    Boolean(institution) &&
+    institution !== degree &&
+    !isPlaceholderEduText(edu.institution);
   const keepPeriod =
     Boolean(period) &&
     period !== degree &&
     (!keepInstitution || period !== institution);
   return {
     ...edu,
-    institution: keepInstitution ? edu.institution : '',
-    period: keepPeriod ? edu.period : '',
+    degree: keepDegree ? collapseRepeatedYears(edu.degree) : '',
+    institution: keepInstitution
+      ? collapseRepeatedYears(edu.institution)
+      : '',
+    period: keepPeriod ? collapseRepeatedYears(edu.period) : '',
   };
 }
 

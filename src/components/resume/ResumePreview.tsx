@@ -419,6 +419,121 @@ function TemplateThumbnail({
           </div>
         </div>
       )}
+
+      {id === 'aprendiz' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div
+            className="rounded-sm border-l-2 px-1.5 py-1"
+            style={{ backgroundColor: preset.soft, borderLeftColor: preset.primary }}
+          >
+            <div className="h-1 w-1/3 rounded" style={{ backgroundColor: preset.darkText }} />
+            <div className="mt-0.5 h-1 w-full rounded bg-slate-300" />
+          </div>
+          <div className="space-y-1">
+            <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.primary }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-4/5 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'ats' && (
+        <div className="flex h-full flex-col gap-1 px-0.5 pt-0.5">
+          <div className="h-1.5 w-3/5 rounded bg-slate-900" />
+          <div className="h-1 w-1/2 rounded bg-slate-500" />
+          <div className="my-0.5 h-px w-full bg-slate-300" />
+          <div className="space-y-1">
+            <div className="h-1 w-1/3 rounded bg-slate-700" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+            <div className="h-1 w-1/3 rounded bg-slate-700" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'vitrine' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="rounded-sm px-1.5 py-1 text-center"
+            style={{ backgroundColor: preset.soft }}
+          >
+            <div className="mx-auto h-1.5 w-2/3 rounded" style={{ backgroundColor: preset.dark }} />
+            <div className="mx-auto mt-0.5 h-1 w-1/2 rounded bg-slate-400" />
+          </div>
+          <div className="grid flex-1 grid-cols-2 gap-1">
+            <div className="space-y-1">
+              <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+            </div>
+            <div className="space-y-1">
+              <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {id === 'trilha' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div className="flex flex-1 flex-col gap-1">
+            {[preset.primary, preset.secondary].map((color, idx) => (
+              <div key={idx} className="flex flex-1 items-start gap-1 rounded-sm border border-slate-200 p-1">
+                <span
+                  className="flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full text-[6px] font-bold text-white"
+                  style={{ backgroundColor: color }}
+                >
+                  {idx + 1}
+                </span>
+                <div className="flex-1 space-y-0.5">
+                  <div className="h-1 w-3/4 rounded bg-slate-400" />
+                  <div className="h-1 w-full rounded bg-slate-200" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {id === 'sereno' && (
+        <div className="flex h-full flex-col items-center gap-1 px-1 pt-0.5 font-serif">
+          <div className="h-1.5 w-1/2 rounded bg-slate-800" />
+          <div className="h-px w-full bg-slate-300" />
+          <div className="w-full space-y-1 pt-0.5">
+            <div className="h-1 w-1/4 rounded bg-slate-500" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-11/12 rounded bg-slate-200" />
+            <div className="h-1 w-1/4 rounded bg-slate-500" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'painel' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="rounded-sm px-1.5 py-1"
+            style={{ backgroundColor: preset.dark }}
+          >
+            <div className="h-1.5 w-2/3 rounded bg-white" />
+          </div>
+          <div className="grid flex-1 grid-cols-2 gap-1">
+            <div className="rounded-xs border border-slate-200 p-1">
+              <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="mt-1 flex gap-0.5">
+                <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: preset.soft }} />
+                <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: preset.soft }} />
+              </div>
+            </div>
+            <div className="rounded-xs border border-slate-200 p-1">
+              <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.secondary }} />
+              <div className="mt-1 h-1 w-full rounded bg-slate-200" />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -443,6 +558,9 @@ export function ResumePreview({
 
   const preset = getAccentPreset(accent);
   const activeMeta = getTemplateMeta(template);
+  // Contagem real por grupo, calculada de RESUME_TEMPLATES (não fixa).
+  const groupCount = (group: Exclude<TemplateGroupFilter, 'todos'>) =>
+    RESUME_TEMPLATES.filter((tpl) => tpl.group === group).length;
   // Sem nome, mostra um estado honesto ("Adicione seu nome") em vez de
   // um nome falso como "Seu Nome Completo".
   const displayName = contact.fullName.trim() || 'Adicione seu nome';
@@ -497,7 +615,7 @@ export function ResumePreview({
               ? Linkedin
               : Globe,
     label: item.label,
-    // O rótulo faz parte do texto exibido: em todos os 16 modelos o
+    // O rótulo faz parte do texto exibido: em todos os modelos o
     // contato aparece como "E-mail: ...", "Telefone: (11) ...", nunca
     // um valor solto sem dizer o que é.
     value: `${item.label}: ${item.value}`,
@@ -1818,7 +1936,488 @@ export function ResumePreview({
       );
     }
 
-    // 16. BARRA CLEAN ('moderno' — ATS-friendly accented header)
+    // 16. PRIMEIRO EMPREGO ('aprendiz' — objetivo em destaque + formação em primeiro plano)
+    if (template === 'aprendiz') {
+      const restKeys = content.sectionOrder.filter(
+        (k) => k !== 'objective' && k !== 'education',
+      );
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="h-2 w-full"
+            style={{
+              background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
+            }}
+          />
+          <div className="p-6 sm:p-9">
+            <header className="mb-5">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                  {contactEntries.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium break-all"
+                        style={{
+                          backgroundColor: preset.soft,
+                          color: preset.darkText,
+                        }}
+                      >
+                        <Icon className="h-3 w-3 shrink-0" />
+                        {item.value}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </header>
+
+            {content.objective.trim() && (
+              <div
+                className="mb-5 rounded-lg border-l-4 p-4"
+                style={{
+                  backgroundColor: preset.soft,
+                  borderLeftColor: preset.primary,
+                }}
+              >
+                <h3
+                  className="mb-1 text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: preset.darkText }}
+                >
+                  {SECTION_LABELS.objective}
+                </h3>
+                <p className="text-[13px] font-medium leading-relaxed text-slate-800">
+                  {content.objective}
+                </p>
+              </div>
+            )}
+
+            {content.education.length > 0 && (
+              <div
+                className="mb-5 rounded-lg border p-4"
+                style={{
+                  borderColor: preset.border,
+                  backgroundColor: preset.soft,
+                }}
+              >
+                <h3
+                  className="mb-2 text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: preset.darkText }}
+                >
+                  {SECTION_LABELS.education}
+                </h3>
+                {renderSectionContent('education', { variant: 'default' })}
+              </div>
+            )}
+
+            <div className="space-y-5">
+              {renderOrderedSections(restKeys, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 17. ATS CLEAN ('ats' — coluna única, sem fundos coloridos)
+    if (template === 'ats') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg sm:p-9"
+        >
+          <header className="mb-6">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-[22px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-0.5 text-[13px] font-medium text-slate-700">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+            <div className="mt-3 border-b border-slate-300" />
+          </header>
+
+          <div className="space-y-5">
+            {renderOrderedSections(content.sectionOrder, 'underline', 'classico')}
+          </div>
+        </div>
+      );
+    }
+
+    // 18. VITRINE PRO ('vitrine' — cabeçalho grande + corpo em 2 colunas)
+    if (template === 'vitrine') {
+      const leftKeys = content.sectionOrder.filter(
+        (k) => k === 'objective' || k === 'summary' || k === 'skills' || k === 'languages',
+      );
+      const rightKeys = content.sectionOrder.filter(
+        (k) => k !== 'objective' && k !== 'summary' && k !== 'skills' && k !== 'languages',
+      );
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <header
+            className="border-b-2 px-6 py-6 text-center sm:px-9 sm:py-7"
+            style={{ borderBottomColor: preset.primary }}
+          >
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p
+                className="mt-1 text-sm font-semibold"
+                style={{ color: preset.primary }}
+              >
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2.5 text-[11.5px] text-slate-600">
+                {contactEntries.map((c) => c.value).join('   |   ')}
+              </p>
+            )}
+          </header>
+
+          <div className="grid grid-cols-1 gap-6 p-6 sm:grid-cols-2 sm:p-8">
+            <div className="space-y-5">
+              {renderOrderedSections(leftKeys, 'underline', 'default')}
+            </div>
+            <div className="space-y-5">
+              {renderOrderedSections(rightKeys, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 19. TRILHA DE CARREIRA ('trilha' — cada experiência como cartão numerado)
+    if (template === 'trilha') {
+      const restKeys = content.sectionOrder.filter((k) => k !== 'experiences');
+      const experiences = normalizeExperiences(content.experiences);
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="h-2.5 w-full"
+            style={{
+              background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
+            }}
+          />
+          <div className="p-6 sm:p-9">
+            <header className="mb-6 border-b border-slate-200 pb-4">
+              <h1
+                className="text-xl font-bold tracking-tight sm:text-2xl"
+                style={{ color: preset.dark }}
+              >
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                  {contactEntries.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium break-all"
+                        style={{
+                          backgroundColor: preset.soft,
+                          color: preset.darkText,
+                        }}
+                      >
+                        <Icon className="h-3 w-3 shrink-0" />
+                        {item.value}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </header>
+
+            <div className="space-y-5">
+              {renderOrderedSections(restKeys, 'bar', 'default')}
+
+              {showExperiences && (
+                <section>
+                  <div className="mb-2 flex items-center gap-2">
+                    <span
+                      className="h-3.5 w-1 rounded-full"
+                      style={{ backgroundColor: preset.primary }}
+                    />
+                    <h3
+                      className="text-[11px] font-bold uppercase tracking-wider sm:text-[11.5px]"
+                      style={{ color: preset.darkText }}
+                    >
+                      {SECTION_LABELS.experiences}
+                    </h3>
+                  </div>
+                  {experiences.length === 0 ? (
+                    <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-[11.5px] text-slate-600">
+                      <span>
+                        Nenhuma experiência em empresas adicionada. Clique em &apos;+ Adicionar empresa&apos; para incluir seu histórico ou desative esta seção no botão acima.
+                      </span>
+                      {onGoToEditExperiences && (
+                        <button
+                          type="button"
+                          onClick={onGoToEditExperiences}
+                          className="font-semibold underline"
+                          style={{ color: preset.primary }}
+                        >
+                          + Adicionar empresa
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <ol className="space-y-3">
+                      {experiences.map((exp, idx) => {
+                        const period = [exp.startDate, exp.current ? 'Atual' : exp.endDate]
+                          .filter(Boolean)
+                          .join(' – ');
+                        return (
+                          <li
+                            key={exp.id}
+                            className="flex gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5"
+                          >
+                            <span
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-white"
+                              style={{ backgroundColor: preset.primary }}
+                            >
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <div className="text-[13px] sm:text-[13.5px]">
+                                  <span className="font-bold text-slate-900">
+                                    {exp.role || 'Cargo'}
+                                  </span>
+                                  {exp.company && (
+                                    <span
+                                      className="font-semibold"
+                                      style={{ color: preset.darkText }}
+                                    >
+                                      {' · '}
+                                      {exp.company}
+                                    </span>
+                                  )}
+                                </div>
+                                {period && (
+                                  <span className="text-[11px] font-medium text-slate-500">
+                                    {[period, exp.location].filter(Boolean).join(' · ')}
+                                  </span>
+                                )}
+                              </div>
+                              {exp.bullets.filter(Boolean).length > 0 && (
+                                <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
+                                  {exp.bullets.filter(Boolean).map((b, bIdx) => (
+                                    <li key={bIdx} className="flex items-start gap-2">
+                                      <span
+                                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                                        style={{ backgroundColor: preset.primary }}
+                                      />
+                                      <span>{b}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 20. SERENO EDITORIAL ('sereno' — regras finas, small caps, serif, tons suaves)
+    if (template === 'sereno') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white p-6 font-serif text-slate-900 shadow-lg sm:p-10"
+        >
+          <header className="mb-6">
+            <h1 className="text-2xl font-bold tracking-wide text-slate-900 sm:text-[26px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 sm:text-xs">
+                {contact.headline}
+              </p>
+            )}
+            <div className="my-3 border-t border-slate-300" />
+            {contactEntries.length > 0 && (
+              <p className="text-[11.5px] text-slate-500">
+                {contactEntries.map((c) => c.value).join('   ·   ')}
+              </p>
+            )}
+          </header>
+
+          <div className="space-y-5">
+            {renderOrderedSections(content.sectionOrder, 'underline', 'classico')}
+          </div>
+        </div>
+      );
+    }
+
+    // 21. PAINEL EXECUTIVO ('painel' — faixa superior escura + painéis com chips)
+    if (template === 'painel') {
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100/70 text-slate-900 shadow-lg"
+        >
+          <header
+            className="border-b-4 px-6 py-6 text-white sm:px-9 sm:py-7"
+            style={{
+              backgroundColor: preset.dark,
+              borderBottomColor: preset.secondary,
+            }}
+          >
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-xs font-medium text-white/80 sm:text-sm">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <div className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-white/15 pt-3 text-[11px] text-white/85">
+                {contactEntries.map((item, idx) => {
+                  const Icon = item.icon;
+                  return (
+                    <span key={idx} className="inline-flex items-center gap-1.5 break-all">
+                      <Icon className="h-3 w-3 shrink-0 opacity-80" />
+                      {item.value}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </header>
+
+          <div className="space-y-3.5 p-4 sm:p-6">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, { variant: 'default' });
+              if (!body) return null;
+              return (
+                <section
+                  key={key}
+                  className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"
+                >
+                  <div className="mb-2 flex items-center gap-2">
+                    <span
+                      className="h-2 w-2 rounded-xs"
+                      style={{ backgroundColor: preset.primary }}
+                    />
+                    <h3
+                      className="text-[11px] font-bold uppercase tracking-wider"
+                      style={{ color: preset.darkText }}
+                    >
+                      {SECTION_LABELS[key]}
+                    </h3>
+                  </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 22. BARRA CLEAN ('moderno' — barra lateral de destaque + cabeçalho limpo + pílulas sutis)
+    if (template === 'moderno') {
+      return (
+        <div
+          id="printable-document"
+          className="flex overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="w-1.5 shrink-0 sm:w-2"
+            style={{
+              background: `linear-gradient(180deg, ${preset.primary}, ${preset.secondary})`,
+            }}
+          />
+          <div className="min-w-0 flex-1 p-6 sm:p-9">
+            <header className="mb-6">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                  {contactEntries.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium break-all"
+                        style={{
+                          backgroundColor: preset.soft,
+                          color: preset.darkText,
+                        }}
+                      >
+                        <Icon className="h-3 w-3 shrink-0" />
+                        {item.value}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </header>
+
+            <div className="space-y-5">
+              {renderOrderedSections(content.sectionOrder, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Fallback genérico (não deve ocorrer: TemplateId é um union fechado)
     return (
       <div
         id="printable-document"
@@ -1984,7 +2583,7 @@ export function ResumePreview({
           </div>
         </div>
 
-        {/* Galeria com miniaturas dos 16 layouts e filtro por categoria */}
+        {/* Galeria com miniaturas de todos os layouts e filtro por categoria */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -1994,10 +2593,10 @@ export function ResumePreview({
               {(
                 [
                   { id: 'todos', label: `Todos (${RESUME_TEMPLATES.length})` },
-                  { id: 'colunas', label: '2 Colunas' },
-                  { id: 'destaque', label: 'Destaque' },
-                  { id: 'modernos', label: 'Modernos' },
-                  { id: 'classicos', label: 'Clássicos' },
+                  { id: 'colunas', label: `2 Colunas (${groupCount('colunas')})` },
+                  { id: 'destaque', label: `Destaque (${groupCount('destaque')})` },
+                  { id: 'modernos', label: `Modernos (${groupCount('modernos')})` },
+                  { id: 'classicos', label: `Clássicos (${groupCount('classicos')})` },
                 ] as const
               ).map((tab) => (
                 <button

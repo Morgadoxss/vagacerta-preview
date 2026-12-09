@@ -9,6 +9,7 @@ import {
   Info,
   Linkedin,
   Loader2,
+  PencilLine,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -340,6 +341,20 @@ export function ResumePage({
           </button>
           <button
             type="button"
+            id="btn-montar-manualmente"
+            onClick={() => {
+              setShowManualEdit(true);
+              document
+                .getElementById('manual-editor-toggle')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="btn-secondary"
+          >
+            <PencilLine className="h-4 w-4" />
+            Montar manualmente
+          </button>
+          <button
+            type="button"
             id="btn-analisar-curriculo"
             onClick={handleAnalyze}
             disabled={analyzing}
@@ -369,6 +384,7 @@ export function ResumePage({
         <div className="no-print space-y-5 lg:col-span-6">
           <button
             type="button"
+            id="manual-editor-toggle"
             onClick={() => setShowManualEdit((prev) => !prev)}
             aria-expanded={showManualEdit}
             className="editorial-card flex w-full items-center justify-between gap-2 p-4 text-left"
@@ -378,8 +394,8 @@ export function ResumePage({
                 Ajustar manualmente (opcional)
               </span>
               <span className="block text-[11px] text-muted">
-                Contato, resumo, experiências, habilidades e formação — só se
-                você quiser mexer
+                Contato, objetivo, resumo, experiências, habilidades e
+                formação — só se você quiser mexer
               </span>
             </span>
             {showManualEdit ? (

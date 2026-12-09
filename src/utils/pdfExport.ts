@@ -130,6 +130,28 @@ function drawSectionHeaderSingle(
     return y + 5.5;
   }
 
+  if (tpl === 'sereno') {
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...SLATE_MUTED);
+    doc.text(label, x, y);
+    doc.setDrawColor(...RULE_LIGHT);
+    doc.setLineWidth(0.3);
+    doc.line(x, y + 1.6, x + width, y + 1.6);
+    return y + 5.5;
+  }
+
+  if (tpl === 'ats') {
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(label, x, y);
+    doc.setDrawColor(...RULE_LIGHT);
+    doc.setLineWidth(0.35);
+    doc.line(x, y + 1.6, x + width, y + 1.6);
+    return y + 5.5;
+  }
+
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(tpl === 'compacto' ? 9.5 : 10.5);
   doc.setTextColor(...preset.primaryRgb);
@@ -615,7 +637,9 @@ export function downloadResumePdf({
           : 16;
   const contentWidth = pageWidth - marginX - (resolvedTpl === 'bicolor' ? 16 : marginX);
   const fontFamily: 'helvetica' | 'times' =
-    resolvedTpl === 'classico' || resolvedTpl === 'editorial' ? 'times' : 'helvetica';
+    resolvedTpl === 'classico' || resolvedTpl === 'editorial' || resolvedTpl === 'sereno'
+      ? 'times'
+      : 'helvetica';
 
   const drawBicolorRail = () => {
     if (resolvedTpl !== 'bicolor') return;
@@ -646,7 +670,7 @@ export function downloadResumePdf({
   );
 
   // CABEÇALHOS POR MODELO
-  if (resolvedTpl === 'executivo' || resolvedTpl === 'futurista') {
+  if (resolvedTpl === 'executivo' || resolvedTpl === 'futurista' || resolvedTpl === 'painel') {
     const headlineLines = headline ? (doc.splitTextToSize(headline, contentWidth) as string[]) : [];
     const contactStr = contactItems.join('   |   ');
     const cLines = contactStr ? (doc.splitTextToSize(contactStr, contentWidth) as string[]) : [];
@@ -690,7 +714,7 @@ export function downloadResumePdf({
     }
 
     cursor.y = headerH + 9;
-  } else if (resolvedTpl === 'timeline' || resolvedTpl === 'suico') {
+  } else if (resolvedTpl === 'timeline' || resolvedTpl === 'suico' || resolvedTpl === 'trilha') {
     doc.setFillColor(...preset.primaryRgb);
     doc.rect(0, 0, pageWidth, 3, 'F');
     cursor.y = 16;
@@ -909,13 +933,156 @@ export function downloadResumePdf({
       cursor.y += cLines.length * 4;
     }
     cursor.y += 5;
-  } else {
-    // 'moderno', 'minimalista' ou 'bicolor'
-    if (resolvedTpl === 'moderno') {
-      doc.setFillColor(...preset.primaryRgb);
-      doc.rect(marginX, cursor.y - 5.5, 2, headline ? 14 : 9, 'F');
+  } else if (resolvedTpl === 'aprendiz') {
+    // Barra de destaque + cabeçalho claro (objetivo ganha caixa suave no corpo)
+    doc.setFillColor(...preset.primaryRgb);
+    doc.rect(marginX, cursor.y - 5.5, 2, headline ? 14 : 9, 'F');
+    const textStart = marginX + 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(19);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(fullName, textStart, cursor.y);
+    cursor.y += 6;
+
+    if (headline) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...preset.primaryRgb);
+      doc.text(headline, textStart, cursor.y);
+      cursor.y += 5;
     }
-    const textStart = resolvedTpl === 'moderno' ? marginX + 5 : marginX;
+
+    if (contactItems.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...SLATE_MUTED);
+      const cLines = doc.splitTextToSize(contactItems.join('  |  '), contentWidth - 4) as string[];
+      doc.text(cLines, textStart, cursor.y);
+      cursor.y += cLines.length * 4;
+    }
+    doc.setDrawColor(...preset.borderRgb);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, cursor.y + 1.5, pageWidth - marginX, cursor.y + 1.5);
+    cursor.y += 7;
+  } else if (resolvedTpl === 'ats') {
+    // Cabeçalho simples, sem faixa escura e sem fundos coloridos
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(19);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(fullName, marginX, cursor.y);
+    cursor.y += 6;
+
+    if (headline) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...SLATE_BODY);
+      doc.text(headline, marginX, cursor.y);
+      cursor.y += 5;
+    }
+
+    if (contactItems.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...SLATE_MUTED);
+      const cLines = doc.splitTextToSize(contactItems.join('  |  '), contentWidth) as string[];
+      doc.text(cLines, marginX, cursor.y);
+      cursor.y += cLines.length * 4;
+    }
+    doc.setDrawColor(...RULE_LIGHT);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, cursor.y + 1.5, pageWidth - marginX, cursor.y + 1.5);
+    cursor.y += 7;
+  } else if (resolvedTpl === 'vitrine') {
+    // Cabeçalho grande: nome em destaque, contato em linha, régua de destaque
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(22);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(fullName, marginX, cursor.y);
+    cursor.y += 7;
+
+    if (headline) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(...preset.primaryRgb);
+      doc.text(headline, marginX, cursor.y);
+      cursor.y += 5.5;
+    }
+
+    if (contactItems.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...SLATE_MUTED);
+      const cLines = doc.splitTextToSize(contactItems.join('   |   '), contentWidth) as string[];
+      doc.text(cLines, marginX, cursor.y);
+      cursor.y += cLines.length * 4;
+    }
+    doc.setDrawColor(...preset.primaryRgb);
+    doc.setLineWidth(0.7);
+    doc.line(marginX, cursor.y + 1.5, pageWidth - marginX, cursor.y + 1.5);
+    cursor.y += 7;
+  } else if (resolvedTpl === 'sereno') {
+    // Centralizado e serifado, com regra fina única (leve como 'classico')
+    doc.setFont('times', 'bold');
+    doc.setFontSize(21);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(fullName, pageWidth / 2, cursor.y, { align: 'center' });
+    cursor.y += 5.5;
+
+    if (headline) {
+      doc.setFont('times', 'italic');
+      doc.setFontSize(11);
+      doc.setTextColor(...preset.darkRgb);
+      doc.text(headline, pageWidth / 2, cursor.y, { align: 'center' });
+      cursor.y += 5;
+    }
+
+    doc.setDrawColor(...preset.borderRgb);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, cursor.y, pageWidth - marginX, cursor.y);
+    cursor.y += 5;
+
+    if (contactItems.length > 0) {
+      doc.setFont('times', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(...SLATE_BODY);
+      const cLines = doc.splitTextToSize(contactItems.join('  ·  '), contentWidth) as string[];
+      for (const l of cLines) {
+        doc.text(l, pageWidth / 2, cursor.y, { align: 'center' });
+        cursor.y += 4;
+      }
+    }
+    cursor.y += 4;
+  } else if (resolvedTpl === 'moderno') {
+    // Barra de destaque lateral + cabeçalho limpo (accent-bar)
+    doc.setFillColor(...preset.primaryRgb);
+    doc.rect(marginX, cursor.y - 5.5, 2, headline ? 14 : 9, 'F');
+    const textStart = marginX + 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(20);
+    doc.setTextColor(...SLATE_DARK);
+    doc.text(fullName, textStart, cursor.y);
+    cursor.y += 6;
+
+    if (headline) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...preset.primaryRgb);
+      doc.text(headline, textStart, cursor.y);
+      cursor.y += 5;
+    }
+
+    if (contactItems.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...SLATE_MUTED);
+      const cLines = doc.splitTextToSize(contactItems.join('  |  '), contentWidth - 4) as string[];
+      doc.text(cLines, textStart, cursor.y);
+      cursor.y += cLines.length * 4;
+    }
+    cursor.y += 6;
+  } else {
+    // 'minimalista' ou 'bicolor'
+    const textStart = marginX;
     doc.setFont('helvetica', resolvedTpl === 'minimalista' ? 'normal' : 'bold');
     doc.setFontSize(20);
     doc.setTextColor(...SLATE_DARK);
@@ -950,34 +1117,57 @@ export function downloadResumePdf({
   for (const key of content.sectionOrder) {
     if (key === 'objective' && content.objective.trim()) {
       ensureSpace(16);
-      if (isSwiss) {
+      if (resolvedTpl === 'aprendiz') {
+        // Objetivo em destaque: caixa suave com barra de destaque
+        const objLines = doc.splitTextToSize(
+          sanitizePdfText(content.objective),
+          bodyW - 10,
+        ) as string[];
+        const boxH = objLines.length * 4.4 + 10;
+        ensureSpace(boxH + 4);
+        doc.setFillColor(...preset.softRgb);
+        doc.rect(bodyX, cursor.y - 3, bodyW, boxH, 'F');
+        doc.setFillColor(...preset.primaryRgb);
+        doc.rect(bodyX, cursor.y - 3, 1.5, boxH, 'F');
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
-        doc.setTextColor(...preset.primaryRgb);
-        doc.text(SECTION_LABELS.objective.toUpperCase(), marginX, cursor.y);
+        doc.setTextColor(...preset.darkRgb);
+        doc.text(SECTION_LABELS.objective.toUpperCase(), bodyX + 5, cursor.y + 1.5);
+        doc.setFont(fontFamily, 'normal');
+        doc.setFontSize(9.6);
+        doc.setTextColor(...SLATE_BODY);
+        doc.text(objLines, bodyX + 5, cursor.y + 6);
+        cursor.y += boxH + 4;
       } else {
-        cursor.y = drawSectionHeaderSingle(
-          doc,
-          'objective',
-          bodyX,
-          cursor.y,
-          bodyW,
-          resolvedTpl,
-          preset,
-          fontFamily,
-        );
-      }
+        if (isSwiss) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(...preset.primaryRgb);
+          doc.text(SECTION_LABELS.objective.toUpperCase(), marginX, cursor.y);
+        } else {
+          cursor.y = drawSectionHeaderSingle(
+            doc,
+            'objective',
+            bodyX,
+            cursor.y,
+            bodyW,
+            resolvedTpl,
+            preset,
+            fontFamily,
+          );
+        }
 
-      doc.setFont(fontFamily, 'normal');
-      doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
-      doc.setTextColor(...SLATE_BODY);
-      const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), bodyW) as string[];
-      for (const line of objLines) {
-        ensureSpace(5);
-        doc.text(line, bodyX, cursor.y);
-        cursor.y += resolvedTpl === 'compacto' ? 4 : 4.4;
+        doc.setFont(fontFamily, 'normal');
+        doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
+        doc.setTextColor(...SLATE_BODY);
+        const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), bodyW) as string[];
+        for (const line of objLines) {
+          ensureSpace(5);
+          doc.text(line, bodyX, cursor.y);
+          cursor.y += resolvedTpl === 'compacto' ? 4 : 4.4;
+        }
+        cursor.y += isSwiss ? 5 : 4;
       }
-      cursor.y += isSwiss ? 5 : 4;
     }
 
     if (key === 'summary' && content.summary.trim()) {
@@ -1064,7 +1254,9 @@ export function downloadResumePdf({
         doc.setFont(fontFamily, 'bold');
         doc.setFontSize(resolvedTpl === 'compacto' ? 9.5 : 10.2);
         doc.setTextColor(...SLATE_DARK);
-        const titleLeft = company ? `${role} · ${company}` : role;
+        const titleLeft =
+          (resolvedTpl === 'trilha' ? `${i + 1}. ` : '') +
+          (company ? `${role} · ${company}` : role);
         const leftMax = rightText ? expW * 0.65 : expW;
         const leftLines = doc.splitTextToSize(titleLeft, leftMax) as string[];
         doc.text(leftLines, expX, cursor.y);
@@ -1124,8 +1316,8 @@ export function downloadResumePdf({
         );
       }
 
-      if (resolvedTpl === 'classico') {
-        doc.setFont('times', 'normal');
+      if (resolvedTpl === 'classico' || resolvedTpl === 'ats') {
+        doc.setFont(resolvedTpl === 'ats' ? 'helvetica' : 'times', 'normal');
         doc.setFontSize(9.5);
         doc.setTextColor(...SLATE_BODY);
         const sLines = doc.splitTextToSize(
