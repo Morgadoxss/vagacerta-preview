@@ -1,5 +1,6 @@
-import { KeyboardEvent, useState } from 'react';
+import { KeyboardEvent, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   CheckCircle2,
@@ -28,12 +29,24 @@ import {
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
 import {
+  isAnalysisStale,
+  saveStatusText,
+  type ServerSaveStatus,
+} from '@shared/saveStatus';
+import {
   countWords,
   DEFAULT_TEXT_LENGTH,
   getTextLengthMeta,
   TEXT_LENGTHS,
   type TextLength,
 } from '@shared/textLength';
+import {
+  DEFAULT_TEXT_FORMATS,
+  formatText,
+  getTextFormat,
+  TEXT_FORMATS,
+  type TextFormat,
+} from '@shared/textFormat';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
@@ -43,6 +56,9 @@ interface ResumePageProps {
   resume: ResumeDocument;
   analysis: ResumeAnalysis | null;
   aiSettings: AiSettings;
+  /** Status do salvamento no servidor (App.tsx); o salvamento local no navegador é síncrono. */
+  saveStatus: ServerSaveStatus;
+  loggedIn: boolean;
   onUpdateResume: (
     updater: ResumeDocument | ((prev: ResumeDocument) => ResumeDocument),
   ) => void;
@@ -124,10 +140,66 @@ function WordCount({ text, length }: { text: string; length: TextLength }) {
   );
 }
 
+/**
+ * Seletor de formato (Texto corrido / Em tópicos) para os campos do
+ * currículo. Só muda a apresentação na prévia e no PDF — o conteúdo
+ * (as palavras) continua o mesmo.
+ */
+function FormatSelector({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: TextFormat;
+  onChange: (format: TextFormat) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium text-muted">Formato:</span>
+      <div
+        className="flex rounded-full border border-line bg-track/40 p-0.5"
+        role="group"
+        aria-label={`Formato do texto: ${label}`}
+      >
+        {TEXT_FORMATS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => onChange(option.id)}
+            title={`${option.label} — ${option.hint}`}
+            aria-pressed={value === option.id}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              value === option.id
+                ? 'bg-accent text-white'
+                : 'text-muted hover:text-ink'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Aviso discreto quando o texto é curto demais para virar tópicos. */
+function FormatFallbackHint({ text, format }: { text: string; format: TextFormat }) {
+  if (format !== 'topicos' || !text.trim()) return null;
+  if (!formatText(text, format).fellBack) return null;
+  return (
+    <p className="mt-1.5 text-[11px] text-muted">
+      Texto curto para tópicos — será mostrado como texto corrido.
+    </p>
+  );
+}
+
 export function ResumePage({
   resume,
   analysis,
   aiSettings,
+  saveStatus,
+  loggedIn,
   onUpdateResume,
   onSetAnalysis,
   onOpenImport,
@@ -141,6 +213,27 @@ export function ResumePage({
   const [editingContact, setEditingContact] = useState(false);
   const [showManualEdit, setShowManualEdit] = useState(false);
 
+  // A análise ATS é um retrato do currículo no momento do cálculo:
+  // se o currículo for editado depois, ela fica desatualizada e vale
+  // recalcular. Registra-se o updatedAt do currículo no momento em que
+  // uma análise nova é calculada nesta sessão; uma análise carregada de
+  // sessão anterior não tem como provar se está atual, então não é
+  // acusada sem prova.
+  const [analyzedAt, setAnalyzedAt] = useState<string | null>(null);
+  const analyzingResumeAtRef = useRef<string | null>(null);
+  const firstAnalysisRef = useRef(true);
+  useEffect(() => {
+    if (firstAnalysisRef.current) {
+      firstAnalysisRef.current = false;
+      return;
+    }
+    if (analysis) {
+      setAnalyzedAt(analyzingResumeAtRef.current ?? resume.updatedAt);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis]);
+  const analysisStale = isAnalysisStale(resume.updatedAt, analyzedAt);
+
   const { contact, content } = resume;
 
   const updateContact = (field: keyof typeof contact, value: string) => {
@@ -152,6 +245,10 @@ export function ResumePage({
 
   const handleAnalyze = async () => {
     setAnalyzing(true);
+    // Marca de qual versão do currículo esta análise é: se o usuário
+    // editar enquanto o cálculo roda, a análise vale para a versão de
+    // antes da edição (e o aviso de desatualização aparece).
+    analyzingResumeAtRef.current = resume.updatedAt;
     try {
       const res = await analyzeResume(content, aiSettings);
       onSetAnalysis(res);
@@ -190,6 +287,28 @@ export function ResumePage({
     }));
   };
 
+  /** Formato (texto corrido / em tópicos) salvo para cada campo. */
+  const textFormatOf = (
+    field: 'objective' | 'summary' | 'experiences' | 'education' | 'skills',
+  ): TextFormat =>
+    getTextFormat(
+      content.textFormats?.[field],
+      DEFAULT_TEXT_FORMATS[field],
+    );
+
+  const setTextFormat = (
+    field: 'objective' | 'summary' | 'experiences' | 'education' | 'skills',
+    format: TextFormat,
+  ) => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        textFormats: { ...prev.content.textFormats, [field]: format },
+      },
+    }));
+  };
+
   const handleImproveObjective = async () => {
     if (!content.objective.trim()) {
       onNotify(
@@ -208,6 +327,7 @@ export function ResumePage({
         'Melhorar a clareza sem mudar a área, o cargo ou o nível desejado; não inventar qualificações.',
         aiSettings,
         length,
+        content,
       );
       if (!res.improvedText.trim()) {
         onNotify('info', res.notes || 'A IA não devolveu um texto melhorado.');
@@ -254,6 +374,7 @@ export function ResumePage({
         'Deixar mais claro, forte em resultados e atraente para sistemas ATS.',
         aiSettings,
         length,
+        content,
       );
       if (!res.improvedText.trim()) {
         onNotify('info', res.notes || 'A IA não devolveu um texto melhorado.');
@@ -509,6 +630,9 @@ export function ResumePage({
             id="btn-montar-manualmente"
             onClick={() => {
               setShowManualEdit(true);
+              // Mostra o papel do currículo ao lado do editor: a prévia
+              // é ao vivo, mas ficava escondida na aba de análise.
+              setRightTab('preview');
               document
                 .getElementById('manual-editor-toggle')
                 ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -550,7 +674,14 @@ export function ResumePage({
           <button
             type="button"
             id="manual-editor-toggle"
-            onClick={() => setShowManualEdit((prev) => !prev)}
+            onClick={() => {
+              // Ao abrir o editor manual, mostra o papel do currículo
+              // ao lado: a prévia já é ao vivo (muda a cada tecla), mas
+              // ficava escondida atrás da aba de análise — era por isso
+              // que nada parecia mudar ao editar.
+              if (!showManualEdit) setRightTab('preview');
+              setShowManualEdit((prev) => !prev);
+            }}
             aria-expanded={showManualEdit}
             className="editorial-card flex w-full items-center justify-between gap-2 p-4 text-left"
           >
@@ -572,6 +703,20 @@ export function ResumePage({
 
           {showManualEdit && (
             <>
+              {/* Status do salvamento automático, visível enquanto edita:
+                  a edição vai para a prévia na hora e é salva sozinha. */}
+              <div className="flex items-center gap-2 rounded-card border border-line bg-card px-4 py-2.5 text-xs leading-relaxed text-muted">
+                {saveStatus.state === 'saving' ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+                ) : saveStatus.state === 'error' ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-danger" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+                )}
+                <span>
+                  {saveStatusText(loggedIn, saveStatus, resume.updatedAt)}
+                </span>
+              </div>
           {/* Cabeçalho extraído do currículo (recolhido quando já preenchido) */}
           <section className="editorial-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -753,6 +898,17 @@ export function ResumePage({
                 onChange={(length) => setTextLength('objective', length)}
               />
             </div>
+            <div className="mt-2">
+              <FormatSelector
+                label="objetivo"
+                value={textFormatOf('objective')}
+                onChange={(format) => setTextFormat('objective', format)}
+              />
+            </div>
+            <FormatFallbackHint
+              text={content.objective}
+              format={textFormatOf('objective')}
+            />
             <WordCount
               text={content.objective}
               length={textLengthOf('objective')}
@@ -800,6 +956,17 @@ export function ResumePage({
                 onChange={(length) => setTextLength('summary', length)}
               />
             </div>
+            <div className="mt-2">
+              <FormatSelector
+                label="resumo"
+                value={textFormatOf('summary')}
+                onChange={(format) => setTextFormat('summary', format)}
+              />
+            </div>
+            <FormatFallbackHint
+              text={content.summary}
+              format={textFormatOf('summary')}
+            />
             <WordCount
               text={content.summary}
               length={textLengthOf('summary')}
@@ -824,6 +991,13 @@ export function ResumePage({
                 label="conquistas"
                 value={textLengthOf('bullets')}
                 onChange={(length) => setTextLength('bullets', length)}
+              />
+            </div>
+            <div className="mt-2">
+              <FormatSelector
+                label="conquistas"
+                value={textFormatOf('experiences')}
+                onChange={(format) => setTextFormat('experiences', format)}
               />
             </div>
 
@@ -1038,6 +1212,13 @@ export function ResumePage({
                 </span>
               ))}
             </div>
+            <div className="mt-3">
+              <FormatSelector
+                label="habilidades"
+                value={textFormatOf('skills')}
+                onChange={(format) => setTextFormat('skills', format)}
+              />
+            </div>
           </section>
 
           {/* Formação, Idiomas & Certificações */}
@@ -1053,6 +1234,13 @@ export function ResumePage({
                   <Plus className="h-3.5 w-3.5" />
                   Adicionar
                 </button>
+              </div>
+              <div className="mt-2.5">
+                <FormatSelector
+                  label="formação"
+                  value={textFormatOf('education')}
+                  onChange={(format) => setTextFormat('education', format)}
+                />
               </div>
               <div className="mt-3 space-y-2.5">
                 {content.education.map((edu) => (
@@ -1401,6 +1589,24 @@ export function ResumePage({
                         : 'Modo Local · Conectar Gemini'}
                     </button>
                   </div>
+
+                  {analysisStale && (
+                    <div className="flex items-start gap-2 rounded-card border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <p>
+                        Você editou o currículo depois desta análise — a nota
+                        e as dicas são da versão anterior.{' '}
+                        <button
+                          type="button"
+                          onClick={handleAnalyze}
+                          disabled={analyzing}
+                          className="font-semibold underline"
+                        >
+                          Calcular nota de novo
+                        </button>
+                      </p>
+                    </div>
+                  )}
 
                   <ScoreRing
                     score={analysis.overallScore}

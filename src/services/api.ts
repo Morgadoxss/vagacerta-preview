@@ -180,6 +180,7 @@ export async function improveResumeSection(
   instruction: string,
   aiSettings: AiSettings,
   length?: TextLength,
+  content?: ResumeContent,
 ): Promise<{
   improvedText: string;
   notes: string;
@@ -190,10 +191,10 @@ export async function improveResumeSection(
     return requestJson('/api/ai/improve-section', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
-      body: JSON.stringify({ section, text, instruction, length }),
+      body: JSON.stringify({ section, text, instruction, length, content }),
     });
   }
-  return clientImproveSection(section, text, instruction, aiSettings, length);
+  return clientImproveSection(section, text, instruction, aiSettings, length, content);
 }
 
 export async function generateCoverLetter(

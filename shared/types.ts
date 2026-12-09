@@ -127,6 +127,7 @@ export interface ProjectOrCertItem {
 }
 
 import type { TextLength } from './textLength';
+import type { TextFormat } from './textFormat';
 
 /** Seção de texto que a IA pode melhorar (resumo, objetivo ou tópicos). */
 export type ImproveSection = 'objective' | 'summary' | 'bullets';
@@ -149,6 +150,15 @@ export interface ResumeContent {
     objective?: TextLength;
     summary?: TextLength;
     bullets?: TextLength;
+  };
+  /** Formato de apresentação (texto corrido / em tópicos) de cada
+   * campo, valendo na prévia e no PDF. Ausente = padrão do campo. */
+  textFormats?: {
+    objective?: TextFormat;
+    summary?: TextFormat;
+    experiences?: TextFormat;
+    education?: TextFormat;
+    skills?: TextFormat;
   };
 }
 

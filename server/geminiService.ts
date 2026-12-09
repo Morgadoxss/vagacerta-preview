@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { sanitizeAdaptedContent, scoreJobMatch } from './localEngine.js';
 import { sanitizeParsedContact } from '../shared/contactUtils.js';
 import { normalizeExperiences } from '../shared/experienceUtils.js';
+import { describeResumeFacts } from '../shared/resumeFacts.js';
 import {
   AdaptedResumeResult,
   ContactInfo,
@@ -482,6 +483,7 @@ export async function improveSectionWithGemini(
   text: string,
   instruction?: string,
   length?: TextLength,
+  content?: ResumeContent,
 ): Promise<{ improvedText: string; notes: string; engine: 'gemini'; model: string }> {
   const schema = {
     type: 'object',
@@ -506,6 +508,13 @@ export async function improveSectionWithGemini(
       ? ' Regra do objetivo: preserve exatamente a área, o cargo e o nível que o candidato declarou (ex.: estágio, jovem aprendiz, CLT); melhore só a clareza e a redação. Nunca troque a vaga desejada nem acrescente qualificações, empresas ou experiências.'
       : '';
   const sizeRule = length ? ` ${lengthGuidance(length)}` : '';
+  // Contexto do currículo: o modelo só pode expandir com estes fatos
+  // reais. Sem ele, não teria de onde crescer o texto sem inventar.
+  const facts =
+    content && section !== 'bullets' ? describeResumeFacts(content) : '';
+  const contextRule = facts
+    ? `\nContexto do currículo (fatos reais — use APENAS estes fatos se precisar expandir o texto para o tamanho pedido; não invente outros. Se não houver fatos suficientes, devolva no tamanho possível e diga isso na nota):\n${facts}`
+    : '';
 
   const res = await callGeminiJson<{ improvedText: string; notes: string }>({
     apiKey,
@@ -513,7 +522,7 @@ export async function improveSectionWithGemini(
     systemInstruction:
       'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos ou métricas inexistentes. Para bullets, retorne um tópico por linha sem marcadores.',
     prompt: `Seção: ${sectionLabel}
-Instrução extra: ${instruction || 'Melhorar impacto, concisão e leitura por recrutadores/ATS'}${objectiveRule}${sizeRule}
+Instrução extra: ${instruction || 'Melhorar impacto, concisão e leitura por recrutadores/ATS'}${objectiveRule}${sizeRule}${contextRule}
 Texto original:
 ${text}`,
     schema,

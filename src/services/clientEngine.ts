@@ -44,6 +44,7 @@ import {
   ResumeContent,
 } from '@shared/types';
 import { lengthGuidance, type TextLength } from '@shared/textLength';
+import { describeResumeFacts } from '@shared/resumeFacts';
 
 function stripHtmlToText(html: string): string {
   return html
@@ -540,6 +541,7 @@ export async function clientImproveSection(
   instruction: string,
   aiSettings: AiSettings,
   length?: TextLength,
+  content?: ResumeContent,
 ): Promise<{
   improvedText: string;
   notes: string;
@@ -548,7 +550,7 @@ export async function clientImproveSection(
 }> {
   const apiKey = aiSettings.apiKey.trim();
   if (!apiKey) {
-    return improveSectionLocally(section, text, instruction, length);
+    return improveSectionLocally(section, text, instruction, length, content);
   }
   const schema = {
     type: 'object',
@@ -569,6 +571,12 @@ export async function clientImproveSection(
       ? ' Preserve exatamente a área, o cargo e o nível declarados; melhore só a clareza. Nunca troque a vaga desejada nem acrescente qualificações, empresas ou experiências.'
       : '';
   const sizeRule = length ? ` ${lengthGuidance(length)}` : '';
+  // Contexto do currículo: a IA só pode expandir com estes fatos reais.
+  // Sem ele, o modelo não teria de onde crescer o texto sem inventar.
+  const facts = content && section !== 'bullets' ? describeResumeFacts(content) : '';
+  const contextRule = facts
+    ? `\nContexto do currículo (fatos reais — use APENAS estes fatos se precisar expandir o texto para o tamanho pedido; não invente outros. Se não houver fatos suficientes, devolva no tamanho possível e diga isso na nota):\n${facts}`
+    : '';
   const res = await callBrowserGeminiJson<{
     improvedText: string;
     notes: string;
@@ -577,7 +585,7 @@ export async function clientImproveSection(
     model: aiSettings.model,
     systemInstruction:
       'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos.',
-    prompt: `Seção: ${sectionLabel}\nInstrução: ${instruction}${objectiveRule}${sizeRule}\nTexto:\n${text}`,
+    prompt: `Seção: ${sectionLabel}\nInstrução: ${instruction}${objectiveRule}${sizeRule}${contextRule}\nTexto:\n${text}`,
     schema,
   });
   return { ...res, engine: 'gemini', model: aiSettings.model };

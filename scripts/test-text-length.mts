@@ -118,6 +118,199 @@ check('tópicos longos mantêm um por linha', longBullets.improvedText.split('\n
 
 // --- vazio não inventa ---
 check("objetivo vazio fica vazio", improveSectionLocally('objective', '').improvedText === '');
+// --- expansão com fatos reais (bug: "Melhorar com IA" não crescia) ---
+// Dados do João Pedro (joao-pedro-1.pdf): o objetivo de 5 palavras no
+// Médio deve crescer até 60–90 usando SÓ fatos do currículo dele.
+import type { ResumeContent } from '../shared/types.ts';
+
+const JOAO: ResumeContent = {
+  objective: 'Busco oportunidade como Jovem Aprendiz/Estagiário',
+  summary:
+    'Acostumado a trabalhar em equipe, lindando com conflitos e alta demanda.',
+  experiences: [
+    {
+      role: 'Atendente',
+      company: 'Subway',
+      startDate: 'Mai/2026',
+      endDate: 'Out/2026',
+      current: false,
+      location: 'Suzano, SP',
+      bullets: [
+        'Atendimento ao cliente e operação de caixa.',
+        'Preparo de lanches e organização do salão.',
+      ],
+    },
+    {
+      role: 'Delivery Atendente',
+      company: 'Obento do Japa',
+      startDate: 'Out/2025',
+      endDate: 'Jan/2026',
+      current: false,
+      location: 'Suzano, SP',
+      bullets: ['Atendimento de pedidos e organização de entregas.'],
+    },
+    {
+      role: 'Auxiliar Administrativo',
+      company: 'Aristech',
+      startDate: 'Jul/2024',
+      endDate: 'Jan/2025',
+      current: false,
+      location: 'Suzano, SP',
+      bullets: ['Atendimento a chamados e apoio administrativo.'],
+    },
+  ],
+  education: [
+    {
+      degree: 'Ensino Médio Técnico em Administração',
+      institution: 'Escola Luiz Bianconi',
+      period: 'cursando - 2º ano',
+    },
+    { degree: 'Curso de Excel', institution: '', period: '40h' },
+  ],
+  skills: ['Excel', 'Pacote Office', 'Atendimento ao cliente'],
+  languages: [],
+  certifications: [],
+  sectionOrder: ['objective', 'summary', 'experiences', 'skills', 'education'],
+};
+
+// Cada frase acrescentada pela expansão precisa citar um fato real do
+// currículo (empresa, cargo, habilidade, formação ou tarefa dele).
+const JOAO_FACTS = [
+  'subway', 'obento', 'aristech', 'excel', 'pacote office',
+  'administração', 'bianconi', 'atendente', 'auxiliar administrativo',
+  'caixa', 'lanches', 'salão', 'pedidos', 'entregas', 'chamados',
+];
+function addedSentencesUseOnlyRealFacts(result: string, original: string): boolean {
+  // Remove a frase original e o ponto que fecha ela antes da expansão.
+  const added = result.replace(original, '').replace(/^\s*[.!?]\s*/, '').trim();
+  if (!added) return true;
+  const sentences = added.split(/(?<=[.!?])\s+/).filter(Boolean);
+  return sentences.every((s) =>
+    JOAO_FACTS.some((fact) => s.toLowerCase().includes(fact)),
+  );
+}
+
+const joaoObjectiveMedio = improveSectionLocally(
+  'objective',
+  JOAO.objective,
+  undefined,
+  'medio',
+  JOAO,
+);
+const joaoObjectiveWords = countWords(joaoObjectiveMedio.improvedText);
+check(
+  'objetivo João Pedro no Médio chega a 60–90 palavras',
+  joaoObjectiveWords >= 60 && joaoObjectiveWords <= 90,
+  `${joaoObjectiveWords} palavras: ${joaoObjectiveMedio.improvedText}`,
+);
+check(
+  'objetivo João Pedro mantém a frase declarada',
+  joaoObjectiveMedio.improvedText.startsWith(JOAO.objective),
+  joaoObjectiveMedio.improvedText,
+);
+check(
+  'objetivo João Pedro cita empresas reais dele',
+  joaoObjectiveMedio.improvedText.includes('Subway') &&
+    joaoObjectiveMedio.improvedText.includes('Aristech'),
+  joaoObjectiveMedio.improvedText,
+);
+check(
+  'objetivo João Pedro não inventa fatos',
+  addedSentencesUseOnlyRealFacts(joaoObjectiveMedio.improvedText, JOAO.objective),
+  joaoObjectiveMedio.improvedText,
+);
+check(
+  'objetivo João Pedro fecha a frase original com ponto antes de expandir',
+  joaoObjectiveMedio.improvedText.includes('Estagiário. Tenho'),
+  joaoObjectiveMedio.improvedText,
+);
+check(
+  'objetivo João Pedro diz que expandiu com dados reais',
+  joaoObjectiveMedio.notes.includes('Expandido com suas experiências reais'),
+  joaoObjectiveMedio.notes,
+);
+
+const joaoSummaryMedio = improveSectionLocally(
+  'summary',
+  JOAO.summary,
+  undefined,
+  'medio',
+  JOAO,
+);
+const joaoSummaryWords = countWords(joaoSummaryMedio.improvedText);
+check(
+  'resumo João Pedro no Médio chega a 60–90 palavras',
+  joaoSummaryWords >= 60 && joaoSummaryWords <= 90,
+  `${joaoSummaryWords} palavras`,
+);
+check(
+  'resumo João Pedro não inventa fatos',
+  addedSentencesUseOnlyRealFacts(joaoSummaryMedio.improvedText, JOAO.summary),
+  joaoSummaryMedio.improvedText,
+);
+
+const joaoObjectiveCurto = improveSectionLocally(
+  'objective',
+  JOAO.objective,
+  undefined,
+  'curto',
+  JOAO,
+);
+check(
+  'objetivo João Pedro no Curto continua curto',
+  countWords(joaoObjectiveCurto.improvedText) <= 40,
+  `${countWords(joaoObjectiveCurto.improvedText)} palavras`,
+);
+
+// Tópicos NÃO são expandidos: completar tópico inventaria realizações.
+const joaoBullets = improveSectionLocally(
+  'bullets',
+  'Atendimento ao cliente por telefone.\nOrganização de documentos e planilhas.',
+  undefined,
+  'medio',
+  JOAO,
+);
+check(
+  'tópicos João Pedro não são expandidos no Médio',
+  countWords(joaoBullets.improvedText) <= 10,
+  `${countWords(joaoBullets.improvedText)} palavras: ${joaoBullets.improvedText}`,
+);
+check(
+  'tópicos João Pedro não ganham empresas do currículo',
+  !joaoBullets.improvedText.includes('Subway') &&
+    !joaoBullets.improvedText.includes('Aristech'),
+  joaoBullets.improvedText,
+);
+
+// Sem dados suficientes, fica curto e avisa honestamente.
+const JOAO_SPARSE: ResumeContent = {
+  ...JOAO,
+  experiences: [],
+  skills: [],
+  education: [],
+};
+const sparseObjective = improveSectionLocally(
+  'objective',
+  JOAO.objective,
+  undefined,
+  'medio',
+  JOAO_SPARSE,
+);
+check(
+  'objetivo sem dados fica curto no Médio',
+  countWords(sparseObjective.improvedText) < 60,
+  `${countWords(sparseObjective.improvedText)} palavras`,
+);
+check(
+  'objetivo sem dados avisa que faltam dados',
+  sparseObjective.notes.includes('faltam dados no currículo'),
+  sparseObjective.notes,
+);
+check(
+  'objetivo vazio com currículo continua vazio',
+  improveSectionLocally('objective', '', undefined, 'medio', JOAO).improvedText === '',
+);
+
 check("resumo vazio fica vazio", improveSectionLocally('summary', '').improvedText === '');
 check("tópicos vazios ficam vazios", improveSectionLocally('bullets', '').improvedText === '');
 

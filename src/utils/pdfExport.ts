@@ -20,6 +20,15 @@ import {
 } from '@shared/contactUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
+import {
+  DEFAULT_TEXT_FORMATS,
+  formatEducationAsText,
+  formatSkillsAsText,
+  formatText,
+  getTextFormat,
+  joinTopicsAsText,
+  type TextFormat,
+} from '@shared/textFormat';
 
 /**
  * Normalizes non-WinAnsi Unicode characters before writing into built-in jsPDF fonts
@@ -36,6 +45,35 @@ function sanitizePdfText(text: string): string {
     .replace(/[^\x20-\xFF\n\r\t]/g, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
+}
+
+/**
+ * Linhas de um texto no formato escolhido, para desenhar no PDF.
+ * "Em tópicos" vira uma linha "- item" por tópico (com quebra dentro
+ * do item); texto curto demais continua como parágrafo. Só muda o
+ * formato — as palavras são as mesmas.
+ */
+function formattedPdfLines(
+  doc: jsPDF,
+  text: string,
+  format: TextFormat,
+  width: number,
+): string[] {
+  const { kind, topics } = formatText(text, format);
+  if (kind !== 'topics') {
+    return doc.splitTextToSize(sanitizePdfText(text), width) as string[];
+  }
+  const lines: string[] = [];
+  for (const topic of topics) {
+    const wrapped = doc.splitTextToSize(
+      sanitizePdfText(topic),
+      width - 4,
+    ) as string[];
+    wrapped.forEach((line, i) => {
+      lines.push(i === 0 ? `- ${line}` : `  ${line}`);
+    });
+  }
+  return lines;
 }
 
 export function slugifyFileName(raw: string, fallback = 'curriculo'): string {
@@ -290,7 +328,12 @@ function renderSidebarResumePdf(
     if (key === 'objective' && content.objective.trim()) {
       ensureMainSpace(22);
       if (!isLeft) {
-        const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), mainW - 8) as string[];
+        const objLines = formattedPdfLines(
+          doc,
+          content.objective,
+          getTextFormat(content.textFormats?.objective, DEFAULT_TEXT_FORMATS.objective),
+          mainW - 8,
+        );
         const boxH = objLines.length * 4.3 + 6;
         doc.setFillColor(...preset.softRgb);
         doc.rect(mainX, cursor.y - 3, mainW, boxH, 'F');
@@ -315,7 +358,12 @@ function renderSidebarResumePdf(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
         doc.setTextColor(...SLATE_BODY);
-        const lines = doc.splitTextToSize(sanitizePdfText(content.objective), mainW) as string[];
+        const lines = formattedPdfLines(
+          doc,
+          content.objective,
+          getTextFormat(content.textFormats?.objective, DEFAULT_TEXT_FORMATS.objective),
+          mainW,
+        );
         for (const line of lines) {
           ensureMainSpace(5);
           doc.text(line, mainX, cursor.y);
@@ -328,7 +376,12 @@ function renderSidebarResumePdf(
     if (key === 'summary' && content.summary.trim()) {
       ensureMainSpace(22);
       if (!isLeft) {
-        const sumLines = doc.splitTextToSize(sanitizePdfText(content.summary), mainW - 8) as string[];
+        const sumLines = formattedPdfLines(
+          doc,
+          content.summary,
+          getTextFormat(content.textFormats?.summary, DEFAULT_TEXT_FORMATS.summary),
+          mainW - 8,
+        );
         const boxH = sumLines.length * 4.3 + 6;
         doc.setFillColor(...preset.softRgb);
         doc.rect(mainX, cursor.y - 3, mainW, boxH, 'F');
@@ -353,7 +406,12 @@ function renderSidebarResumePdf(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
         doc.setTextColor(...SLATE_BODY);
-        const lines = doc.splitTextToSize(sanitizePdfText(content.summary), mainW) as string[];
+        const lines = formattedPdfLines(
+          doc,
+          content.summary,
+          getTextFormat(content.textFormats?.summary, DEFAULT_TEXT_FORMATS.summary),
+          mainW,
+        );
         for (const line of lines) {
           ensureMainSpace(5);
           doc.text(line, mainX, cursor.y);
@@ -411,14 +469,31 @@ function renderSidebarResumePdf(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.2);
         doc.setTextColor(...SLATE_BODY);
-        for (const bullet of exp.bullets.filter(Boolean)) {
-          const bLines = doc.splitTextToSize(sanitizePdfText(bullet), mainW - 4.5) as string[];
-          ensureMainSpace(bLines.length * 4 + 2);
-          doc.setFillColor(...preset.primaryRgb);
-          doc.circle(mainX + 1.2, cursor.y - 1.1, 0.7, 'F');
-          for (const bl of bLines) {
-            doc.text(bl, mainX + 4, cursor.y);
+        const expBullets = exp.bullets.filter(Boolean);
+        if (
+          getTextFormat(content.textFormats?.experiences, DEFAULT_TEXT_FORMATS.experiences) ===
+            'corrido' &&
+          expBullets.length > 0
+        ) {
+          const pLines = doc.splitTextToSize(
+            sanitizePdfText(joinTopicsAsText(expBullets)),
+            mainW,
+          ) as string[];
+          for (const pl of pLines) {
+            ensureMainSpace(5);
+            doc.text(pl, mainX, cursor.y);
             cursor.y += 4.05;
+          }
+        } else {
+          for (const bullet of expBullets) {
+            const bLines = doc.splitTextToSize(sanitizePdfText(bullet), mainW - 4.5) as string[];
+            ensureMainSpace(bLines.length * 4 + 2);
+            doc.setFillColor(...preset.primaryRgb);
+            doc.circle(mainX + 1.2, cursor.y - 1.1, 0.7, 'F');
+            for (const bl of bLines) {
+              doc.text(bl, mainX + 4, cursor.y);
+              cursor.y += 4.05;
+            }
           }
         }
         cursor.y += 2.5;
@@ -438,6 +513,25 @@ function renderSidebarResumePdf(
         preset,
         'helvetica',
       );
+      if (
+        getTextFormat(content.textFormats?.education, DEFAULT_TEXT_FORMATS.education) ===
+        'corrido'
+      ) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        doc.setTextColor(...SLATE_BODY);
+        const eduText = formatEducationAsText(
+          dedupeEducationList(content.education),
+        );
+        const eduLines = doc.splitTextToSize(sanitizePdfText(eduText), mainW) as string[];
+        for (const line of eduLines) {
+          ensureMainSpace(5);
+          doc.text(line, mainX, cursor.y);
+          cursor.y += 4.3;
+        }
+        cursor.y += 1.5;
+        continue;
+      }
       for (const edu of dedupeEducationList(content.education)) {
         ensureMainSpace(10);
         doc.setFont('helvetica', 'bold');
@@ -562,7 +656,22 @@ function renderSidebarResumePdf(
     doc.text('COMPETENCIAS', padX, sy);
     sy += 5;
 
-    sy = drawSkillChips(doc, content.skills, padX, sy, sideTextW, preset, isLeft);
+    if (
+      getTextFormat(content.textFormats?.skills, DEFAULT_TEXT_FORMATS.skills) ===
+      'corrido'
+    ) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...(isLeft ? WHITE_RGB : SLATE_BODY));
+      const skillLines = doc.splitTextToSize(
+        sanitizePdfText(formatSkillsAsText(content.skills)),
+        sideTextW,
+      ) as string[];
+      doc.text(skillLines, padX, sy);
+      sy += skillLines.length * 4 + 1;
+    } else {
+      sy = drawSkillChips(doc, content.skills, padX, sy, sideTextW, preset, isLeft);
+    }
     sy += 3;
   }
 
@@ -1119,10 +1228,12 @@ export function downloadResumePdf({
       ensureSpace(16);
       if (resolvedTpl === 'aprendiz') {
         // Objetivo em destaque: caixa suave com barra de destaque
-        const objLines = doc.splitTextToSize(
-          sanitizePdfText(content.objective),
+        const objLines = formattedPdfLines(
+          doc,
+          content.objective,
+          getTextFormat(content.textFormats?.objective, DEFAULT_TEXT_FORMATS.objective),
           bodyW - 10,
-        ) as string[];
+        );
         const boxH = objLines.length * 4.4 + 10;
         ensureSpace(boxH + 4);
         doc.setFillColor(...preset.softRgb);
@@ -1160,7 +1271,12 @@ export function downloadResumePdf({
         doc.setFont(fontFamily, 'normal');
         doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
         doc.setTextColor(...SLATE_BODY);
-        const objLines = doc.splitTextToSize(sanitizePdfText(content.objective), bodyW) as string[];
+        const objLines = formattedPdfLines(
+          doc,
+          content.objective,
+          getTextFormat(content.textFormats?.objective, DEFAULT_TEXT_FORMATS.objective),
+          bodyW,
+        );
         for (const line of objLines) {
           ensureSpace(5);
           doc.text(line, bodyX, cursor.y);
@@ -1193,7 +1309,12 @@ export function downloadResumePdf({
       doc.setFont(fontFamily, 'normal');
       doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
       doc.setTextColor(...SLATE_BODY);
-      const lines = doc.splitTextToSize(sanitizePdfText(content.summary), bodyW) as string[];
+      const lines = formattedPdfLines(
+        doc,
+        content.summary,
+        getTextFormat(content.textFormats?.summary, DEFAULT_TEXT_FORMATS.summary),
+        bodyW,
+      );
       for (const line of lines) {
         ensureSpace(5);
         doc.text(line, bodyX, cursor.y);
@@ -1272,14 +1393,31 @@ export function downloadResumePdf({
         doc.setFont(fontFamily, 'normal');
         doc.setFontSize(resolvedTpl === 'compacto' ? 8.8 : 9.4);
         doc.setTextColor(...SLATE_BODY);
-        for (const bullet of exp.bullets.filter(Boolean)) {
-          const bLines = doc.splitTextToSize(sanitizePdfText(bullet), expW - 4.5) as string[];
-          ensureSpace(bLines.length * 4.1 + 2);
-          doc.setFillColor(...preset.primaryRgb);
-          doc.circle(expX + 1.2, cursor.y - 1.1, 0.7, 'F');
-          for (const bl of bLines) {
-            doc.text(bl, expX + 4, cursor.y);
+        const expBullets = exp.bullets.filter(Boolean);
+        if (
+          getTextFormat(content.textFormats?.experiences, DEFAULT_TEXT_FORMATS.experiences) ===
+            'corrido' &&
+          expBullets.length > 0
+        ) {
+          const pLines = doc.splitTextToSize(
+            sanitizePdfText(joinTopicsAsText(expBullets)),
+            expW,
+          ) as string[];
+          for (const pl of pLines) {
+            ensureSpace(5);
+            doc.text(pl, expX, cursor.y);
             cursor.y += resolvedTpl === 'compacto' ? 3.8 : 4.2;
+          }
+        } else {
+          for (const bullet of expBullets) {
+            const bLines = doc.splitTextToSize(sanitizePdfText(bullet), expW - 4.5) as string[];
+            ensureSpace(bLines.length * 4.1 + 2);
+            doc.setFillColor(...preset.primaryRgb);
+            doc.circle(expX + 1.2, cursor.y - 1.1, 0.7, 'F');
+            for (const bl of bLines) {
+              doc.text(bl, expX + 4, cursor.y);
+              cursor.y += resolvedTpl === 'compacto' ? 3.8 : 4.2;
+            }
           }
         }
 
@@ -1316,12 +1454,17 @@ export function downloadResumePdf({
         );
       }
 
-      if (resolvedTpl === 'classico' || resolvedTpl === 'ats') {
+      if (
+        getTextFormat(content.textFormats?.skills, DEFAULT_TEXT_FORMATS.skills) ===
+          'corrido' ||
+        resolvedTpl === 'classico' ||
+        resolvedTpl === 'ats'
+      ) {
         doc.setFont(resolvedTpl === 'ats' ? 'helvetica' : 'times', 'normal');
         doc.setFontSize(9.5);
         doc.setTextColor(...SLATE_BODY);
         const sLines = doc.splitTextToSize(
-          sanitizePdfText(content.skills.join('  •  ')),
+          sanitizePdfText(formatSkillsAsText(content.skills)),
           bodyW,
         ) as string[];
         for (const sl of sLines) {
@@ -1363,6 +1506,26 @@ export function downloadResumePdf({
           preset,
           fontFamily,
         );
+      }
+
+      if (
+        getTextFormat(content.textFormats?.education, DEFAULT_TEXT_FORMATS.education) ===
+        'corrido'
+      ) {
+        doc.setFont(fontFamily, 'normal');
+        doc.setFontSize(resolvedTpl === 'compacto' ? 9 : 9.6);
+        doc.setTextColor(...SLATE_BODY);
+        const eduText = formatEducationAsText(
+          dedupeEducationList(content.education),
+        );
+        const eduLines = doc.splitTextToSize(sanitizePdfText(eduText), bodyW) as string[];
+        for (const line of eduLines) {
+          ensureSpace(5);
+          doc.text(line, bodyX, cursor.y);
+          cursor.y += resolvedTpl === 'compacto' ? 4 : 4.4;
+        }
+        cursor.y += isSwiss ? 5 : 4;
+        continue;
       }
 
       for (const edu of dedupeEducationList(content.education)) {

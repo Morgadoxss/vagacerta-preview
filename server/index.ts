@@ -15,6 +15,7 @@ import {
   SectionKey,
 } from '../shared/types.js';
 import { isTextLength } from '../shared/textLength.js';
+import { isTextFormat } from '../shared/textFormat.js';
 import {
   adaptResumeWithGemini,
   analyzeResumeWithGemini,
@@ -161,6 +162,28 @@ function normalizeResumeContent(raw: unknown): ResumeContent {
             : {}),
         }
       : undefined;
+  // Formato por campo (texto corrido / em tópicos): mesmo tratamento.
+  const rawFormats = (c as Partial<ResumeContent>).textFormats;
+  const textFormats =
+    rawFormats && typeof rawFormats === 'object'
+      ? {
+          ...(isTextFormat(rawFormats.objective)
+            ? { objective: rawFormats.objective }
+            : {}),
+          ...(isTextFormat(rawFormats.summary)
+            ? { summary: rawFormats.summary }
+            : {}),
+          ...(isTextFormat(rawFormats.experiences)
+            ? { experiences: rawFormats.experiences }
+            : {}),
+          ...(isTextFormat(rawFormats.education)
+            ? { education: rawFormats.education }
+            : {}),
+          ...(isTextFormat(rawFormats.skills)
+            ? { skills: rawFormats.skills }
+            : {}),
+        }
+      : undefined;
   return {
     objective: typeof c.objective === 'string' ? c.objective : '',
     summary: typeof c.summary === 'string' ? c.summary : '',
@@ -175,6 +198,9 @@ function normalizeResumeContent(raw: unknown): ResumeContent {
       : {}),
     ...(textLengths && Object.keys(textLengths).length > 0
       ? { textLengths }
+      : {}),
+    ...(textFormats && Object.keys(textFormats).length > 0
+      ? { textFormats }
       : {}),
   };
 }
@@ -397,13 +423,16 @@ app.post('/api/ai/improve-section', requireAuth, async (req, res) => {
   const text = String(req.body?.text ?? '');
   const instruction = req.body?.instruction ? String(req.body.instruction) : undefined;
   const length = isTextLength(req.body?.length) ? req.body.length : undefined;
+  const content = req.body?.content
+    ? normalizeResumeContent(req.body.content)
+    : undefined;
   const { apiKey, model } = resolveRequestAi(req);
 
   if (!apiKey) {
-    return res.json(improveSectionLocally(section, text, instruction, length));
+    return res.json(improveSectionLocally(section, text, instruction, length, content));
   }
   try {
-    const improved = await improveSectionWithGemini(apiKey, model, section, text, instruction, length);
+    const improved = await improveSectionWithGemini(apiKey, model, section, text, instruction, length, content);
     return res.json(improved);
   } catch (error) {
     return handleAiError(res, error);

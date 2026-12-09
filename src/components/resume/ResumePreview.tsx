@@ -33,6 +33,15 @@ import {
 import { buildLabeledContactItems } from '@shared/contactUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
+import {
+  DEFAULT_TEXT_FORMATS,
+  formatEducationAsText,
+  formatSkillsAsText,
+  formatText,
+  getTextFormat,
+  joinTopicsAsText,
+  type TextFormat,
+} from '@shared/textFormat';
 import { downloadResumePdf } from '../../utils/pdfExport';
 
 interface ResumePreviewProps {
@@ -49,6 +58,39 @@ interface ResumePreviewProps {
   fileNameBase?: string;
 }
 
+/**
+ * Texto de uma seção no formato escolhido (texto corrido ou em
+ * tópicos). A conversão é só de formato: as palavras não mudam.
+ * Texto curto demais para tópicos continua como parágrafo.
+ */
+function FormattedText({
+  text,
+  format,
+  className,
+}: {
+  text: string;
+  format: TextFormat;
+  className?: string;
+}) {
+  const { kind, topics } = formatText(text, format);
+  if (kind === 'topics') {
+    return (
+      <ul className={`${className ?? ''} space-y-1`}>
+        {topics.map((topic, idx) => (
+          <li key={idx} className="flex items-start gap-2">
+            <span
+              aria-hidden
+              className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400"
+            />
+            <span>{topic}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return <p className={className}>{text}</p>;
+}
+
 export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): string {
   const lines: string[] = [];
   if (contact.fullName) lines.push(`# ${contact.fullName}`);
@@ -63,16 +105,36 @@ export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): 
   for (const key of content.sectionOrder) {
     if (key === 'objective' && content.objective.trim()) {
       lines.push(`## Objetivo`);
-      lines.push(content.objective.trim(), '');
+      const { kind, topics } = formatText(
+        content.objective,
+        getTextFormat(content.textFormats?.objective, DEFAULT_TEXT_FORMATS.objective),
+      );
+      if (kind === 'topics') {
+        lines.push(...topics.map((t) => `- ${t}`), '');
+      } else {
+        lines.push(content.objective.trim(), '');
+      }
     }
     if (key === 'summary' && content.summary.trim()) {
       lines.push(`## Resumo Profissional`);
-      lines.push(content.summary.trim(), '');
+      const { kind, topics } = formatText(
+        content.summary,
+        getTextFormat(content.textFormats?.summary, DEFAULT_TEXT_FORMATS.summary),
+      );
+      if (kind === 'topics') {
+        lines.push(...topics.map((t) => `- ${t}`), '');
+      } else {
+        lines.push(content.summary.trim(), '');
+      }
     }
     if (key === 'experiences' && content.includeExperiences !== false && content.experiences.length > 0) {
       lines.push(`## Experiência Profissional`);
       // Defesa: dados antigos guardados com empresas juntadas são
       // repartidos na hora de exibir/exportar, sem tocar nos dados.
+      const expFormat = getTextFormat(
+        content.textFormats?.experiences,
+        DEFAULT_TEXT_FORMATS.experiences,
+      );
       for (const exp of normalizeExperiences(content.experiences)) {
         const period = [exp.startDate, exp.current ? 'Atual' : exp.endDate]
           .filter(Boolean)
@@ -81,8 +143,13 @@ export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): 
         if (period || exp.location) {
           lines.push([period, exp.location].filter(Boolean).join(' · '));
         }
-        for (const bullet of exp.bullets.filter(Boolean)) {
-          lines.push(`- ${bullet}`);
+        const bullets = exp.bullets.filter(Boolean);
+        if (expFormat === 'corrido' && bullets.length > 0) {
+          lines.push(joinTopicsAsText(bullets));
+        } else {
+          for (const bullet of bullets) {
+            lines.push(`- ${bullet}`);
+          }
         }
         lines.push('');
       }
@@ -558,6 +625,12 @@ export function ResumePreview({
 
   const preset = getAccentPreset(accent);
   const activeMeta = getTemplateMeta(template);
+  // Formato (texto corrido / em tópicos) de cada campo, com o padrão
+  // do campo quando não há preferência salva.
+  const textFormatOf = (
+    field: 'objective' | 'summary' | 'experiences' | 'education' | 'skills',
+  ): TextFormat =>
+    getTextFormat(content.textFormats?.[field], DEFAULT_TEXT_FORMATS[field]);
   // Contagem real por grupo, calculada de RESUME_TEMPLATES (não fixa).
   const groupCount = (group: Exclude<TemplateGroupFilter, 'todos'>) =>
     RESUME_TEMPLATES.filter((tpl) => tpl.group === group).length;
@@ -638,26 +711,26 @@ export function ResumePreview({
     if (key === 'objective') {
       if (!content.objective.trim()) return null;
       return (
-        <p
+        <FormattedText
+          text={content.objective}
+          format={textFormatOf('objective')}
           className={`leading-relaxed text-slate-700 ${
             variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px] sm:text-[13px]'
           }`}
-        >
-          {content.objective}
-        </p>
+        />
       );
     }
 
     if (key === 'summary') {
       if (!content.summary.trim()) return null;
       return (
-        <p
+        <FormattedText
+          text={content.summary}
+          format={textFormatOf('summary')}
           className={`leading-relaxed text-slate-700 ${
             variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px] sm:text-[13px]'
           }`}
-        >
-          {content.summary}
-        </p>
+        />
       );
     }
 
@@ -726,19 +799,24 @@ export function ResumePreview({
                       </span>
                     )}
                   </div>
-                  {exp.bullets.filter(Boolean).length > 0 && (
-                    <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
-                      {exp.bullets.filter(Boolean).map((b, bIdx) => (
-                        <li key={bIdx} className="flex items-start gap-2">
-                          <span
-                            className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: preset.primary }}
-                          />
-                          <span>{b}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {exp.bullets.filter(Boolean).length > 0 &&
+                    (textFormatOf('experiences') === 'corrido' ? (
+                      <p className="mt-1.5 text-[12px] leading-relaxed text-slate-700">
+                        {joinTopicsAsText(exp.bullets.filter(Boolean))}
+                      </p>
+                    ) : (
+                      <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
+                        {exp.bullets.filter(Boolean).map((b, bIdx) => (
+                          <li key={bIdx} className="flex items-start gap-2">
+                            <span
+                              className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: preset.primary }}
+                            />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ))}
                 </article>
               );
             })}
@@ -786,33 +864,42 @@ export function ResumePreview({
                     {[period, exp.location].filter(Boolean).join(' · ')}
                   </span>
                 </div>
-                {exp.bullets.filter(Boolean).length > 0 && (
-                  <ul
-                    className={`mt-1.5 space-y-1 leading-relaxed text-slate-700 ${
-                      variant === 'compacto' ? 'text-[11.5px]' : 'text-[12px] sm:text-[12.5px]'
-                    }`}
-                  >
-                    {exp.bullets.filter(Boolean).map((b, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <span
-                          className={`mt-1.5 shrink-0 ${
-                            variant === 'futurista'
-                              ? 'text-[10px] font-bold leading-none'
-                              : 'h-1.5 w-1.5 rounded-full'
-                          }`}
-                          style={
-                            variant === 'futurista'
-                              ? { color: preset.primary }
-                              : { backgroundColor: preset.primary }
-                          }
-                        >
-                          {variant === 'futurista' ? '▸' : null}
-                        </span>
-                        <span>{b}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {exp.bullets.filter(Boolean).length > 0 &&
+                  (textFormatOf('experiences') === 'corrido' ? (
+                    <p
+                      className={`mt-1.5 leading-relaxed text-slate-700 ${
+                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12px] sm:text-[12.5px]'
+                      }`}
+                    >
+                      {joinTopicsAsText(exp.bullets.filter(Boolean))}
+                    </p>
+                  ) : (
+                    <ul
+                      className={`mt-1.5 space-y-1 leading-relaxed text-slate-700 ${
+                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12px] sm:text-[12.5px]'
+                      }`}
+                    >
+                      {exp.bullets.filter(Boolean).map((b, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span
+                            className={`mt-1.5 shrink-0 ${
+                              variant === 'futurista'
+                                ? 'text-[10px] font-bold leading-none'
+                                : 'h-1.5 w-1.5 rounded-full'
+                            }`}
+                            style={
+                              variant === 'futurista'
+                                ? { color: preset.primary }
+                                : { backgroundColor: preset.primary }
+                            }
+                          >
+                            {variant === 'futurista' ? '▸' : null}
+                          </span>
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ))}
               </article>
             );
           })}
@@ -822,6 +909,16 @@ export function ResumePreview({
 
     if (key === 'skills') {
       if (content.skills.length === 0) return null;
+      // "Texto corrido": habilidades numa linha só, separadas por "•"
+      // (o mesmo estilo que o modelo clássico já usa). "Em tópicos"
+      // mantém o comportamento do modelo (chips ou linha, conforme ele).
+      if (textFormatOf('skills') === 'corrido') {
+        return (
+          <p className="text-[12.5px] leading-relaxed text-slate-700">
+            {formatSkillsAsText(content.skills)}
+          </p>
+        );
+      }
       if (variant === 'classico') {
         return (
           <p className="text-[12.5px] leading-relaxed text-slate-700">
@@ -857,9 +954,19 @@ export function ResumePreview({
 
     if (key === 'education') {
       if (content.education.length === 0) return null;
+      const educationList = dedupeEducationList(content.education);
+      // "Texto corrido": as formações viram um parágrafo contínuo
+      // ("Grau — Instituição (período). ..."), sem perder nenhum dado.
+      if (textFormatOf('education') === 'corrido') {
+        return (
+          <p className="text-[12.5px] leading-relaxed text-slate-700">
+            {formatEducationAsText(educationList)}
+          </p>
+        );
+      }
       return (
         <div className="space-y-2">
-          {dedupeEducationList(content.education).map((edu) => (
+          {educationList.map((edu) => (
             <div key={edu.id} className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-[12.5px] font-bold text-slate-900">{edu.degree}</div>
@@ -1136,7 +1243,11 @@ export function ResumePreview({
                     borderLeftColor: preset.secondary,
                   }}
                 >
-                  {content.summary}
+                  <FormattedText
+                    text={content.summary}
+                    format={textFormatOf('summary')}
+                    className="text-[12px] leading-relaxed text-slate-700 sm:text-[12.5px]"
+                  />
                 </div>
               )}
 
@@ -1601,7 +1712,11 @@ export function ResumePreview({
                 >
                   Objetivo e Perfil Operacional
                 </div>
-                {content.summary}
+                <FormattedText
+                  text={content.summary}
+                  format={textFormatOf('summary')}
+                  className="text-[12.5px] leading-relaxed text-slate-700"
+                />
               </div>
             )}
 
@@ -2001,9 +2116,11 @@ export function ResumePreview({
                 >
                   {SECTION_LABELS.objective}
                 </h3>
-                <p className="text-[13px] font-medium leading-relaxed text-slate-800">
-                  {content.objective}
-                </p>
+                <FormattedText
+                  text={content.objective}
+                  format={textFormatOf('objective')}
+                  className="text-[13px] font-medium leading-relaxed text-slate-800"
+                />
               </div>
             )}
 
@@ -2236,19 +2353,24 @@ export function ResumePreview({
                                   </span>
                                 )}
                               </div>
-                              {exp.bullets.filter(Boolean).length > 0 && (
-                                <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
-                                  {exp.bullets.filter(Boolean).map((b, bIdx) => (
-                                    <li key={bIdx} className="flex items-start gap-2">
-                                      <span
-                                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                                        style={{ backgroundColor: preset.primary }}
-                                      />
-                                      <span>{b}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
+                              {exp.bullets.filter(Boolean).length > 0 &&
+                                (textFormatOf('experiences') === 'corrido' ? (
+                                  <p className="mt-1.5 text-[12px] leading-relaxed text-slate-700">
+                                    {joinTopicsAsText(exp.bullets.filter(Boolean))}
+                                  </p>
+                                ) : (
+                                  <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
+                                    {exp.bullets.filter(Boolean).map((b, bIdx) => (
+                                      <li key={bIdx} className="flex items-start gap-2">
+                                        <span
+                                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                                          style={{ backgroundColor: preset.primary }}
+                                        />
+                                        <span>{b}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                ))}
                             </div>
                           </li>
                         );

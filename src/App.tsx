@@ -33,6 +33,7 @@ import {
 import { GlobalSearch } from './components/ui/GlobalSearch';
 import { OnboardingTour } from './components/ui/OnboardingTour';
 import { normalizeExperiences } from '@shared/experienceUtils';
+import type { ServerSaveStatus } from '@shared/saveStatus';
 import {
   isSampleResume,
   withoutSampleApplications,
@@ -146,6 +147,14 @@ export function App() {
     token: number;
   } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  // Status do salvamento automático no servidor (mostrado perto do
+  // editor do currículo): "Salvando…" / "Salvo automaticamente às HH:MM"
+  // / erro. O salvamento local no navegador é síncrono e não precisa
+  // deste estado.
+  const [serverSave, setServerSave] = useState<ServerSaveStatus>({
+    state: 'idle',
+    at: null,
+  });
 
   useEffect(() => {
     checkApiHealth()
@@ -286,6 +295,9 @@ export function App() {
     if (auth.status !== 'logged-in' || !auth.token || !serverSyncedRef.current) {
       return;
     }
+    // A edição já está no estado (e no navegador); o envio ao servidor
+    // é debounced. O status fica visível perto do editor do currículo.
+    setServerSave((prev) => ({ state: 'saving', at: prev.at }));
     const timer = setTimeout(() => {
       // O currículo de exemplo (e suas candidaturas de exemplo) nunca vão
       // para o servidor como dado do usuário — testar com o exemplo não
@@ -295,9 +307,15 @@ export function App() {
         adaptedResumes: state.adaptedResumes,
         coverLetters: state.coverLetters,
         applications: withoutSampleApplications(state.applications),
-      }).catch(() => {
-        // falha de rede não bloqueia o uso local
-      });
+      })
+        .then(() => {
+          setServerSave({ state: 'saved', at: new Date().toISOString() });
+        })
+        .catch(() => {
+          // falha de rede não bloqueia o uso local; o dado continua
+          // salvo no navegador e o próximo salvamento tenta de novo.
+          setServerSave((prev) => ({ state: 'error', at: prev.at }));
+        });
     }, 1500);
     return () => clearTimeout(timer);
   }, [state, auth.status, auth.token]);
@@ -815,6 +833,8 @@ export function App() {
             resume={state.resume}
             analysis={state.analysis}
             aiSettings={state.aiSettings}
+            saveStatus={serverSave}
+            loggedIn={auth.status === 'logged-in'}
             onUpdateResume={setResume}
             onSetAnalysis={setAnalysis}
             onOpenImport={handleOpenImport}
