@@ -898,10 +898,10 @@ export function JobsPage({
         </div>
       </form>
 
-      {/* Filtros logo após a busca: fixos no topo enquanto rola a lista */}
+      {/* Filtros logo após a busca: ficam no lugar deles e rolam junto com a página */}
       {result && !savedOnly && (
         <>
-          <section className="sticky-filters sticky top-16 z-30 max-h-[75vh] space-y-4 overflow-y-auto p-5 sm:max-h-none sm:overflow-visible md:top-4">
+          <section className="editorial-card space-y-4 p-5">
             <div className="flex items-center justify-between gap-2 sm:hidden">
               <button
                 type="button"
@@ -1033,11 +1033,20 @@ export function JobsPage({
                   htmlFor="jobs-proximity-range"
                   className="text-xs font-medium text-ink"
                 >
-                  Proximidade — até{' '}
-                  <strong className="text-accent-strong tabular-nums">
-                    {proximityKm} km
-                  </strong>{' '}
-                  de {baseLocation || 'sua cidade'}
+                  Proximidade —{' '}
+                  {proximityActive ? (
+                    <>
+                      até{' '}
+                      <strong className="text-accent-strong tabular-nums">
+                        {proximityKm} km
+                      </strong>{' '}
+                      de {baseLocation || 'sua cidade'}
+                    </>
+                  ) : (
+                    <strong className="text-accent-strong">
+                      sem limite de distância
+                    </strong>
+                  )}
                   {geoStatus === 'done' && geoCity
                     ? ' — você está aqui (aprox.)'
                     : ''}
@@ -1065,7 +1074,7 @@ export function JobsPage({
               <div className="flex justify-between text-[11px] text-muted tabular-nums">
                 <span>0 km (só a cidade)</span>
                 <span>75 km</span>
-                <span>150 km</span>
+                <span>sem limite</span>
               </div>
             </div>
 
