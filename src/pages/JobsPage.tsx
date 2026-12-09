@@ -758,6 +758,71 @@ export function JobsPage({
           </div>
         </div>
 
+        {/* Filtros rápidos sempre visíveis, logo abaixo do botão de busca:
+            os filtros mais usados sem precisar abrir a caixa "Filtros".
+            O card completo continua fechado por padrão no celular. */}
+        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Filtros rápidos">
+          <span className="text-xs text-muted">Filtrar:</span>
+          <FilterChip
+            active={workModeFilter === 'Remoto'}
+            onClick={() =>
+              setWorkModeFilter(workModeFilter === 'Remoto' ? '' : 'Remoto')
+            }
+          >
+            Remoto
+          </FilterChip>
+          <FilterChip
+            active={workModeFilter === 'Híbrido'}
+            onClick={() =>
+              setWorkModeFilter(workModeFilter === 'Híbrido' ? '' : 'Híbrido')
+            }
+          >
+            Híbrido
+          </FilterChip>
+          <FilterChip
+            active={workModeFilter === 'Presencial'}
+            onClick={() =>
+              setWorkModeFilter(
+                workModeFilter === 'Presencial' ? '' : 'Presencial',
+              )
+            }
+          >
+            Presencial
+          </FilterChip>
+          <FilterChip
+            active={pcdFilter === 'pcd'}
+            onClick={() => setPcdFilter(pcdFilter === 'pcd' ? 'todos' : 'pcd')}
+          >
+            PCD
+          </FilterChip>
+          <FilterChip
+            active={contractFilter === 'Estágio'}
+            onClick={() =>
+              setContractFilter(contractFilter === 'Estágio' ? '' : 'Estágio')
+            }
+          >
+            Estágio
+          </FilterChip>
+          <FilterChip
+            active={contractFilter === 'CLT'}
+            onClick={() =>
+              setContractFilter(contractFilter === 'CLT' ? '' : 'CLT')
+            }
+          >
+            CLT
+          </FilterChip>
+          {hasActiveQuickFilters && (
+            <button
+              type="button"
+              onClick={clearQuickFilters}
+              className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+            >
+              <X className="h-3.5 w-3.5" />
+              Limpar
+            </button>
+          )}
+        </div>
+
         {/* Sugestões rápidas baseadas no currículo */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted">
