@@ -154,8 +154,13 @@ check(
 // Parte 5: linguagem visual do VagaPronta na navegação
 // ---------------------------------------------------------------------------
 check(
-  'logo é serifado e com acento laranja',
-  sidebar.includes('font-serif') && sidebar.includes('from-orange-400'),
+  'logo é a maleta azul (imagem) com nome serifado, sem tile laranja',
+  sidebar.includes(`from '../../assets/logo.svg'`) &&
+    sidebar.includes('<img') &&
+    sidebar.includes('logoUrl') &&
+    sidebar.includes('font-serif') &&
+    !sidebar.includes('from-orange-400') &&
+    !sidebar.includes('from-orange-600'),
 );
 check(
   'item ativo é pílula laranja (fundo quente + texto laranja)',
@@ -192,6 +197,51 @@ check(
     !resumePreview.includes('bottom-[4.25rem]'),
   'ResumePage + ResumePreview',
 );
+
+// ---------------------------------------------------------------------------
+// Parte 7: logo nova (maleta azul) presente no projeto e no build
+// ---------------------------------------------------------------------------
+const loginPage = fs.readFileSync('src/pages/LoginPage.tsx', 'utf8');
+const indexHtml = fs.readFileSync('index.html', 'utf8');
+const logoStat = fs.existsSync('src/assets/logo.svg')
+  ? fs.statSync('src/assets/logo.svg')
+  : null;
+check(
+  'arquivo da logo existe (src/assets/logo.svg, vetor)',
+  logoStat !== null && logoStat.size > 500,
+  logoStat ? `${logoStat.size} bytes` : 'arquivo ausente',
+);
+check(
+  'login usa a mesma imagem da logo',
+  loginPage.includes(`from '../assets/logo.svg'`) &&
+    loginPage.includes('<img') &&
+    loginPage.includes('logoUrl'),
+);
+check(
+  'favicon é a maleta azul (public/favicon.svg)',
+  fs.existsSync('public/favicon.svg') &&
+    indexHtml.includes('./favicon.svg') &&
+    fs.readFileSync('public/favicon.svg', 'utf8').includes('vc-blue'),
+);
+if (fs.existsSync('dist')) {
+  // O SVG tem 1,3 KB: o Vite o embute como data URI no bundle JS em vez
+  // de emitir arquivo separado (assetsInlineLimit padrão de 4 KB).
+  const distJs = fs.existsSync('dist/assets')
+    ? fs.readdirSync('dist/assets').filter((f) => f.endsWith('.js'))
+    : [];
+  const bundleHasLogo = distJs.some((f) =>
+    fs.readFileSync(`dist/assets/${f}`, 'utf8').includes('vc-blue'),
+  );
+  check(
+    'build inclui a logo (embutida no bundle JS, id vc-blue)',
+    bundleHasLogo,
+    distJs.join(', ') || 'sem JS em dist/assets',
+  );
+  check(
+    'build inclui o favicon (dist/favicon.svg)',
+    fs.existsSync('dist/favicon.svg'),
+  );
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(

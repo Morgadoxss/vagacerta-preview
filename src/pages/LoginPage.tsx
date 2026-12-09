@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
-import { Eye, EyeOff, KeyRound, Layers, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, LogIn, Mail, ShieldCheck, UserPlus } from 'lucide-react';
+import logoUrl from '../assets/logo.svg';
 import {
   ApiError,
   apiUrl,
@@ -321,9 +322,12 @@ export function LoginPage({
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-ink">
       <div className="w-full max-w-md space-y-5">
         <div className="text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-cyan text-white shadow-lg">
-            <Layers className="h-6 w-6" />
-          </div>
+          <img
+            src={logoUrl}
+            alt=""
+            aria-hidden="true"
+            className="mx-auto h-12 w-12 rounded-2xl object-cover shadow-lg"
+          />
           <h1 className="mt-3 font-display text-2xl font-bold tracking-tight">
             VagaCerta
           </h1>

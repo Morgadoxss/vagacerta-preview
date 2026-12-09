@@ -1,17 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 946 964" fill="none">
   <defs>
-    <linearGradient id="vc-grad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB" />
-      <stop offset="100%" stop-color="#06B6D4" />
+    <linearGradient id="vc-blue" x1="473" y1="400" x2="473" y2="894" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A7BF0" />
+      <stop offset="55%" stop-color="#2B55CB" />
+      <stop offset="100%" stop-color="#1B1388" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="18" fill="url(#vc-grad)" />
-  <rect x="18" y="15" width="26" height="34" rx="4" stroke="#FFFFFF" stroke-width="3" />
-  <path d="M24 25H38" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
-  <path d="M24 32H38" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
-  <path d="M24 39H32" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
-  <path
-    d="M46 11L47.8 15.2L52 17L47.8 18.8L46 23L44.2 18.8L40 17L44.2 15.2L46 11Z"
-    fill="#FFFFFF"
-  />
+  <!-- Fundo escuro da maleta -->
+  <rect width="946" height="964" rx="180" fill="#1B1925" />
+  <!-- Brilho (sparkle) -->
+  <path d="M474 70 C482 112 492 122 534 137 C492 152 482 162 474 204 C466 162 456 152 414 137 C456 122 466 112 474 70 Z" fill="#2C71E7" />
+  <!-- Alça -->
+  <path d="M360 410 V340 Q360 278 473 278 Q586 278 586 340 V410" stroke="#2F76F0" stroke-width="54" stroke-linecap="butt" fill="none" />
+  <!-- Corpo da maleta -->
+  <rect x="70" y="400" width="806" height="494" rx="42" fill="url(#vc-blue)" />
+  <!-- Costura horizontal -->
+  <rect x="70" y="600" width="806" height="26" fill="#1B1925" />
+  <!-- Fechos -->
+  <rect x="240" y="592" width="96" height="100" rx="14" fill="#1B1925" />
+  <rect x="258" y="610" width="60" height="64" rx="8" fill="url(#vc-blue)" />
+  <rect x="610" y="592" width="96" height="100" rx="14" fill="#1B1925" />
+  <rect x="628" y="610" width="60" height="64" rx="8" fill="url(#vc-blue)" />
 </svg>

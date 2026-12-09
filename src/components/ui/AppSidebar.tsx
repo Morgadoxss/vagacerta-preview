@@ -1,22 +1,23 @@
 /**
  * Barra lateral do VagaCerta, no padrão do VagaPronta: fixa à esquerda no
- * desktop e drawer deslizante no celular. Logo no topo (serifada, com
- * acento laranja), itens em pílula — o ativo com fundo quente e texto
- * laranja — e cartão da conta no rodapé. Sem submenus: tudo por clique
- * direto. Usuários só entra na lista quando o dono/admin está logado
- * (a regra vive no App; aqui a lista já vem pronta).
+ * desktop e drawer deslizante no celular. Logo no topo: maleta azul com
+ * brilho (src/assets/logo.png), com o nome "VagaCerta" em serifada ao
+ * lado. Itens em pílula — o ativo com fundo quente e texto laranja — e
+ * cartão da conta no rodapé. Sem submenus: tudo por clique direto.
+ * Usuários só entra na lista quando o dono/admin está logado (a regra
+ * vive no App; aqui a lista já vem pronta).
  *
  * As cores quentes (laranja) valem só para a navegação; o resto do site
  * continua com o acento azul de sempre.
  */
 import {
-  Layers,
   LogOut,
   Moon,
   Sun,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import logoUrl from '../../assets/logo.svg';
 import type { AppTab, ThemeMode } from '../../hooks/useAppState';
 
 export interface SidebarNavItem {
@@ -49,9 +50,12 @@ export function SidebarLogo({ onNavigate }: { onNavigate: (tab: AppTab) => void 
       className="flex shrink-0 items-center gap-2.5 text-left"
       aria-label="VagaCerta — ir para o início"
     >
-      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-[0_6px_16px_-6px_rgb(234_88_12/0.6)]">
-        <Layers className="h-5 w-5" />
-      </span>
+      <img
+        src={logoUrl}
+        alt=""
+        aria-hidden="true"
+        className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-[0_6px_16px_-6px_rgb(37_99_235/0.6)]"
+      />
       <span className="font-serif text-[26px] font-bold leading-none tracking-tight text-ink">
         VagaCerta
       </span>
