@@ -1,12 +1,12 @@
 /**
- * Prévia ao vivo do editor manual + status do salvamento.
+ * Prévia ao vivo do editor manual + status do salvamento + botão "Aplicar".
  *
- * Causa do bug: a prévia (o papel do currículo) já era ao vivo no fluxo
- * de dados — editar chama onUpdateResume -> setResume -> ResumePreview
- * re-renderiza com o conteúdo novo — mas ela ficava escondida atrás da
- * aba "Nota & Dicas ATS" (aba padrão), e a análise mostrada ali é um
- * retrato calculado uma vez, que nunca se atualiza ao editar. O usuário
- * editava e nada do que estava na tela mudava.
+ * Causa do bug original: a prévia (o papel do currículo) já era ao vivo
+ * no fluxo de dados — editar chama onUpdateResume -> setResume ->
+ * ResumePreview re-renderiza com o conteúdo novo — mas ela ficava
+ * escondida atrás da aba "Nota & Dicas ATS" (aba padrão), e a análise
+ * mostrada ali é um retrato calculado uma vez, que nunca se atualiza ao
+ * editar. O usuário editava e nada do que estava na tela mudava.
  *
  * Correção testada aqui:
  * - abrir o editor manual mostra a prévia ao lado (troca para a aba
@@ -14,8 +14,17 @@
  * - status do salvamento visível perto do editor (Salvando… / Salvo
  *   automaticamente às HH:MM / erro honesto);
  * - análise desatualizada avisa e oferece recalcular;
- * - sem botão "Aplicar": a atualização ao vivo é viável, então não há
- *   botão — a prévia muda a cada tecla.
+ * - botão "Aplicar" (pedido explícito do usuário, que achou o automático
+ *   demorado): descarrega o salvamento local na hora, remonta o papel
+ *   com os valores atuais, salva no servidor sem esperar o debounce de
+ *   1,5 s, mostra "Aplicado às HH:MM" e traz o papel para a vista.
+ *   O salvamento automático continua como rede de segurança.
+ *
+ * Por que o automático parecia demorar: cada tecla grava o estado
+ * inteiro no localStorage de forma síncrona e marca "Salvando…", e a
+ * confirmação só vem 1,5 s de debounce + ida e volta à rede depois
+ * (bem mais se a instância gratuita do Render estiver dormindo); no
+ * celular o papel ainda fica abaixo do editor, fora da vista.
  *
  * Parte dos testes é estrutural (o React não roda aqui): lê os fontes e
  * confirma que o fluxo ao vivo existe e que a correção está ligada.
@@ -174,10 +183,67 @@ check(
   resumePage.includes('analyzingResumeAtRef.current = resume.updatedAt;'),
 );
 
-// --- sem botão "Aplicar": a atualização ao vivo é viável ---
+// --- botão "Aplicar": atualiza na hora, sem esperar o automático ---
 check(
-  'não há botão "Aplicar" no editor (a prévia é ao vivo)',
-  !/>Aplicar</.test(resumePage),
+  'botão "Aplicar" existe no topo do editor (junto ao status)',
+  resumePage.includes('id="btn-aplicar-curriculo"') &&
+    />\s*Aplicar\s*</.test(resumePage),
+);
+check(
+  'botão "Aplicar" também existe ao final do editor',
+  resumePage.includes('id="btn-aplicar-curriculo-fim"') &&
+    resumePage.includes('Aplicar alterações no currículo'),
+);
+check(
+  'Aplicar remonta o papel com os valores atuais (nonce na prévia)',
+  resumePage.includes('applyNonce={previewNonce}') &&
+    resumePreview.includes('applyNonce') &&
+    resumePreview.includes('<div key={applyNonce} className="contents">'),
+);
+check(
+  'Aplicar mostra a prévia e traz o papel para a vista',
+  resumePage.includes("setRightTab('preview');") &&
+    resumePage.includes("getElementById('resume-preview-paper')") &&
+    resumePage.includes('scrollIntoView'),
+);
+check(
+  'Aplicar mostra confirmação "Aplicado às HH:MM" no lugar do status',
+  resumePage.includes('Aplicado às ${formatSaveTime(appliedAt)}'),
+);
+check(
+  'confirmação some na próxima edição (volta o status automático)',
+  resumePage.includes('if (appliedAt && resume.updatedAt > appliedAt) setAppliedAt(null);'),
+);
+check(
+  'Aplicar descarrega o salvamento local na hora (flushLocalSave)',
+  useAppState.includes('const flushLocalSave = useCallback') &&
+    useAppState.includes('localStorage.setItem(stateKey(storageKey), JSON.stringify(stateRef.current))'),
+);
+check(
+  'Aplicar dispara o salvamento imediato no servidor (saveNow)',
+  app.includes('const saveNow = useCallback') &&
+    app.includes('onApply={saveNow}') &&
+    resumePage.includes('onApply: () => void;') &&
+    resumePage.includes('onApply();'),
+);
+check(
+  'saveNow cancela o debounce pendente antes de salvar',
+  app.includes('if (saveTimerRef.current) {') &&
+    app.includes('clearTimeout(saveTimerRef.current);'),
+);
+check(
+  'saveNow usa o mesmo guarda do exemplo (nunca persiste o exemplo)',
+  app.includes('isSampleResume(snap.resume) ? EMPTY_RESUME : snap.resume'),
+);
+check(
+  'salvamento automático continua (debounce de 1,5 s intacto)',
+  app.includes('}, 1500);') && app.includes('saveTimerRef.current = setTimeout'),
+);
+check(
+  'Aplicar vale também para formato e tamanho (vão pelo mesmo estado)',
+  resumePage.includes("onChange={(format) => setTextFormat('objective', format)}") &&
+    resumePage.includes("onChange={(length) => setTextLength('objective', length)}") &&
+    resumePage.includes('setPreviewNonce((n) => n + 1);'),
 );
 
 // --- o bloqueio do currículo de exemplo continua intacto ---

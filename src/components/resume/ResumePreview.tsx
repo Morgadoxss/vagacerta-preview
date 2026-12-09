@@ -56,6 +56,12 @@ interface ResumePreviewProps {
   recommendedNote?: string;
   onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
   fileNameBase?: string;
+  /**
+   * Contador do botão "Aplicar": quando muda, o papel remonta com os
+   * valores atuais. Só o papel remonta — a galeria de modelos (filtro,
+   * download) fica como está, porque o estado dela vive neste componente.
+   */
+  applyNonce?: number;
 }
 
 /**
@@ -617,6 +623,7 @@ export function ResumePreview({
   recommendedNote,
   onNotify,
   fileNameBase,
+  applyNonce = 0,
 }: ResumePreviewProps) {
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -2771,8 +2778,12 @@ export function ResumePreview({
         </div>
       </div>
 
-      {/* Folha A4 renderizada */}
-      {renderDocumentPaper()}
+      {/* Folha A4 renderizada — remontada a cada "Aplicar" (key), com os
+          valores atuais. display:contents não cria caixa: não muda o
+          layout nem a impressão. */}
+      <div key={applyNonce} className="contents">
+        {renderDocumentPaper()}
+      </div>
 
       {/* Barra fixa de download (único botão de baixar o PDF): acima do menu inferior, sem cobrir nenhum botão */}
       <div className="no-print fixed inset-x-3 bottom-4 z-40">

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -29,6 +30,7 @@ import {
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
 import {
+  formatSaveTime,
   isAnalysisStale,
   saveStatusText,
   type ServerSaveStatus,
@@ -62,6 +64,8 @@ interface ResumePageProps {
   onUpdateResume: (
     updater: ResumeDocument | ((prev: ResumeDocument) => ResumeDocument),
   ) => void;
+  /** "Aplicar" (App.tsx): salva na hora, sem esperar o debounce. */
+  onApply: () => void;
   onSetAnalysis: (analysis: ResumeAnalysis | null) => void;
   onOpenImport: (mode: 'pdf' | 'paste' | 'linkedin') => void;
   onOpenAiConfig: () => void;
@@ -201,6 +205,7 @@ export function ResumePage({
   saveStatus,
   loggedIn,
   onUpdateResume,
+  onApply,
   onSetAnalysis,
   onOpenImport,
   onOpenAiConfig,
@@ -211,6 +216,10 @@ export function ResumePage({
   const [analyzing, setAnalyzing] = useState(false);
   const [improvingKey, setImprovingKey] = useState<string | null>(null);
   const [editingContact, setEditingContact] = useState(false);
+  // Confirmação do botão "Aplicar" (hora do último clique) e contador
+  // que força a prévia a remontar o papel com os valores atuais.
+  const [appliedAt, setAppliedAt] = useState<string | null>(null);
+  const [previewNonce, setPreviewNonce] = useState(0);
   const [showManualEdit, setShowManualEdit] = useState(false);
 
   // A análise ATS é um retrato do currículo no momento do cálculo:
@@ -233,6 +242,28 @@ export function ResumePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis]);
   const analysisStale = isAnalysisStale(resume.updatedAt, analyzedAt);
+
+  // A confirmação "Aplicado às HH:MM" vale até a próxima edição: ao
+  // digitar de novo, volta o status do salvamento automático.
+  useEffect(() => {
+    if (appliedAt && resume.updatedAt > appliedAt) setAppliedAt(null);
+  }, [resume.updatedAt, appliedAt]);
+
+  // "Aplicar": atualiza o currículo na hora, sem esperar o salvamento
+  // automático. (1) remonta o papel da prévia com os valores atuais
+  // (vale também para formato e tamanho, que já estão no estado);
+  // (2) mostra a prévia e traz o papel para a vista — no celular ele
+  // fica abaixo do editor; (3) salva no servidor imediatamente
+  // (onApply cancela o debounce e descarrega o salvamento local).
+  const handleApply = () => {
+    setPreviewNonce((n) => n + 1);
+    setRightTab('preview');
+    onApply();
+    setAppliedAt(new Date().toISOString());
+    document
+      .getElementById('resume-preview-paper')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
 
   const { contact, content } = resume;
 
@@ -705,7 +736,7 @@ export function ResumePage({
             <>
               {/* Status do salvamento automático, visível enquanto edita:
                   a edição vai para a prévia na hora e é salva sozinha. */}
-              <div className="flex items-center gap-2 rounded-card border border-line bg-card px-4 py-2.5 text-xs leading-relaxed text-muted">
+              <div className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-card px-4 py-2.5 text-xs leading-relaxed text-muted">
                 {saveStatus.state === 'saving' ? (
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
                 ) : saveStatus.state === 'error' ? (
@@ -713,9 +744,22 @@ export function ResumePage({
                 ) : (
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                 )}
-                <span>
-                  {saveStatusText(loggedIn, saveStatus, resume.updatedAt)}
+                <span className="min-w-0 flex-1">
+                  {saveStatus.state === 'error'
+                    ? saveStatusText(loggedIn, saveStatus, resume.updatedAt)
+                    : appliedAt
+                      ? `Aplicado às ${formatSaveTime(appliedAt)}`
+                      : saveStatusText(loggedIn, saveStatus, resume.updatedAt)}
                 </span>
+                <button
+                  type="button"
+                  id="btn-aplicar-curriculo"
+                  onClick={handleApply}
+                  className="btn-primary min-h-0 shrink-0 px-3 py-1.5 text-xs"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Aplicar
+                </button>
               </div>
           {/* Cabeçalho extraído do currículo (recolhido quando já preenchido) */}
           <section className="editorial-card p-5">
@@ -1520,6 +1564,18 @@ export function ResumePage({
               ))}
             </div>
           </section>
+
+          {/* Aplicar também ao final do editor (no celular o topo fica
+              longe depois de rolar por todas as seções). */}
+          <button
+            type="button"
+            id="btn-aplicar-curriculo-fim"
+            onClick={handleApply}
+            className="btn-primary w-full"
+          >
+            <Check className="h-4 w-4" />
+            Aplicar alterações no currículo
+          </button>
             </>
           )}
         </div>
@@ -1662,12 +1718,16 @@ export function ResumePage({
             </div>
           )}
 
-          <div className={rightTab === 'preview' ? 'block' : 'hidden print:block'}>
+          <div
+            id="resume-preview-paper"
+            className={rightTab === 'preview' ? 'block' : 'hidden print:block'}
+          >
             <ResumePreview
               contact={contact}
               content={content}
               template={resume.template}
               accent={resume.accent}
+              applyNonce={previewNonce}
               onChangeTemplate={(template: TemplateId) =>
                 onUpdateResume((prev) => ({ ...prev, template }))
               }

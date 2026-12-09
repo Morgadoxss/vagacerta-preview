@@ -123,6 +123,7 @@ export function App() {
     exportBackupJson,
     clearAllData,
     replaceState,
+    flushLocalSave,
   } = useAppState(storageKey);
 
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
@@ -155,6 +156,13 @@ export function App() {
     state: 'idle',
     at: null,
   });
+  // Timer do salvamento debounced + último estado confirmado: o botão
+  // "Aplicar" cancela o timer e salva na hora com o estado atual.
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestStateRef = useRef(state);
+  useEffect(() => {
+    latestStateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     checkApiHealth()
@@ -298,7 +306,8 @@ export function App() {
     // A edição já está no estado (e no navegador); o envio ao servidor
     // é debounced. O status fica visível perto do editor do currículo.
     setServerSave((prev) => ({ state: 'saving', at: prev.at }));
-    const timer = setTimeout(() => {
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
       // O currículo de exemplo (e suas candidaturas de exemplo) nunca vão
       // para o servidor como dado do usuário — testar com o exemplo não
       // suja a conta; importar o PDF de verdade salva normalmente.
@@ -317,8 +326,48 @@ export function App() {
           setServerSave((prev) => ({ state: 'error', at: prev.at }));
         });
     }, 1500);
-    return () => clearTimeout(timer);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
   }, [state, auth.status, auth.token]);
+
+  // "Aplicar" do editor manual: salva AGORA, sem esperar o debounce de
+  // 1,5 s. Cancela o timer pendente (para não salvar duas vezes),
+  // descarrega o salvamento local e envia o estado atual ao servidor.
+  // O salvamento automático continua como rede de segurança; o botão é
+  // um acréscimo, não um substituto. O currículo de exemplo continua
+  // sem ir para o servidor (mesmo guarda do salvamento automático).
+  const saveNow = useCallback(() => {
+    flushLocalSave();
+    if (
+      auth.status !== 'logged-in' ||
+      !auth.token ||
+      !serverSyncedRef.current
+    ) {
+      // Sem login (ou sincronização inicial ainda em andamento): só o
+      // salvamento local, confirmado na hora.
+      setServerSave({ state: 'saved', at: new Date().toISOString() });
+      return;
+    }
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const snap = latestStateRef.current;
+    setServerSave((prev) => ({ state: 'saving', at: prev.at }));
+    void saveServerUserData(auth.token as string, {
+      resume: isSampleResume(snap.resume) ? EMPTY_RESUME : snap.resume,
+      adaptedResumes: snap.adaptedResumes,
+      coverLetters: snap.coverLetters,
+      applications: withoutSampleApplications(snap.applications),
+    })
+      .then(() => {
+        setServerSave({ state: 'saved', at: new Date().toISOString() });
+      })
+      .catch(() => {
+        setServerSave((prev) => ({ state: 'error', at: prev.at }));
+      });
+  }, [auth.status, auth.token, flushLocalSave]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -838,6 +887,7 @@ export function App() {
             saveStatus={serverSave}
             loggedIn={auth.status === 'logged-in'}
             onUpdateResume={setResume}
+            onApply={saveNow}
             onSetAnalysis={setAnalysis}
             onOpenImport={handleOpenImport}
             onOpenAiConfig={() => setAiModalOpen(true)}

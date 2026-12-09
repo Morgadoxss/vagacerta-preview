@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdaptedResumeResult,
   AiSettings,
@@ -150,6 +150,22 @@ export function useAppState(storageKey: string) {
     loadInitialState(storageKey),
   );
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
+
+  // Último estado confirmado: o botão "Aplicar" descarrega o
+  // salvamento local na hora, sem esperar o efeito de persistência.
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  /** Grava o estado atual no navegador imediatamente (síncrono). */
+  const flushLocalSave = useCallback(() => {
+    try {
+      localStorage.setItem(stateKey(storageKey), JSON.stringify(stateRef.current));
+    } catch {
+      // ignorar erro de cota
+    }
+  }, [storageKey]);
 
   // Troca de conta (ou entrada/saída do modo local): carrega só os dados
   // daquela chave — nunca os da conta anterior.
@@ -363,6 +379,7 @@ export function useAppState(storageKey: string) {
     theme,
     hasResumeContent,
     toggleTheme,
+    flushLocalSave,
     setResume,
     setAnalysis,
     addAdaptedResume,
