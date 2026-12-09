@@ -5,21 +5,27 @@ import {
   ExternalLink,
   FileText,
   Mail,
+  MessagesSquare,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   AdaptedResumeResult,
+  AiSettings,
   ApplicationRecord,
   ApplicationStatus,
+  ResumeDocument,
 } from '@shared/types';
 import { STATUS_CONFIG, StatusPill } from '../components/ui/StatusPill';
 import { SectionHelpButton } from '../components/ui/HelpModal';
+import { InterviewTrainer } from '../components/interview/InterviewTrainer';
 
 interface ApplicationsPageProps {
   applications: ApplicationRecord[];
   adaptedResumes: AdaptedResumeResult[];
+  resume: ResumeDocument;
+  aiSettings: AiSettings;
   onUpsertApplication: (record: ApplicationRecord) => void;
   onRemoveApplication: (id: string) => void;
   onOpenAdapted: (adaptedId: string) => void;
@@ -54,6 +60,8 @@ const EMPTY_FORM: Omit<ApplicationRecord, 'id' | 'updatedAt'> = {
 export function ApplicationsPage({
   applications,
   adaptedResumes,
+  resume,
+  aiSettings,
   onUpsertApplication,
   onRemoveApplication,
   onOpenAdapted,
@@ -64,6 +72,8 @@ export function ApplicationsPage({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  // Candidatura cujo treino de entrevista está aberto (null = fechado).
+  const [trainerApp, setTrainerApp] = useState<ApplicationRecord | null>(null);
 
   const filtered =
     filterStatus === 'todas'
@@ -327,6 +337,15 @@ export function ApplicationsPage({
                       <Mail className="h-3.5 w-3.5" />
                       Carta
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setTrainerApp(appItem)}
+                      className="btn-secondary min-h-0 px-2.5 py-1.5 text-xs"
+                      title="Treinar entrevista para essa vaga"
+                    >
+                      <MessagesSquare className="h-3.5 w-3.5" />
+                      Treinar entrevista
+                    </button>
                     {appItem.url && (
                       <a
                         href={appItem.url}
@@ -546,6 +565,36 @@ export function ApplicationsPage({
             </div>
           </div>
         </div>
+      )}
+
+      {trainerApp && (
+        <InterviewTrainer
+          job={(() => {
+            const adapted = trainerApp.adaptedResumeId
+              ? adaptedResumes.find((a) => a.id === trainerApp.adaptedResumeId)
+              : undefined;
+            if (adapted) {
+              return {
+                title: adapted.job.title,
+                company: adapted.job.company,
+                description: adapted.job.description,
+                location: adapted.job.location,
+                workMode: adapted.job.workMode,
+              };
+            }
+            return {
+              title: trainerApp.role,
+              company: trainerApp.company,
+              description: trainerApp.notes || '',
+              location: trainerApp.location,
+              workMode: trainerApp.workMode,
+            };
+          })()}
+          resumeContent={resume.content}
+          aiSettings={aiSettings}
+          onClose={() => setTrainerApp(null)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

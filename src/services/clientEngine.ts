@@ -17,6 +17,16 @@ import {
 import { sanitizeParsedContact } from '@shared/contactUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
 import {
+  buildInterviewGeminiPrompt,
+  evaluateAnswerLocally,
+  generateInterviewPrepLocal,
+  sanitizeInterviewPrep,
+  type InterviewFeedback,
+  type InterviewJobInput,
+  type InterviewPrep,
+  type InterviewQuestion,
+} from '@shared/interviewPrep';
+import {
   AdaptedResumeResult,
   AiSettings,
   ContactInfo,
@@ -594,6 +604,111 @@ export async function clientGenerateLetter(
     engine: 'gemini',
     model: aiSettings.model,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Treino para entrevista (Gemini no navegador quando há chave; senão o
+// gerador local — que já monta perguntas ancoradas na vaga e no currículo).
+// ---------------------------------------------------------------------------
+
+export async function clientGenerateInterviewPrep(
+  job: InterviewJobInput,
+  content: ResumeContent,
+  aiSettings: AiSettings,
+): Promise<InterviewPrep> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return generateInterviewPrepLocal(job, content);
+  }
+  const schema = {
+    type: 'object',
+    properties: {
+      questions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            category: { type: 'string' },
+            question: { type: 'string' },
+            hint: { type: 'string' },
+          },
+          required: ['category', 'question', 'hint'],
+        },
+      },
+      tips: { type: 'array', items: { type: 'string' } },
+      candidateQuestions: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['questions', 'tips', 'candidateQuestions'],
+  };
+  try {
+    const res = await callBrowserGeminiJson<{
+      questions: unknown;
+      tips: unknown;
+      candidateQuestions: unknown;
+    }>({
+      apiKey,
+      model: aiSettings.model,
+      systemInstruction:
+        'Você prepara candidatos para entrevistas em português. Use SÓ os fatos da vaga e do currículo fornecidos — nunca invente dados sobre a empresa nem experiências do candidato.',
+      prompt: buildInterviewGeminiPrompt(job, content),
+      schema,
+    });
+    return sanitizeInterviewPrep(res, job, content);
+  } catch {
+    // Gemini falhou ou devolveu algo inválido: o treino local garante
+    // que o usuário nunca fica sem treino.
+    return generateInterviewPrepLocal(job, content);
+  }
+}
+
+export async function clientEvaluateInterviewAnswer(
+  question: InterviewQuestion,
+  answer: string,
+  job: InterviewJobInput,
+  aiSettings: AiSettings,
+): Promise<InterviewFeedback & { engine: 'local' | 'gemini' }> {
+  const apiKey = aiSettings.apiKey.trim();
+  if (!apiKey) {
+    return { ...evaluateAnswerLocally(question, answer, job), engine: 'local' };
+  }
+  const schema = {
+    type: 'object',
+    properties: {
+      score: { type: 'number' },
+      strengths: { type: 'array', items: { type: 'string' } },
+      improvements: { type: 'array', items: { type: 'string' } },
+      modelOutline: { type: 'string' },
+    },
+    required: ['score', 'strengths', 'improvements', 'modelOutline'],
+  };
+  try {
+    const res = await callBrowserGeminiJson<{
+      score: number;
+      strengths: string[];
+      improvements: string[];
+      modelOutline: string;
+    }>({
+      apiKey,
+      model: aiSettings.model,
+      systemInstruction:
+        'Você avalia respostas de treino de entrevista em português: seja direto e útil. Nota de 0 a 100. Nunca invente fatos sobre o candidato; avalie só a resposta dada.',
+      prompt: `Pergunta da entrevista: ${question.question}\nDica dada ao candidato: ${question.hint}\nVaga: ${job.title} — ${job.company}\nResposta do candidato:\n${answer.slice(0, 3000)}`,
+      schema,
+    });
+    const score = Math.max(
+      0,
+      Math.min(100, Math.round(Number(res.score) || 0)),
+    );
+    return {
+      score,
+      strengths: (res.strengths ?? []).filter(Boolean).slice(0, 3),
+      improvements: (res.improvements ?? []).filter(Boolean).slice(0, 3),
+      modelOutline: String(res.modelOutline ?? '').trim(),
+      engine: 'gemini',
+    };
+  } catch {
+    return { ...evaluateAnswerLocally(question, answer, job), engine: 'local' };
+  }
 }
 
 async function fetchRemotarBrowser(query: string): Promise<ExternalJob[]> {

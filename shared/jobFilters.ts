@@ -653,3 +653,76 @@ export function isJobOlderThanMonths(
   if (ms <= 0) return false;
   return ms < monthsAgoStartMs(months, now);
 }
+
+/* ------------------------------------------------------------------ */
+/* Alertas de vagas (cliente e servidor usam a MESMA regra)            */
+/* ------------------------------------------------------------------ */
+
+/** Menor salário numérico de "R$ 2.000 – R$ 3.000" (0 quando não há valor). */
+export function parseSalaryMin(salary: string | undefined): number {
+  if (!salary) return 0;
+  const first = salary.split(/[–-]/)[0] ?? '';
+  const digits = first
+    .replace(/[^\d.,]/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
+  const value = Number(digits);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/** Tamanho do prefixo comum entre duas palavras. */
+function commonPrefixLength(a: string, b: string): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
+}
+
+/**
+ * true quando a vaga casa com os critérios do alerta (cargo, localidade,
+ * salário mínimo). Mesma regra usada pelo servidor no envio de e-mails e
+ * pelo cliente na checagem durante a atualização automática do feed.
+ *
+ * O termo casa quando aparece no texto da vaga ou quando compartilha um
+ * radical com uma palavra dele ("estágio" casa com "estagiário",
+ * "contábil" com "contabilidade") — sem isso, o alerta de "Estágio TI"
+ * nunca encontraria as vagas de "Estagiário de TI".
+ */
+export function jobMatchesAlert(
+  job: {
+    title: string;
+    company: string;
+    description: string;
+    location: string;
+    workMode: string;
+    salary?: string;
+  },
+  alert: { query: string; location: string; minSalary: number },
+): boolean {
+  const haystack = normalizeText(
+    `${job.title} ${job.company} ${job.description}`,
+  );
+  const words = haystack.split(' ').filter(Boolean);
+  const terms = normalizeText(alert.query)
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
+  for (const term of terms) {
+    if (haystack.includes(term)) continue;
+    // Radical: termo e palavra compartilham ao menos 4 letras no início.
+    const stemMatch =
+      term.length >= 4 &&
+      words.some(
+        (w) => w.length >= 4 && commonPrefixLength(w, term) >= 4,
+      );
+    if (!stemMatch) return false;
+  }
+  if (alert.location.trim()) {
+    if (!locationMatchesForJob(job.location, job.workMode, alert.location)) {
+      return false;
+    }
+  }
+  if (alert.minSalary > 0) {
+    const salary = parseSalaryMin(job.salary);
+    if (salary === 0 || salary < alert.minSalary) return false;
+  }
+  return true;
+}

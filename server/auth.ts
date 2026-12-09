@@ -415,9 +415,26 @@ async function deliverMail(
 }
 
 /**
+ * E-mail de alertas pronto para enviar de verdade: a API do SendGrid
+ * (HTTPS). O SMTP não conta em produção — no Render gratuito a saída
+ * SMTP é bloqueada (timeout nas portas 587 e 465) — e o Supabase Auth
+ * só envia códigos de login, não e-mails arbitrários. Em desenvolvimento
+ * local o SMTP continua valendo como fallback.
+ */
+export function isAlertEmailConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (sendgridConfigured(env)) return true;
+  if (env.NODE_ENV === 'production') return false;
+  return smtpConfigured(env);
+}
+
+/**
  * Envio genérico de e-mail pelo provedor configurado (API do SendGrid
  * ou SMTP). Usado pelos alertas de vagas. Sem nenhum provedor, lança
- * EMAIL_NOT_CONFIGURED em vez de falhar silenciosamente.
+ * EMAIL_NOT_CONFIGURED em vez de falhar silenciosamente. Em produção
+ * sem SendGrid, falha rápido com a instrução de ativação em vez de
+ * travar no timeout do SMTP (bloqueado no Render gratuito).
  */
 export async function sendEmail(
   to: string,
@@ -425,9 +442,9 @@ export async function sendEmail(
   text: string,
   html: string,
 ): Promise<void> {
-  if (!isEmailConfigured()) {
+  if (!isAlertEmailConfigured()) {
     const err = new Error(
-      'Envio de e-mail não configurado no servidor. Configure SENDGRID_API_KEY (recomendado no Render) ou SMTP_HOST, SMTP_USER e SMTP_PASS no .env (ver README).',
+      'Envio de e-mail não configurado no servidor. Ative o SendGrid gratuito no Render (SENDGRID_API_KEY + remetente verificado) — veja a aba Alertas.',
     ) as Error & { code?: string };
     err.code = 'EMAIL_NOT_CONFIGURED';
     throw err;

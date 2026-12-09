@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Heart,
   Loader2,
+  Mail,
   MapPin,
   RefreshCw,
   Search,
@@ -18,6 +19,7 @@ import {
 import {
   AiSettings,
   ExternalJob,
+  JobAlert,
   JobSearchResponse,
   JobSource,
   JobSourceStatus,
@@ -36,6 +38,7 @@ import {
   isSpecificLocation,
   jobDistanceKm,
   jobIdentityKey,
+  jobMatchesAlert,
   locationMatchesForJob,
   publishedAtMs,
 } from '@shared/jobFilters';
@@ -57,11 +60,14 @@ interface JobsPageProps {
   hasResumeContent: boolean;
   aiSettings: AiSettings;
   savedJobs: SavedJob[];
+  /** Alertas ativos da conta — o auto-refresh avisa quando chega vaga que casa com um deles. */
+  alerts: JobAlert[];
   /** Chave por conta (`user:<id>` ou `local`) — o aprendizado de busca fica só nela. */
   storageKey: string;
   onAdaptFromExternalJob: (job: ExternalJob) => Promise<void>;
   onSaveJobToApplications: (job: ExternalJob) => void;
   onToggleSaveJob: (job: ExternalJob) => void;
+  onOpenEmailApply: (job: ExternalJob) => void;
   onOpenAiConfig: () => void;
   onOpenImport: () => void;
   onUseSampleProfile: () => void;
@@ -122,10 +128,12 @@ export function JobsPage({
   hasResumeContent,
   aiSettings,
   savedJobs,
+  alerts,
   storageKey,
   onAdaptFromExternalJob,
   onSaveJobToApplications,
   onToggleSaveJob,
+  onOpenEmailApply,
   onOpenAiConfig,
   onOpenImport,
   onUseSampleProfile,
@@ -172,6 +180,11 @@ export function JobsPage({
   const TYPING_PAUSE_MS = 3_000;
   // Ids das vagas que chegaram na última atualização (destaque "Nova").
   const [newJobIds, setNewJobIds] = useState<Set<string>>(new Set());
+  // Ids das vagas novas que casam com um alerta ativo (selo "Alerta").
+  const [alertJobIds, setAlertJobIds] = useState<Set<string>>(new Set());
+  // Chaves de vagas já avisadas como "alerta" nesta sessão — cada vaga
+  // só dispara o aviso uma vez.
+  const alertNotifiedKeysRef = useRef<Set<string>>(new Set());
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [refreshError, setRefreshError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -189,6 +202,7 @@ export function JobsPage({
     aiSettings,
     hasResumeContent,
     resumeContent: resume.content,
+    alerts,
     onNotify,
   });
   liveRef.current = {
@@ -198,6 +212,7 @@ export function JobsPage({
     aiSettings,
     hasResumeContent,
     resumeContent: resume.content,
+    alerts,
     onNotify,
   };
 
@@ -298,6 +313,7 @@ export function JobsPage({
       aiSettings: settings,
       hasResumeContent: hasResume,
       resumeContent,
+      alerts: liveAlerts,
       onNotify: notify,
     } = liveRef.current;
     const cleanTerm = q.trim();
@@ -328,6 +344,30 @@ export function JobsPage({
             ? '1 vaga nova acabou de chegar.'
             : `${fresh.length} vagas novas acabaram de chegar.`,
         );
+        // Vagas novas que casam com um alerta ativo: aviso na hora, mesmo
+        // antes do e-mail — cada vaga só avisa uma vez por sessão.
+        const alertMatches = fresh.filter((job) =>
+          liveAlerts.some((a) => a.active && jobMatchesAlert(job, a)),
+        );
+        const newAlertMatches = alertMatches.filter(
+          (job) => !alertNotifiedKeysRef.current.has(jobIdentityKey(job)),
+        );
+        if (newAlertMatches.length > 0) {
+          for (const job of newAlertMatches) {
+            alertNotifiedKeysRef.current.add(jobIdentityKey(job));
+          }
+          setAlertJobIds(
+            (prev) => new Set([...prev, ...newAlertMatches.map((j) => j.id)]),
+          );
+          const first = newAlertMatches[0];
+          const matchedAlert = liveAlerts.find(
+            (a) => a.active && jobMatchesAlert(first, a),
+          );
+          notify(
+            'success',
+            `Nova vaga para o seu alerta "${matchedAlert?.query ?? ''}": ${first.title} — ${first.company}.`,
+          );
+        }
       } else {
         setNewJobIds(new Set());
       }
@@ -1556,6 +1596,14 @@ export function JobsPage({
                               Nova
                             </span>
                           )}
+                          {alertJobIds.has(job.id) && (
+                            <span
+                              className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn"
+                              title="Esta vaga casa com um dos seus alertas"
+                            >
+                              Alerta
+                            </span>
+                          )}
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               SOURCE_BADGE_STYLES[job.source]
@@ -1699,6 +1747,16 @@ export function JobsPage({
                         <ExternalLink className="h-3.5 w-3.5" />
                         Ver vaga
                       </a>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenEmailApply(job)}
+                        className="btn-secondary min-h-0 px-3 py-2 text-xs"
+                        title="Candidatar por e-mail"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        E-mail
+                      </button>
 
                       <button
                         type="button"

@@ -17,8 +17,14 @@
  */
 import type { Express, Request, Response } from 'express';
 import type { ExternalJob } from '../shared/types.js';
-import { locationMatchesForJob, normalizeText } from '../shared/jobFilters.js';
+import {
+  jobMatchesAlert,
+  parseSalaryMin,
+} from '../shared/jobFilters.js';
 import { searchAllExternalJobs } from './jobSearchService.js';
+
+// Reexportados para compatibilidade com quem importava daqui.
+export { jobMatchesAlert, parseSalaryMin };
 import { getDb, newId, nowIso } from './db.js';
 import {
   requireAdmin,
@@ -83,39 +89,6 @@ function safeJson(text: string): ExternalJob | null {
   } catch {
     return null;
   }
-}
-
-/** Menor salário numérico de "R$ 2.000 – R$ 3.000" (0 quando não há valor). */
-export function parseSalaryMin(salary: string | undefined): number {
-  if (!salary) return 0;
-  const first = salary.split(/[–-]/)[0] ?? '';
-  const digits = first.replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.');
-  const value = Number(digits);
-  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-}
-
-/** true quando a vaga casa com os critérios do alerta. */
-export function jobMatchesAlert(
-  job: ExternalJob,
-  alert: { query: string; location: string; minSalary: number },
-): boolean {
-  const haystack = normalizeText(
-    `${job.title} ${job.company} ${job.description}`,
-  );
-  const terms = normalizeText(alert.query)
-    .split(/\s+/)
-    .filter((t) => t.length > 1);
-  if (terms.length > 0 && !terms.every((t) => haystack.includes(t))) return false;
-  if (alert.location.trim()) {
-    if (!locationMatchesForJob(job.location, job.workMode, alert.location)) {
-      return false;
-    }
-  }
-  if (alert.minSalary > 0) {
-    const salary = parseSalaryMin(job.salary);
-    if (salary === 0 || salary < alert.minSalary) return false;
-  }
-  return true;
 }
 
 async function runAlertsForUser(
@@ -340,7 +313,8 @@ export function registerJobsDataRoutes(app: Express): void {
       if (code === 'EMAIL_NOT_CONFIGURED') {
         res.status(503).json({
           code,
-          error: 'O servidor ainda não está configurado para enviar e-mails (SMTP).',
+          error:
+            'O servidor ainda não está configurado para enviar e-mails. Ative o envio gratuito do SendGrid no Render (SENDGRID_API_KEY + remetente verificado) — veja a aba Alertas.',
         });
         return;
       }

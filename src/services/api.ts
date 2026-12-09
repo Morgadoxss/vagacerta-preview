@@ -78,6 +78,8 @@ export async function checkApiHealth(): Promise<{
   ok: boolean;
   envKeyConfigured: boolean;
   defaultModel: string;
+  alertsEmailConfigured?: boolean;
+  alertsCheckConfigured?: boolean;
 }> {
   const hasBackend = await isBackendAvailable();
   if (!hasBackend) {
@@ -85,6 +87,8 @@ export async function checkApiHealth(): Promise<{
       ok: true,
       envKeyConfigured: false,
       defaultModel: 'gemini-4-hydrogen',
+      alertsEmailConfigured: false,
+      alertsCheckConfigured: false,
     };
   }
   return requestJson('/api/health', { method: 'GET' });

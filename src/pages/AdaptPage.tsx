@@ -8,6 +8,7 @@ import {
   Lightbulb,
   Loader2,
   Mail,
+  MessagesSquare,
   Plus,
   SlidersHorizontal,
   Sparkles,
@@ -18,6 +19,7 @@ import {
   AccentPresetId,
   AdaptedResumeResult,
   AiSettings,
+  ExternalJob,
   JobInput,
   ResumeDocument,
   TemplateId,
@@ -29,6 +31,8 @@ import {
   verifyExperienceSplit,
 } from '@shared/experienceUtils';
 import { ResumePreview } from '../components/resume/ResumePreview';
+import { InterviewTrainer } from '../components/interview/InterviewTrainer';
+import { EmailApplyModal } from '../components/jobs/EmailApplyModal';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { SAMPLE_JOBS } from '../data/samples';
@@ -51,6 +55,11 @@ interface AdaptPageProps {
   onChangeAccent: (accent: AccentPresetId) => void;
   onSaveAsApplication: (adapted: AdaptedResumeResult) => void;
   onGoToLetter: (adapted: AdaptedResumeResult) => void;
+  onRecordEmailApplication: (
+    job: ExternalJob,
+    email: string,
+    adapted: AdaptedResumeResult,
+  ) => void;
   onUseSampleProfile: () => void;
   onOpenImport: () => void;
   onOpenAiConfig: () => void;
@@ -84,6 +93,7 @@ export function AdaptPage({
   onChangeAccent,
   onSaveAsApplication,
   onGoToLetter,
+  onRecordEmailApplication,
   onUseSampleProfile,
   onOpenImport,
   onOpenAiConfig,
@@ -95,6 +105,9 @@ export function AdaptPage({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [fetchingUrl, setFetchingUrl] = useState(false);
   const [generating, setGenerating] = useState(false);
+  // Treino de entrevista e candidatura por e-mail da versão adaptada ativa.
+  const [trainerOpen, setTrainerOpen] = useState(false);
+  const [emailApplyOpen, setEmailApplyOpen] = useState(false);
   // Etapa atual da análise — a adaptação prioriza fazer direito em vez
   // de ser instantânea: cada empresa é identificada e verificada antes
   // de entregar, e o usuário vê em que passo está.
@@ -630,6 +643,22 @@ export function AdaptPage({
                   <Mail className="h-4 w-4" />
                   Gerar carta
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTrainerOpen(true)}
+                  className="btn-soft flex-1"
+                >
+                  <MessagesSquare className="h-4 w-4" />
+                  Treinar entrevista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmailApplyOpen(true)}
+                  className="btn-secondary flex-1"
+                >
+                  <Mail className="h-4 w-4" />
+                  Candidatar por e-mail
+                </button>
               </div>
               <p className="mt-2 text-[11px] text-muted">
                 Baixe o PDF no botão da barra fixa no rodapé da tela — o PDF vai para a pasta Downloads do seu celular ou computador.
@@ -1059,6 +1088,50 @@ export function AdaptPage({
             />
           </div>
         </div>
+      )}
+
+      {trainerOpen && activeAdapted && (
+        <InterviewTrainer
+          job={{
+            title: activeAdapted.job.title,
+            company: activeAdapted.job.company,
+            description: activeAdapted.job.description,
+            location: activeAdapted.job.location,
+            workMode: activeAdapted.job.workMode,
+          }}
+          resumeContent={resume.content}
+          aiSettings={aiSettings}
+          onClose={() => setTrainerOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
+
+      {emailApplyOpen && activeAdapted && (
+        <EmailApplyModal
+          job={{
+            id: `adapted-${activeAdapted.id}`,
+            source: 'web',
+            sourceLabel: 'Vaga adaptada',
+            title: activeAdapted.job.title,
+            company: activeAdapted.job.company,
+            location: activeAdapted.job.location,
+            workMode: activeAdapted.job.workMode,
+            url: activeAdapted.job.url ?? '',
+            description: activeAdapted.job.description,
+            hasFullDescription: true,
+            matchScore: activeAdapted.afterScore,
+            matchedKeywords: activeAdapted.matchedKeywords,
+          }}
+          adaptedResume={activeAdapted}
+          resume={resume}
+          aiSettings={aiSettings}
+          onClose={() => setEmailApplyOpen(false)}
+          onApplied={(externalJob, email) => {
+            setEmailApplyOpen(false);
+            onRecordEmailApplication(externalJob, email, activeAdapted);
+          }}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

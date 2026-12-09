@@ -22,6 +22,7 @@ import {
   JobInput,
 } from '@shared/types';
 import { ResumeImportModal } from './components/resume/ResumeImportModal';
+import { EmailApplyModal } from './components/jobs/EmailApplyModal';
 import { AiConfigModal } from './components/ui/AiConfigModal';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import {
@@ -132,6 +133,8 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<'pdf' | 'paste' | 'linkedin'>('pdf');
   const [aiModalOpen, setAiModalOpen] = useState(false);
+  // Vaga cuja candidatura por e-mail está aberta (null = fechada).
+  const [emailApplyJob, setEmailApplyJob] = useState<ExternalJob | null>(null);
   const [envKeyConfigured, setEnvKeyConfigured] = useState(false);
   const [selectedAdaptedId, setSelectedAdaptedId] = useState<string | null>(null);
   const [letterPrefillAdaptedId, setLetterPrefillAdaptedId] = useState<string | null>(
@@ -363,6 +366,31 @@ export function App() {
     }
     setActiveTab('cartas');
   };
+
+  // Candidatura enviada por e-mail (1 toque): registra como enviada, com
+  // o e-mail do recrutador nas anotações e a versão adaptada vinculada.
+  const handleRecordEmailApplication = useCallback(
+    (job: ExternalJob, email: string, adapted?: AdaptedResumeResult) => {
+      upsertApplication({
+        id: `app-${Date.now()}`,
+        company: job.company || 'Empresa alvo',
+        role: job.title,
+        location: job.location,
+        workMode: job.workMode,
+        url: job.url ?? '',
+        status: 'enviada',
+        matchScore: job.matchScore || 75,
+        sentDate: new Date().toISOString().slice(0, 10),
+        followUpDate: '',
+        notes: `Candidatura enviada por e-mail para ${email}.`,
+        adaptedResumeId: adapted?.id,
+        updatedAt: new Date().toISOString(),
+      });
+      notify('success', 'Candidatura por e-mail registrada em Candidaturas.');
+      setActiveTab('candidaturas');
+    },
+    [notify, upsertApplication],
+  );
 
   const handleAdaptFromExternalJob = async (externalJob: ExternalJob) => {
     let fullDescription = externalJob.description;
@@ -801,10 +829,12 @@ export function App() {
             hasResumeContent={hasResumeContent}
             aiSettings={state.aiSettings}
             savedJobs={state.savedJobs}
+            alerts={state.alerts}
             storageKey={storageKey}
             onAdaptFromExternalJob={handleAdaptFromExternalJob}
             onSaveJobToApplications={handleSaveExternalJob}
             onToggleSaveJob={handleToggleSaveJob}
+            onOpenEmailApply={setEmailApplyJob}
             onOpenAiConfig={() => setAiModalOpen(true)}
             onOpenImport={() => handleOpenImport('pdf')}
             onUseSampleProfile={handleUseSample}
@@ -815,6 +845,7 @@ export function App() {
         {activeTab === 'alertas' && (
           <AlertsPage
             alerts={state.alerts}
+            storageKey={storageKey}
             onCreateAlert={handleCreateAlert}
             onToggleAlert={handleToggleAlert}
             onDeleteAlert={handleDeleteAlert}
@@ -842,6 +873,7 @@ export function App() {
             }
             onSaveAsApplication={handleSaveAsApplication}
             onGoToLetter={handleGoToLetter}
+            onRecordEmailApplication={handleRecordEmailApplication}
             onUseSampleProfile={handleUseSample}
             onOpenImport={() => handleOpenImport('pdf')}
             onOpenAiConfig={() => setAiModalOpen(true)}
@@ -871,6 +903,8 @@ export function App() {
           <ApplicationsPage
             applications={state.applications}
             adaptedResumes={state.adaptedResumes}
+            resume={state.resume}
+            aiSettings={state.aiSettings}
             onUpsertApplication={upsertApplication}
             onRemoveApplication={removeApplication}
             onOpenAdapted={(adaptedId) => {
@@ -1002,6 +1036,21 @@ export function App() {
         onClose={() => setAiModalOpen(false)}
         onNotify={(type, msg) => notify(type, msg)}
       />
+
+      {emailApplyJob && (
+        <EmailApplyModal
+          job={emailApplyJob}
+          adaptedResume={null}
+          resume={state.resume}
+          aiSettings={state.aiSettings}
+          onClose={() => setEmailApplyJob(null)}
+          onApplied={(job, email) => {
+            setEmailApplyJob(null);
+            handleRecordEmailApplication(job, email);
+          }}
+          onNotify={notify}
+        />
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 

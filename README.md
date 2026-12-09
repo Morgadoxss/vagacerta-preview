@@ -98,16 +98,34 @@ e o login por e-mail + código continua funcionando.
   **Em análise**, Entrevista, Oferta ou Recusada — que pode ser mudada na
   hora, além de anotações e um resumo com totais por etapa.
 - **Alertas de vagas**: na aba **Alertas**, crie um alerta com cargo,
-  localidade e salário mínimo. O botão **Verificar alertas agora** busca
-  vagas novas nos portais e envia **1 e-mail por alerta, com até 5 vagas**;
-  cada vaga só é avisada uma vez. A conta dona também pode verificar os
-  alertas de todos no painel **Usuários**.
+  localidade e salário mínimo. A aba mostra se os e-mails estão ativos e
+  como ativar o envio gratuito (SendGrid). O botão **Verificar alertas
+  agora** busca vagas novas nos portais e envia **1 e-mail por alerta, com
+  até 5 vagas**; cada vaga só é avisada uma vez. Ao abrir a aba, a
+  verificação roda sozinha 1x por dia. E na aba **Vagas**, a atualização
+  automática (a cada 60 s) já avisa na hora quando chega uma vaga que casa
+  com um alerta — selo “Alerta” no card — mesmo antes do e-mail. A conta
+  dona também pode verificar os alertas de todos no painel **Usuários**.
 - **Agendar a verificação (opcional)**: configure `ALERTS_CHECK_TOKEN` no
   servidor com um valor aleatório longo e crie um agendador gratuito (ex.:
   [cron-job.org](https://cron-job.org), 1x ao dia) fazendo
   `POST https://seu-servidor/api/alerts/run` com o cabeçalho
   `x-alerts-token: <o mesmo valor>`. Sem o token, o gatilho é recusado.
   Nunca coloque esse token no código — só no servidor e no agendador.
+- **Treino para entrevista**: no resultado do **Adaptar** ou em uma
+  candidatura, toque em **Treinar entrevista**. A IA monta 5 a 8 perguntas
+  sobre a empresa, a vaga e as experiências reais do currículo — sem
+  inventar nada sobre a empresa ou o candidato. Você responde uma por vez
+  e recebe nota, pontos fortes, o que melhorar e um modelo de resposta,
+  além de dicas e perguntas para fazer ao entrevistador. Funciona com a
+  chave do Gemini no navegador; sem chave, o treino é gerado localmente.
+- **Candidatura por e-mail**: no card da vaga ou no resultado do
+  **Adaptar**, toque em **Candidatar por e-mail**. O site prepara o
+  e-mail do recrutador (quando a vaga informa; senão, você cola), o
+  assunto e a carta — e abre o aplicativo de e-mail com tudo pronto. O
+  PDF não vai anexado automaticamente: baixe o PDF no mesmo passo e anexe
+  antes de enviar. Depois de enviar, toque em “Já enviei” e a candidatura
+  é registrada como enviada em **Candidaturas**.
 
 ### Localmente (desenvolvimento)
 

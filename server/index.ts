@@ -38,6 +38,7 @@ import {
   registerAuthRoutes,
   requireAuth,
   getEmailProvider,
+  isAlertEmailConfigured,
 } from './auth.js';
 import { getAuthProvider } from './supabase.js';
 import type { AuthedRequest } from './auth.js';
@@ -243,6 +244,11 @@ app.get('/api/health', (_req, res) => {
     // Provedor do código de login: 'supabase' | 'sendgrid' | 'smtp' |
     // 'none' — sem expor nenhum segredo.
     emailProvider: getEmailProvider(),
+    // E-mails de alerta prontos para enviar de verdade (SendGrid
+    // configurado; SMTP não conta em produção — é bloqueado no Render).
+    alertsEmailConfigured: isAlertEmailConfigured(),
+    // Verificação agendada (POST /api/alerts/run) configurada no servidor.
+    alertsCheckConfigured: Boolean(process.env.ALERTS_CHECK_TOKEN?.trim()),
     defaultModel: resolveModel(),
   });
 });
