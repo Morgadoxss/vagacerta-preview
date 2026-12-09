@@ -138,6 +138,8 @@ export interface ResumeDocument {
   id: string;
   name: string;
   updatedAt: string;
+  /** Currículo de demonstração (ex.: Mariana Costa) — nunca é dado do usuário. */
+  isSample?: boolean;
   contact: ContactInfo;
   content: ResumeContent;
   template: TemplateId;

@@ -13,6 +13,10 @@ import {
 } from '@shared/types';
 import { getAccentPreset, getTemplateMeta } from '@shared/resumeThemes';
 import {
+  isSampleApplication,
+  isSampleResume,
+} from '@shared/sampleUtils';
+import {
   EMPTY_RESUME,
   SAMPLE_APPLICATIONS,
   SAMPLE_RESUME,
@@ -69,8 +73,15 @@ function loadInitialState(storageKey: string): PersistedState {
     const raw = localStorage.getItem(stateKey(storageKey));
     if (!raw) return DEFAULT_PERSISTED_STATE;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    const resume: ResumeDocument = parsed.resume
-      ? {
+    // O currículo de exemplo (Mariana Costa) nunca vira dado do usuário:
+    // se ele estava salvo no navegador, volta vazio — a pessoa importa o
+    // PDF dela para substituir. O exemplo continua disponível pelo botão
+    // "Testar com exemplo pronto", só não persiste como se fosse dela.
+    const parsedResume = parsed.resume as ResumeDocument | undefined;
+    const resume: ResumeDocument = parsedResume && isSampleResume(parsedResume)
+      ? EMPTY_RESUME
+      : parsed.resume
+        ? {
           ...EMPTY_RESUME,
           ...parsed.resume,
           // Migração: currículos salvos antes do campo Objetivo ganham
@@ -109,7 +120,9 @@ function loadInitialState(storageKey: string): PersistedState {
       analysis: parsed.analysis ?? null,
       adaptedResumes: Array.isArray(parsed.adaptedResumes) ? parsed.adaptedResumes : [],
       coverLetters: Array.isArray(parsed.coverLetters) ? parsed.coverLetters : [],
-      applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+      applications: Array.isArray(parsed.applications)
+        ? parsed.applications.filter((a) => !isSampleApplication(a))
+        : [],
       savedJobs: Array.isArray(parsed.savedJobs) ? parsed.savedJobs : [],
       alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
       aiSettings: {

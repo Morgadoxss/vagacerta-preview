@@ -32,6 +32,11 @@ import {
 import { GlobalSearch } from './components/ui/GlobalSearch';
 import { OnboardingTour } from './components/ui/OnboardingTour';
 import { normalizeExperiences } from '@shared/experienceUtils';
+import {
+  isSampleResume,
+  withoutSampleApplications,
+} from '@shared/sampleUtils';
+import { EMPTY_RESUME } from './data/samples';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
 import {
   buildSearchItems,
@@ -160,16 +165,24 @@ export function App() {
       try {
         const serverData = await fetchServerUserData(auth.token as string);
         if (cancelled) return;
+        // O currículo de exemplo (Mariana Costa) guardado no servidor NÃO
+        // é dado do usuário: trata como vazio e o substitui pelo que está
+        // no navegador (já sem exemplo) — assim ele some da conta.
+        const serverResumeIsSample = isSampleResume(
+          serverData.resume as never,
+        );
         const serverResume = serverData.resume as {
           contact?: { fullName?: string };
           content?: { summary?: string; experiences?: unknown[] };
         };
-        const serverHasContent = Boolean(
-          serverResume?.contact?.fullName ||
-            serverResume?.content?.summary ||
-            (Array.isArray(serverResume?.content?.experiences) &&
-              serverResume.content.experiences.length > 0),
-        );
+        const serverHasContent =
+          !serverResumeIsSample &&
+          Boolean(
+            serverResume?.contact?.fullName ||
+              serverResume?.content?.summary ||
+              (Array.isArray(serverResume?.content?.experiences) &&
+                serverResume.content.experiences.length > 0),
+          );
         if (serverHasContent) {
           // Dados antigos guardados com empresas juntadas num item só
           // são repartidos ao carregar — o usuário não precisa
@@ -211,17 +224,19 @@ export function App() {
             analysis: null,
             adaptedResumes: loadedAdapted,
             coverLetters: serverData.coverLetters as never,
-            applications: serverData.applications as never,
+            applications: withoutSampleApplications(
+              serverData.applications as never,
+            ) as never,
             savedJobs: state.savedJobs,
             alerts: state.alerts,
             aiSettings: state.aiSettings,
           });
         } else {
           await saveServerUserData(auth.token as string, {
-            resume: state.resume,
+            resume: isSampleResume(state.resume) ? EMPTY_RESUME : state.resume,
             adaptedResumes: state.adaptedResumes,
             coverLetters: state.coverLetters,
-            applications: state.applications,
+            applications: withoutSampleApplications(state.applications),
           });
         }
         // Vagas salvas e alertas: o servidor manda quando tem; se o
@@ -269,11 +284,14 @@ export function App() {
       return;
     }
     const timer = setTimeout(() => {
+      // O currículo de exemplo (e suas candidaturas de exemplo) nunca vão
+      // para o servidor como dado do usuário — testar com o exemplo não
+      // suja a conta; importar o PDF de verdade salva normalmente.
       void saveServerUserData(auth.token as string, {
-        resume: state.resume,
+        resume: isSampleResume(state.resume) ? EMPTY_RESUME : state.resume,
         adaptedResumes: state.adaptedResumes,
         coverLetters: state.coverLetters,
-        applications: state.applications,
+        applications: withoutSampleApplications(state.applications),
       }).catch(() => {
         // falha de rede não bloqueia o uso local
       });
@@ -753,6 +771,7 @@ export function App() {
           <HomePage
             hasResumeContent={hasResumeContent}
             fullName={state.resume.contact.fullName}
+            isSampleResume={isSampleResume(state.resume)}
             analysis={state.analysis}
             adaptedResumes={state.adaptedResumes}
             applications={state.applications}

@@ -42,6 +42,7 @@ export const EMPTY_RESUME: ResumeDocument = {
 export const SAMPLE_RESUME: ResumeDocument = {
   id: 'main-resume',
   name: 'Currículo Base — Mariana Costa',
+  isSample: true,
   updatedAt: new Date().toISOString(),
   template: 'lateral',
   accent: 'azul',

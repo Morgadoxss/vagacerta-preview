@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
+  Info,
   Linkedin,
   Loader2,
   Plus,
@@ -24,6 +25,7 @@ import {
   TemplateId,
 } from '@shared/types';
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
+import { isSampleResume } from '@shared/sampleUtils';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
@@ -285,6 +287,27 @@ export function ResumePage({
 
   return (
     <div className="space-y-6 pb-12 lg:pb-0">
+      {isSampleResume(resume) && (
+        <div className="no-print flex flex-col gap-3 rounded-card-sm border border-warn/40 bg-warn-soft/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
+            <p className="text-sm text-ink">
+              <span className="font-semibold">
+                Você está vendo o currículo de exemplo (Mariana Costa).
+              </span>{' '}
+              Importe o seu PDF para substituir pelo seu currículo de verdade.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenImport('pdf')}
+            className="btn-primary shrink-0"
+          >
+            <Upload className="h-4 w-4" />
+            Importar meu PDF
+          </button>
+        </div>
+      )}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
