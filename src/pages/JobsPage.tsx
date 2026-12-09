@@ -901,7 +901,7 @@ export function JobsPage({
       {/* Filtros logo após a busca: fixos no topo enquanto rola a lista */}
       {result && !savedOnly && (
         <>
-          <section className="editorial-card sticky top-16 z-30 max-h-[75vh] space-y-4 overflow-y-auto p-5 sm:max-h-none sm:overflow-visible">
+          <section className="sticky-filters sticky top-16 z-30 max-h-[75vh] space-y-4 overflow-y-auto p-5 sm:max-h-none sm:overflow-visible md:top-4">
             <div className="flex items-center justify-between gap-2 sm:hidden">
               <button
                 type="button"
