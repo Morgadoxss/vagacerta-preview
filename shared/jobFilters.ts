@@ -444,3 +444,60 @@ export function enrichJobInfo(
     ...inferJobAttributes(title, description),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Atualização automática da lista de vagas (Vagas)
+// ---------------------------------------------------------------------------
+
+/**
+ * Chave estável de identidade de uma vaga entre buscas sucessivas.
+ * Não usa o `id` da vaga: as vagas vindas via Gemini recebem um id com
+ * `Date.now()` a cada busca (`${source}-gemini-${Date.now()}-${i}`), então
+ * o mesmo anúncio teria um id diferente a cada atualização e pareceria
+ * "novo" sempre. Fonte + título + empresa + URL não mudam entre buscas
+ * do mesmo anúncio.
+ */
+export function jobIdentityKey(job: {
+  source: string;
+  title: string;
+  company: string;
+  url: string;
+}): string {
+  return [
+    normalizeText(job.source),
+    normalizeText(job.title),
+    normalizeText(job.company),
+    (job.url || '').trim().toLowerCase(),
+  ].join('|');
+}
+
+/**
+ * Vagas do resultado novo que não estavam no resultado anterior (comparadas
+ * pela chave estável). A primeira busca nunca tem "vagas novas": sem
+ * resultado anterior, tudo é novidade e nada é destacado.
+ */
+export function detectNewJobs<T extends {
+  source: string;
+  title: string;
+  company: string;
+  url: string;
+}>(
+  previousKeys: ReadonlySet<string> | null,
+  jobs: readonly T[],
+): T[] {
+  if (!previousKeys) return [];
+  return jobs.filter((job) => !previousKeys.has(jobIdentityKey(job)));
+}
+
+/**
+ * Texto relativo em pt-BR para "atualizado há...": "agora", "há 30 s",
+ * "há 1 min", "há 12 min". Nunca mostra data/hora absoluta — a ideia é
+ * só dizer há quanto tempo a lista foi renovada.
+ */
+export function formatUpdatedAgo(updatedAt: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
+  if (seconds < 10) return 'Atualizado agora';
+  if (seconds < 60) return `Atualizado há ${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 1 ? 'Atualizado há 1 min' : `Atualizado há ${minutes} min`;
+}

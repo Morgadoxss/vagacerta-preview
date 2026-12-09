@@ -1,4 +1,4 @@
-import { CSSProperties, FormEvent, useMemo, useState } from 'react';
+import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   BookmarkPlus,
@@ -6,6 +6,7 @@ import {
   Heart,
   Loader2,
   MapPin,
+  RefreshCw,
   Search,
   Sparkles,
   Wand2,
@@ -21,11 +22,14 @@ import {
   SavedJob,
 } from '@shared/types';
 import {
+  detectNewJobs,
   displayLocation,
   findNearestCity,
+  formatUpdatedAgo,
   isGenericLocation,
   isSpecificLocation,
   jobDistanceKm,
+  jobIdentityKey,
   locationMatchesForJob,
 } from '@shared/jobFilters';
 import { SectionHelpButton } from '../components/ui/HelpModal';
@@ -121,6 +125,38 @@ export function JobsPage({
   const [result, setResult] = useState<JobSearchResponse | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
 
+  // --- Atualização automática da lista (a cada 60 s, em segundo plano) ---
+  const AUTO_REFRESH_MS = 60_000;
+  const TYPING_PAUSE_MS = 3_000;
+  // Ids das vagas que chegaram na última atualização (destaque "Nova").
+  const [newJobIds, setNewJobIds] = useState<Set<string>>(new Set());
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [refreshError, setRefreshError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // Relógio do "Atualizado há..." — só re-renderiza de 15 em 15 s.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  // Chaves estáveis das vagas do último resultado (para detectar as novas).
+  const seenKeysRef = useRef<Set<string> | null>(null);
+  const refreshingRef = useRef(false);
+  const lastTypingRef = useRef(0);
+  // Valores "vivos" da busca, para o intervalo não ficar com valores velhos.
+  const liveRef = useRef({
+    query,
+    location,
+    aiSettings,
+    hasResumeContent,
+    resumeContent: resume.content,
+    onNotify,
+  });
+  liveRef.current = {
+    query,
+    location,
+    aiSettings,
+    hasResumeContent,
+    resumeContent: resume.content,
+    onNotify,
+  };
+
   const savedIds = useMemo(
     () => new Set(savedJobs.map((s) => s.job.id)),
     [savedJobs],
@@ -159,6 +195,11 @@ export function JobsPage({
         aiSettings,
       );
       setResult(data);
+      // A busca manual vira a base: nada é "novo" agora, e o relógio zera.
+      seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
+      setNewJobIds(new Set());
+      setLastUpdatedAt(Date.now());
+      setRefreshError(false);
       setSourceFilter('todas');
       onNotify(
         data.jobs.length > 0 ? 'success' : 'info',
@@ -175,6 +216,87 @@ export function JobsPage({
       setSearching(false);
     }
   };
+
+  /**
+   * Renovação silenciosa da busca atual, em segundo plano.
+   * Não mostra o esqueleto nem limpa a lista: se falhar, a lista antiga
+   * continua na tela e a próxima tentativa acontece no ciclo seguinte.
+   */
+  const refreshJobs = useCallback(async () => {
+    if (refreshingRef.current) return; // ciclo anterior ainda rodando
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (Date.now() - lastTypingRef.current < TYPING_PAUSE_MS) return; // digitando
+    const {
+      query: q,
+      location: loc,
+      aiSettings: settings,
+      hasResumeContent: hasResume,
+      resumeContent,
+      onNotify: notify,
+    } = liveRef.current;
+    const cleanTerm = q.trim();
+    if (cleanTerm.length < 2) return;
+    refreshingRef.current = true;
+    setRefreshing(true);
+    try {
+      const data = await searchExternalJobs(
+        {
+          query: cleanTerm,
+          location: loc.trim() || 'Brasil',
+          resumeContent: hasResume ? resumeContent : undefined,
+        },
+        settings,
+      );
+      const fresh = detectNewJobs(seenKeysRef.current, data.jobs);
+      seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
+      setResult(data);
+      setLastUpdatedAt(Date.now());
+      setRefreshError(false);
+      if (fresh.length > 0) {
+        setNewJobIds(new Set(fresh.map((job) => job.id)));
+        notify(
+          'success',
+          fresh.length === 1
+            ? '1 vaga nova acabou de chegar.'
+            : `${fresh.length} vagas novas acabaram de chegar.`,
+        );
+      } else {
+        setNewJobIds(new Set());
+      }
+    } catch {
+      // Mantém a lista antiga; só avisa que não deu para atualizar agora.
+      setRefreshError(true);
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
+    }
+  }, []);
+
+  // Liga o intervalo só quando há um resultado na tela (nunca na aba Salvas).
+  // Ao sair da aba Vagas o componente desmonta (key={activeTab} no App) e o
+  // intervalo morre junto — não há busca rodando em outra aba.
+  useEffect(() => {
+    if (!result || savedOnly) return;
+    const id = window.setInterval(() => {
+      void refreshJobs();
+    }, AUTO_REFRESH_MS);
+    // Aba escondida pausa o intervalo; ao voltar, renova na hora.
+    const onVisibility = () => {
+      if (!document.hidden) void refreshJobs();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [result, savedOnly, refreshJobs]);
+
+  // Relógio do "Atualizado há..." — só re-renderiza de 15 em 15 s.
+  useEffect(() => {
+    if (!result) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [result]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -318,6 +440,12 @@ export function JobsPage({
     // Vagas com cidade conhecida primeiro (prioriza fontes que informam
     // cidade); dentro de cada grupo, mantém a ordem por match.
     return [...filtered].sort((a, b) => {
+      // Vagas novas da última atualização sobem para o topo da lista.
+      // Só entram aqui as que já passaram por todos os filtros acima: uma
+      // vaga nova fora dos filtros não é empurrada para cima.
+      const aNew = newJobIds.has(a.id);
+      const bNew = newJobIds.has(b.id);
+      if (aNew !== bNew) return aNew ? -1 : 1;
       const aKnown = !isGenericLocation(a.location);
       const bKnown = !isGenericLocation(b.location);
       if (aKnown !== bKnown) return aKnown ? -1 : 1;
@@ -332,7 +460,14 @@ export function JobsPage({
     pcdFilter,
     contractFilter,
     shiftFilter,
+    newJobIds,
   ]);
+
+  /** Vagas novas que estão visíveis agora (após todos os filtros). */
+  const visibleNewCount = useMemo(
+    () => visibleJobs.filter((job) => newJobIds.has(job.id)).length,
+    [visibleJobs, newJobIds],
+  );
 
   /** Contadores por fonte das vagas realmente exibidas (após todos os filtros). */
   const displayedSourceCounts = useMemo(() => {
@@ -474,7 +609,11 @@ export function JobsPage({
                 id="jobs-query-input"
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  // Digitar pausa a atualização automática por 3 s.
+                  lastTypingRef.current = Date.now();
+                  setQuery(e.target.value);
+                }}
                 placeholder="Ex.: Desenvolvedor React, Analista de RH, Estágio TI"
                 className="field-input pl-9"
               />
@@ -494,7 +633,10 @@ export function JobsPage({
                 id="jobs-location-input"
                 type="text"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(e) => {
+                  lastTypingRef.current = Date.now();
+                  setLocation(e.target.value);
+                }}
                 placeholder="Brasil ou São Paulo"
                 className="field-input pl-9"
               />
@@ -1003,12 +1145,53 @@ export function JobsPage({
           </section>
 
           {/* Contador: exibidas após todos os filtros, de encontradas no total */}
-          <p className="text-xs text-muted" aria-live="polite">
-            {visibleJobs.length} exibida(s) de {jobsWithDistance.length}{' '}
-            encontrada(s)
-            {activeFilterLabels.length > 0 &&
-              ` · filtros: ${activeFilterLabels.join(' · ')}`}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="text-xs text-muted" aria-live="polite">
+              {visibleJobs.length} exibida(s) de {jobsWithDistance.length}{' '}
+              encontrada(s)
+              {activeFilterLabels.length > 0 &&
+                ` · filtros: ${activeFilterLabels.join(' · ')}`}
+            </p>
+            {lastUpdatedAt !== null && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-1.5 w-1.5 rounded-full bg-success-strong"
+                />
+                {formatUpdatedAgo(lastUpdatedAt, nowTick)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void refreshJobs()}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              />
+              {refreshing ? 'Atualizando...' : 'Atualizar agora'}
+            </button>
+            {visibleNewCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setNewJobIds(new Set())}
+                className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success-strong"
+                title="Toque para tirar o destaque das vagas novas"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {visibleNewCount === 1
+                  ? '1 vaga nova'
+                  : `${visibleNewCount} vagas novas`}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {refreshError && (
+              <span className="text-xs text-warn">
+                Não foi possível atualizar agora — mostrando a lista anterior.
+              </span>
+            )}
+          </div>
 
           {/* Aviso quando só há vagas remotas para a cidade buscada */}
           {onlyRemoteNotice && (
@@ -1064,12 +1247,19 @@ export function JobsPage({
                 return (
                   <article
                     key={job.id}
-                    className="stagger-in card-hover editorial-card flex flex-col justify-between p-5"
+                    className={`stagger-in card-hover editorial-card flex flex-col justify-between p-5${
+                      newJobIds.has(job.id) ? ' job-new' : ''
+                    }`}
                     style={{ '--i': idx % 8 } as CSSProperties}
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {newJobIds.has(job.id) && (
+                            <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success-strong">
+                              Nova
+                            </span>
+                          )}
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               SOURCE_BADGE_STYLES[job.source]

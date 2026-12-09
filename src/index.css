@@ -377,6 +377,25 @@
   animation: tooltip-in 0.2s ease-out both;
 }
 
+/* Vaga nova na atualização automática: um brilho índigo rápido no cartão
+   (só sombra, sem zoom nem deslize) que some sozinho em 0,6s. */
+@keyframes job-new {
+  0% {
+    box-shadow:
+      0 0 0 2px #4f46e5,
+      0 0 0 8px rgba(79, 70, 229, 0.25);
+  }
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(79, 70, 229, 0),
+      0 0 0 0 rgba(79, 70, 229, 0);
+  }
+}
+
+.job-new {
+  animation: job-new 0.6s ease-out both;
+}
+
 /* Acessibilidade: quem pede movimento reduzido não recebe animação. */
 @media (prefers-reduced-motion: reduce) {
   *,
