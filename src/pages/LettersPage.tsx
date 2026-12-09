@@ -8,6 +8,7 @@ import {
   JobInput,
 } from '@shared/types';
 import { generateCoverLetter } from '../services/api';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 import { downloadCoverLetterPdf } from '../utils/pdfExport';
 
 interface LettersPageProps {
@@ -136,7 +137,10 @@ export function LettersPage({
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl text-ink sm:text-3xl">Cartas de Apresentação</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl text-ink sm:text-3xl">Cartas de Apresentação</h1>
+            <SectionHelpButton section="cartas" />
+          </div>
           <p className="mt-1 text-sm text-muted">
             Gere mensagens diretas e autênticas conectando suas entregas reais aos desafios da vaga.
           </p>

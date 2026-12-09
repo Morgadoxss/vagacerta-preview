@@ -1,6 +1,7 @@
 import { CSSProperties, useState } from 'react';
 import { Bell, BellRing, Loader2, MapPin, Search, Trash2 } from 'lucide-react';
 import type { JobAlert } from '@shared/types';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 
 interface AlertsPageProps {
   alerts: JobAlert[];
@@ -70,7 +71,10 @@ export function AlertsPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl text-ink sm:text-3xl">Alertas de vagas</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl text-ink sm:text-3xl">Alertas de vagas</h1>
+          <SectionHelpButton section="alertas" />
+        </div>
         <p className="mt-1 text-sm text-muted">
           Receba um e-mail quando aparecer uma vaga nova com o seu perfil. Cada
           vaga só é avisada uma vez — sem spam.

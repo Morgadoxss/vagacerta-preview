@@ -25,6 +25,7 @@ import {
 } from '@shared/types';
 import { recommendStyleForJob } from '@shared/resumeThemes';
 import { ResumePreview } from '../components/resume/ResumePreview';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { SAMPLE_JOBS } from '../data/samples';
 import { adaptResumeForJob, fetchJobFromUrl } from '../services/api';
@@ -262,9 +263,12 @@ export function AdaptPage({
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl text-ink sm:text-3xl">
-            Adaptar Currículo à Vaga
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl text-ink sm:text-3xl">
+              Adaptar Currículo à Vaga
+            </h1>
+            <SectionHelpButton section="adaptar" />
+          </div>
           <p className="mt-1 text-sm text-muted">
             A IA gera a versão sob medida sozinha — informe só o cargo e toque em
             Gerar currículo com IA. Você não precisa editar nada.
@@ -598,6 +602,7 @@ export function AdaptPage({
               <div className="mt-5 flex flex-wrap gap-2">
                 <button
                   type="button"
+                  id="btn-baixar-pdf-adaptado"
                   onClick={handleDownloadAdaptedPdf}
                   className="btn-primary flex-1"
                 >

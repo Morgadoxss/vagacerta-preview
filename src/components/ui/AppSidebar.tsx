@@ -13,6 +13,7 @@
 import {
   LogOut,
   Moon,
+  Search,
   Sun,
   X,
   type LucideIcon,
@@ -36,6 +37,8 @@ interface AppSidebarProps {
   onNavigate: (tab: AppTab) => void;
   onOpenAiConfig: () => void;
   onSignOut: () => void;
+  /** Abre a busca global (Ctrl+K). */
+  onOpenSearch: () => void;
   userEmail: string | null;
   isLoggedIn: boolean;
   /** Só no drawer móvel: mostra o botão de fechar. */
@@ -73,6 +76,7 @@ export function AppSidebar({
   onNavigate,
   onOpenAiConfig,
   onSignOut,
+  onOpenSearch,
   userEmail,
   isLoggedIn,
   onClose,
@@ -94,7 +98,21 @@ export function AppSidebar({
         )}
       </div>
 
-      <nav className="mt-6 flex flex-col gap-1" aria-label="Navegação principal">
+      <button
+        type="button"
+        onClick={onOpenSearch}
+        className="mt-6 flex w-full items-center gap-3 rounded-full border border-line bg-card px-4 py-2.5 text-sm text-muted transition-colors hover:border-accent/40 hover:text-ink"
+        aria-label="Buscar no site (Ctrl+K)"
+        title="Buscar no site (Ctrl+K)"
+      >
+        <Search className="h-4 w-4 shrink-0" />
+        <span className="flex-1 text-left">Buscar…</span>
+        <kbd className="rounded border border-line bg-track/60 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+          Ctrl K
+        </kbd>
+      </button>
+
+      <nav className="mt-2 flex flex-col gap-1" aria-label="Navegação principal">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;

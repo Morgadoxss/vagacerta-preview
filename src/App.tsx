@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Briefcase,
@@ -28,7 +28,14 @@ import {
   SidebarLogo,
   type SidebarNavItem,
 } from './components/ui/AppSidebar';
+import { GlobalSearch } from './components/ui/GlobalSearch';
+import { OnboardingTour } from './components/ui/OnboardingTour';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
+import {
+  buildSearchItems,
+  hasSeenTour,
+  markTourSeen,
+} from './utils/onboarding';
 import { AppTab, useAppState } from './hooks/useAppState';
 import { useAuth } from './hooks/useAuth';
 import { AdaptPage } from './pages/AdaptPage';
@@ -112,6 +119,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('inicio');
   // Drawer da barra lateral no celular (hambúrguer).
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Busca global (Ctrl+K) e tour de boas-vindas.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<'pdf' | 'paste'>('pdf');
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -494,6 +504,79 @@ export function App() {
     auth.signOut();
   }, [auth]);
 
+  // Navega para a aba e foca um controle dela (usado pela busca global:
+  // ex.: "Baixar PDF" abre Adaptar e foca o botão de baixar o PDF).
+  const navigateAndFocus = useCallback((tab: AppTab, elementId: string) => {
+    setActiveTab(tab);
+    setDrawerOpen(false);
+    window.setTimeout(() => {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus({ preventScroll: true });
+      }
+    }, 400);
+  }, []);
+
+  // Busca global: Ctrl+K / Cmd+K abre e fecha, em qualquer tela.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Tour de boas-vindas: 1 vez por conta, com uma pequena espera para
+  // não piscar por cima do carregamento. Dispensar (por qualquer
+  // caminho) marca como visto e ele não volta sozinho.
+  const tourShownRef = useRef(false);
+  useEffect(() => {
+    tourShownRef.current = false;
+  }, [storageKey]);
+  useEffect(() => {
+    if (auth.status === 'checking' || auth.status === 'logged-out') return;
+    if (tourShownRef.current) return;
+    tourShownRef.current = true;
+    if (hasSeenTour(storageKey)) return;
+    const timer = window.setTimeout(() => setTourOpen(true), 900);
+    return () => window.clearTimeout(timer);
+  }, [auth.status, storageKey]);
+
+  const dismissTour = useCallback(() => {
+    markTourSeen(storageKey);
+    setTourOpen(false);
+  }, [storageKey]);
+
+  // Opções da busca global (seções + ações), montadas com os atalhos
+  // reais do App. "Usuários" só entra quando a conta é do dono/admin.
+  const searchItems = useMemo(
+    () =>
+      buildSearchItems({
+        isAdmin: Boolean(auth.user?.isAdmin),
+        onNavigate: handleNavigate,
+        onOpenImport: handleOpenImport,
+        onOpenAiConfig: () => setAiModalOpen(true),
+        onToggleTheme: toggleTheme,
+        onExportBackup: handleExportBackup,
+        onSignOut: handleSignOut,
+        onReplayTour: () => setTourOpen(true),
+        onFocusAfterNavigate: navigateAndFocus,
+      }),
+    [
+      auth.user?.isAdmin,
+      handleNavigate,
+      handleOpenImport,
+      toggleTheme,
+      handleExportBackup,
+      handleSignOut,
+      navigateAndFocus,
+    ],
+  );
+
   // Verificando sessão...
   if (auth.status === 'checking') {
     return (
@@ -544,6 +627,15 @@ export function App() {
         <div className="flex-1" />
         <button
           type="button"
+          onClick={() => setSearchOpen(true)}
+          className="btn-secondary h-10 w-10 min-h-0 rounded-full p-0"
+          aria-label="Buscar no site (Ctrl+K)"
+          title="Buscar no site (Ctrl+K)"
+        >
+          <Search className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
           onClick={toggleTheme}
           className="btn-secondary h-10 w-10 min-h-0 rounded-full p-0"
           aria-label={theme === 'dark' ? 'Usar modo claro' : 'Usar modo escuro'}
@@ -572,6 +664,7 @@ export function App() {
           onNavigate={handleNavigate}
           onOpenAiConfig={() => setAiModalOpen(true)}
           onSignOut={handleSignOut}
+          onOpenSearch={() => setSearchOpen(true)}
           userEmail={auth.user?.email ?? null}
           isLoggedIn={auth.status === 'logged-in' && Boolean(auth.user)}
         />
@@ -602,6 +695,7 @@ export function App() {
               onNavigate={handleNavigate}
               onOpenAiConfig={() => setAiModalOpen(true)}
               onSignOut={handleSignOut}
+              onOpenSearch={() => setSearchOpen(true)}
               userEmail={auth.user?.email ?? null}
               isLoggedIn={auth.status === 'logged-in' && Boolean(auth.user)}
               onClose={() => setDrawerOpen(false)}
@@ -827,6 +921,18 @@ export function App() {
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      <GlobalSearch
+        open={searchOpen}
+        items={searchItems}
+        onClose={() => setSearchOpen(false)}
+      />
+
+      <OnboardingTour
+        open={tourOpen}
+        onDone={dismissTour}
+        onNavigate={handleNavigate}
+      />
     </div>
   );
 }

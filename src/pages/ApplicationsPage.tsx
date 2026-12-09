@@ -15,6 +15,7 @@ import {
   ApplicationStatus,
 } from '@shared/types';
 import { STATUS_CONFIG, StatusPill } from '../components/ui/StatusPill';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 
 interface ApplicationsPageProps {
   applications: ApplicationRecord[];
@@ -122,7 +123,10 @@ export function ApplicationsPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl text-ink sm:text-3xl">Minhas Candidaturas</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl text-ink sm:text-3xl">Minhas Candidaturas</h1>
+            <SectionHelpButton section="candidaturas" />
+          </div>
           <p className="mt-1 text-sm text-muted">
             Acompanhe etapas, datas de retorno, anotações e versões de currículo enviadas para cada empresa.
           </p>

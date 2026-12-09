@@ -28,6 +28,7 @@ import {
   jobDistanceKm,
   locationMatchesForJob,
 } from '@shared/jobFilters';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
 
 interface JobsPageProps {
@@ -397,7 +398,10 @@ export function JobsPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl text-ink sm:text-3xl">Vagas Reais</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl text-ink sm:text-3xl">Vagas Reais</h1>
+            <SectionHelpButton section="vagas" />
+          </div>
           <p className="mt-1 text-sm text-muted">
             Busque vagas abertas em tempo real, veja o match com seu currículo e gere uma versão sob medida em 1 clique.
           </p>

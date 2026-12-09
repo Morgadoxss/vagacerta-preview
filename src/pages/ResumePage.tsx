@@ -25,6 +25,7 @@ import {
 } from '@shared/types';
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { ResumePreview } from '../components/resume/ResumePreview';
+import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { analyzeResume, improveResumeSection } from '../services/api';
 import { downloadResumePdf, slugifyFileName } from '../utils/pdfExport';
@@ -317,7 +318,10 @@ export function ResumePage({
     <div className="space-y-6 pb-12 lg:pb-0">
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl text-ink sm:text-3xl">Meu Currículo Base</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl text-ink sm:text-3xl">Meu Currículo Base</h1>
+            <SectionHelpButton section="curriculo" />
+          </div>
           <p className="mt-1 text-sm text-muted">
             Mantenha suas experiências completas aqui. Quando você adaptar para uma vaga, usamos esta base sem inventar informações.
           </p>
@@ -334,6 +338,7 @@ export function ResumePage({
           </button>
           <button
             type="button"
+            id="btn-analisar-curriculo"
             onClick={handleAnalyze}
             disabled={analyzing}
             className="btn-primary"
@@ -1263,6 +1268,7 @@ export function ResumePage({
             </div>
             <button
               type="button"
+              id="btn-baixar-pdf-base"
               onClick={handleDownloadBasePdf}
               disabled={downloadingPdf}
               className="btn-primary shrink-0 px-4 py-2.5 text-sm"
