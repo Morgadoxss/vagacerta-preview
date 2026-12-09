@@ -59,6 +59,8 @@ interface JobsPageProps {
   resume: ResumeDocument;
   hasResumeContent: boolean;
   aiSettings: AiSettings;
+  /** Chave automática do servidor (GEMINI_API_KEY): Indeed & CIEE já entram sem chave pessoal. */
+  envKeyConfigured: boolean;
   savedJobs: SavedJob[];
   /** Alertas ativos da conta — o auto-refresh avisa quando chega vaga que casa com um deles. */
   alerts: JobAlert[];
@@ -141,6 +143,7 @@ export function JobsPage({
   resume,
   hasResumeContent,
   aiSettings,
+  envKeyConfigured,
   savedJobs,
   alerts,
   storageKey,
@@ -1042,14 +1045,14 @@ export function JobsPage({
                 ))}
               </div>
 
-              {!aiSettings.apiKey.trim() && (
+              {!aiSettings.apiKey.trim() && !envKeyConfigured && (
                 <button
                   type="button"
                   onClick={onOpenAiConfig}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  Conectar Gemini para incluir Indeed & CIEE via Google Search
+                  Conectar Gemini (chave grátis) para incluir Indeed & CIEE na busca
                 </button>
               )}
             </div>

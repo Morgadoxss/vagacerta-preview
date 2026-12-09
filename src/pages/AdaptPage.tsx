@@ -44,6 +44,8 @@ interface AdaptPageProps {
   adaptedResumes: AdaptedResumeResult[];
   selectedAdaptedId: string | null;
   aiSettings: AiSettings;
+  /** Chave automática do servidor (GEMINI_API_KEY): a adaptação já usa o Gemini sem chave pessoal. */
+  envKeyConfigured: boolean;
   onSelectAdaptedId: (id: string | null) => void;
   onAddAdapted: (item: AdaptedResumeResult) => void;
   onUpdateAdapted: (
@@ -85,6 +87,7 @@ export function AdaptPage({
   adaptedResumes,
   selectedAdaptedId,
   aiSettings,
+  envKeyConfigured,
   onSelectAdaptedId,
   onAddAdapted,
   onUpdateAdapted,
@@ -552,7 +555,9 @@ export function AdaptPage({
           >
             {aiSettings.apiKey.trim()
               ? `Motor ativo: Gemini (${aiSettings.model}) · Alterar`
-              : 'Motor ativo: Modo Local · Conectar Gemini (opcional)'}
+              : envKeyConfigured
+                ? 'Motor ativo: Gemini (automático) · Sua chave (opcional)'
+                : 'Motor ativo: Modo Local · Conectar Gemini (chave grátis, opcional)'}
           </button>
 
           <button

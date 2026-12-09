@@ -29,6 +29,8 @@ interface AppSidebarProps {
   items: SidebarNavItem[];
   activeAlertsCount: number;
   geminiReady: boolean;
+  /** A pessoa colou a própria chave (diferente do automático do servidor). */
+  hasBrowserKey: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onNavigate: (tab: AppTab) => void;
@@ -68,6 +70,7 @@ export function AppSidebar({
   items,
   activeAlertsCount,
   geminiReady,
+  hasBrowserKey,
   theme,
   onToggleTheme,
   onNavigate,
@@ -141,19 +144,34 @@ export function AppSidebar({
         <button
           type="button"
           onClick={onOpenAiConfig}
-          className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
+          className={`inline-flex w-full flex-col items-center justify-center gap-0.5 rounded-full border px-3 py-2 transition-colors ${
             geminiReady
               ? 'border-success/40 bg-success-soft text-success-strong'
               : 'border-line bg-card text-ink hover:border-accent/50'
           }`}
-          title="Configurar chave do Google Gemini ou ver motor ativo"
+          title={
+            hasBrowserKey
+              ? 'Gemini conectado com a sua chave — toque para trocar ou remover'
+              : geminiReady
+                ? 'Gemini conectado (automático) — toque para colar a sua própria chave'
+                : 'Colar a chave gratuita do Gemini — toque aqui'
+          }
         >
-          <span
-            className={`h-2 w-2 rounded-full ${
-              geminiReady ? 'bg-success' : 'bg-cyan'
-            }`}
-          />
-          {geminiReady ? 'Gemini ativo' : 'Modo Local · IA'}
+          <span className="inline-flex items-center gap-2 text-xs font-medium">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                geminiReady ? 'bg-success' : 'bg-cyan'
+              }`}
+            />
+            {geminiReady ? 'Gemini conectado' : 'Modo Local · IA'}
+          </span>
+          <span className="text-[11px] font-normal leading-tight text-muted">
+            {hasBrowserKey
+              ? 'Sua chave — trocar ou remover'
+              : geminiReady
+                ? 'Ligado automaticamente'
+                : 'Colar chave grátis do Gemini'}
+          </span>
         </button>
 
         <button

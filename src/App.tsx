@@ -760,6 +760,7 @@ export function App() {
           items={sidebarNavItems}
           activeAlertsCount={activeAlertsCount}
           geminiReady={geminiReady}
+          hasBrowserKey={Boolean(state.aiSettings.apiKey.trim())}
           theme={theme}
           onToggleTheme={toggleTheme}
           onNavigate={handleNavigate}
@@ -791,6 +792,7 @@ export function App() {
               items={sidebarNavItems}
               activeAlertsCount={activeAlertsCount}
               geminiReady={geminiReady}
+              hasBrowserKey={Boolean(state.aiSettings.apiKey.trim())}
               theme={theme}
               onToggleTheme={toggleTheme}
               onNavigate={handleNavigate}
@@ -848,6 +850,7 @@ export function App() {
             resume={state.resume}
             hasResumeContent={hasResumeContent}
             aiSettings={state.aiSettings}
+            envKeyConfigured={envKeyConfigured}
             savedJobs={state.savedJobs}
             alerts={state.alerts}
             storageKey={storageKey}
@@ -881,6 +884,7 @@ export function App() {
             adaptedResumes={state.adaptedResumes}
             selectedAdaptedId={selectedAdaptedId}
             aiSettings={state.aiSettings}
+            envKeyConfigured={envKeyConfigured}
             onSelectAdaptedId={setSelectedAdaptedId}
             onAddAdapted={addAdaptedResume}
             onUpdateAdapted={updateAdaptedResume}

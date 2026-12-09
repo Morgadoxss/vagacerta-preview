@@ -1586,7 +1586,7 @@ export function ResumePage({
                     >
                       {analysis.engine === 'gemini'
                         ? `Motor: Gemini (${analysis.model})`
-                        : 'Modo Local · Conectar Gemini'}
+                        : 'Modo Local · Conectar Gemini (chave grátis)'}
                     </button>
                   </div>
 
