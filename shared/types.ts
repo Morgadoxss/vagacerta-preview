@@ -126,6 +126,11 @@ export interface ProjectOrCertItem {
   description: string;
 }
 
+import type { TextLength } from './textLength';
+
+/** Seção de texto que a IA pode melhorar (resumo, objetivo ou tópicos). */
+export type ImproveSection = 'objective' | 'summary' | 'bullets';
+
 export interface ResumeContent {
   /** Objetivo / vaga desejada, com as palavras do próprio candidato.
    *  Nunca inventado pela IA: vazio quando o currículo não declara um. */
@@ -138,6 +143,13 @@ export interface ResumeContent {
   certifications: ProjectOrCertItem[];
   sectionOrder: SectionKey[];
   includeExperiences?: boolean;
+  /** Tamanho preferido (curto/médio/longo) dos textos melhorados pela
+   *  IA em cada campo do editor manual. Ausente = médio. */
+  textLengths?: {
+    objective?: TextLength;
+    summary?: TextLength;
+    bullets?: TextLength;
+  };
 }
 
 export interface ResumeDocument {

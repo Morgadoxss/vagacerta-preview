@@ -4,11 +4,13 @@ import {
   ContactInfo,
   CoverLetter,
   ExternalJob,
+  ImproveSection,
   JobInput,
   JobSearchResponse,
   ResumeAnalysis,
   ResumeContent,
 } from '@shared/types';
+import { type TextLength } from '@shared/textLength';
 import {
   clientAdaptResume,
   clientAnalyzeResume,
@@ -173,10 +175,11 @@ export async function adaptResumeForJob(
 }
 
 export async function improveResumeSection(
-  section: 'summary' | 'bullets',
+  section: ImproveSection,
   text: string,
   instruction: string,
   aiSettings: AiSettings,
+  length?: TextLength,
 ): Promise<{
   improvedText: string;
   notes: string;
@@ -187,10 +190,10 @@ export async function improveResumeSection(
     return requestJson('/api/ai/improve-section', {
       method: 'POST',
       headers: buildHeaders(aiSettings),
-      body: JSON.stringify({ section, text, instruction }),
+      body: JSON.stringify({ section, text, instruction, length }),
     });
   }
-  return clientImproveSection(section, text, instruction, aiSettings);
+  return clientImproveSection(section, text, instruction, aiSettings, length);
 }
 
 export async function generateCoverLetter(

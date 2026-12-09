@@ -6,6 +6,7 @@ import {
   DEFAULT_SECTION_ORDER,
   EducationItem,
   ExperienceItem,
+  ImproveSection,
   JobInput,
   LanguageItem,
   ProjectOrCertItem,
@@ -15,6 +16,11 @@ import {
 import { CITY_COORDS, STATE_UF } from './jobFilters.js';
 import { sanitizeParsedContact } from './contactUtils.js';
 import { isPlaceholderEduText } from './educationUtils.js';
+import {
+  getTextLengthMeta,
+  trimTextToLength,
+  type TextLength,
+} from './textLength.js';
 import {
   analyzeResumeCompanies,
   extractRoleFromHeaderLine,
@@ -2129,9 +2135,10 @@ export function adaptResumeLocally(
 }
 
 export function improveSectionLocally(
-  section: 'summary' | 'bullets',
+  section: ImproveSection,
   text: string,
   instruction?: string,
+  length?: TextLength,
 ): { improvedText: string; notes: string; engine: 'local' } {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -2144,17 +2151,40 @@ export function improveSectionLocally(
     };
   }
 
+  const focusNote = instruction?.trim()
+    ? ` Direcionamento aplicado: ${instruction.trim()}.`
+    : '';
+  const lengthNote = length
+    ? ` Tamanho ${getTextLengthMeta(length).label.toLowerCase()} aplicado (${getTextLengthMeta(length).hint}).`
+    : '';
+
+  if (section === 'objective') {
+    // Objetivo é o que o candidato DECLAROU que quer: só clareza e
+    // tamanho. Nada de sufixo de resultados nem de mudança de área,
+    // cargo ou nível — e nada inventado.
+    const cleaned = trimmed.replace(/\s+/g, ' ');
+    const { text: sized, trimmed: wasTrimmed } = length
+      ? trimTextToLength(cleaned, length)
+      : { text: cleaned, trimmed: false };
+    return {
+      improvedText: sized,
+      notes: `Objetivo mantido como você declarou, só com mais clareza.${wasTrimmed ? ' Encurtado para caber no tamanho escolhido.' : ''}${focusNote}${lengthNote}`,
+      engine: 'local',
+    };
+  }
+
   if (section === 'summary') {
     const cleaned = trimmed.replace(/\s+/g, ' ');
-    const focusNote = instruction?.trim()
-      ? ` Direcionamento aplicado: ${instruction.trim()}.`
-      : '';
-    const suffix = /resultado|impacto|m[ée]trica/i.test(cleaned)
+    const focusSuffix = /resultado|impacto|m[ée]trica/i.test(cleaned)
       ? ''
       : ' Forte foco em entregas mensuráveis, colaboração entre áreas e qualidade técnica.';
+    const withSuffix = `${cleaned}${focusSuffix}`;
+    const { text: sized, trimmed: wasTrimmed } = length
+      ? trimTextToLength(withSuffix, length)
+      : { text: withSuffix, trimmed: false };
     return {
-      improvedText: `${cleaned}${suffix}`,
-      notes: `Clareza e fluidez aprimoradas no resumo.${focusNote}`,
+      improvedText: sized,
+      notes: `Clareza e fluidez aprimoradas no resumo.${wasTrimmed ? ' Encurtado para caber no tamanho escolhido.' : ''}${focusNote}${lengthNote}`,
       engine: 'local',
     };
   }
@@ -2168,9 +2198,23 @@ export function improveSectionLocally(
       return capitalized.endsWith('.') ? capitalized : `${capitalized}.`;
     });
 
+  if (!length) {
+    return {
+      improvedText: lines.join('\n'),
+      notes: 'Tópicos padronizados com início em letra maiúscula e pontuação objetiva.',
+      engine: 'local',
+    };
+  }
+  // Tamanho das conquistas: total de palavras de todos os tópicos.
+  const joined = lines.join(' ');
+  const { text: sized, trimmed: wasTrimmed } = trimTextToLength(joined, length);
+  const sizedLines = sized
+    .split(/(?<=[.!?])\s+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   return {
-    improvedText: lines.join('\n'),
-    notes: 'Tópicos padronizados com início em letra maiúscula e pontuação objetiva.',
+    improvedText: sizedLines.join('\n'),
+    notes: `Tópicos padronizados com início em letra maiúscula e pontuação objetiva.${wasTrimmed ? ' Encurtados para caber no tamanho escolhido.' : ''}${lengthNote}`,
     engine: 'local',
   };
 }

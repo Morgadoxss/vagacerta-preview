@@ -9,10 +9,12 @@ import {
   CoverLetter,
   DEFAULT_SECTION_ORDER,
   ExternalJob,
+  ImproveSection,
   JobInput,
   ResumeContent,
   SectionKey,
 } from '../shared/types.js';
+import { isTextLength } from '../shared/textLength.js';
 import {
   adaptResumeWithGemini,
   analyzeResumeWithGemini,
@@ -142,6 +144,23 @@ function normalizeResumeContent(raw: unknown): ResumeContent {
         ? storedOrder
         : ['objective', ...storedOrder]
       : [...DEFAULT_SECTION_ORDER];
+  // Preferência de tamanho por campo (curto/médio/longo): só valores
+  // válidos passam; currículo antigo sem o campo continua funcionando.
+  const rawLengths = (c as Partial<ResumeContent>).textLengths;
+  const textLengths =
+    rawLengths && typeof rawLengths === 'object'
+      ? {
+          ...(isTextLength(rawLengths.objective)
+            ? { objective: rawLengths.objective }
+            : {}),
+          ...(isTextLength(rawLengths.summary)
+            ? { summary: rawLengths.summary }
+            : {}),
+          ...(isTextLength(rawLengths.bullets)
+            ? { bullets: rawLengths.bullets }
+            : {}),
+        }
+      : undefined;
   return {
     objective: typeof c.objective === 'string' ? c.objective : '',
     summary: typeof c.summary === 'string' ? c.summary : '',
@@ -153,6 +172,9 @@ function normalizeResumeContent(raw: unknown): ResumeContent {
     sectionOrder,
     ...(typeof c.includeExperiences === 'boolean'
       ? { includeExperiences: c.includeExperiences }
+      : {}),
+    ...(textLengths && Object.keys(textLengths).length > 0
+      ? { textLengths }
       : {}),
   };
 }
@@ -366,16 +388,22 @@ app.post('/api/ai/adapt-resume', requireAuth, async (req, res) => {
 });
 
 app.post('/api/ai/improve-section', requireAuth, async (req, res) => {
-  const section = req.body?.section === 'bullets' ? 'bullets' : 'summary';
+  const section: ImproveSection =
+    req.body?.section === 'bullets'
+      ? 'bullets'
+      : req.body?.section === 'objective'
+        ? 'objective'
+        : 'summary';
   const text = String(req.body?.text ?? '');
   const instruction = req.body?.instruction ? String(req.body.instruction) : undefined;
+  const length = isTextLength(req.body?.length) ? req.body.length : undefined;
   const { apiKey, model } = resolveRequestAi(req);
 
   if (!apiKey) {
-    return res.json(improveSectionLocally(section, text, instruction));
+    return res.json(improveSectionLocally(section, text, instruction, length));
   }
   try {
-    const improved = await improveSectionWithGemini(apiKey, model, section, text, instruction);
+    const improved = await improveSectionWithGemini(apiKey, model, section, text, instruction, length);
     return res.json(improved);
   } catch (error) {
     return handleAiError(res, error);

@@ -34,6 +34,7 @@ import {
   DEFAULT_SECTION_ORDER,
   ExternalJob,
   GeminiModelId,
+  ImproveSection,
   JobInput,
   JobSearchResponse,
   JobSource,
@@ -42,6 +43,7 @@ import {
   ResumeAnalysis,
   ResumeContent,
 } from '@shared/types';
+import { lengthGuidance, type TextLength } from '@shared/textLength';
 
 function stripHtmlToText(html: string): string {
   return html
@@ -533,10 +535,11 @@ ${JSON.stringify(content)}`,
 }
 
 export async function clientImproveSection(
-  section: 'summary' | 'bullets',
+  section: ImproveSection,
   text: string,
   instruction: string,
   aiSettings: AiSettings,
+  length?: TextLength,
 ): Promise<{
   improvedText: string;
   notes: string;
@@ -545,7 +548,7 @@ export async function clientImproveSection(
 }> {
   const apiKey = aiSettings.apiKey.trim();
   if (!apiKey) {
-    return improveSectionLocally(section, text, instruction);
+    return improveSectionLocally(section, text, instruction, length);
   }
   const schema = {
     type: 'object',
@@ -555,6 +558,17 @@ export async function clientImproveSection(
     },
     required: ['improvedText', 'notes'],
   };
+  const sectionLabel =
+    section === 'objective'
+      ? 'Objetivo / Vaga desejada'
+      : section === 'summary'
+        ? 'Resumo profissional'
+        : 'Tópicos de experiência';
+  const objectiveRule =
+    section === 'objective'
+      ? ' Preserve exatamente a área, o cargo e o nível declarados; melhore só a clareza. Nunca troque a vaga desejada nem acrescente qualificações, empresas ou experiências.'
+      : '';
+  const sizeRule = length ? ` ${lengthGuidance(length)}` : '';
   const res = await callBrowserGeminiJson<{
     improvedText: string;
     notes: string;
@@ -563,7 +577,7 @@ export async function clientImproveSection(
     model: aiSettings.model,
     systemInstruction:
       'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos.',
-    prompt: `Seção: ${section}\nInstrução: ${instruction}\nTexto:\n${text}`,
+    prompt: `Seção: ${sectionLabel}\nInstrução: ${instruction}${objectiveRule}${sizeRule}\nTexto:\n${text}`,
     schema,
   });
   return { ...res, engine: 'gemini', model: aiSettings.model };

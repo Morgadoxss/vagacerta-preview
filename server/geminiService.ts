@@ -8,10 +8,15 @@ import {
   CoverLetter,
   DEFAULT_SECTION_ORDER,
   GeminiModelId,
+  ImproveSection,
   JobInput,
   ResumeAnalysis,
   ResumeContent,
 } from '../shared/types.js';
+import {
+  lengthGuidance,
+  type TextLength,
+} from '../shared/textLength.js';
 
 const ALLOWED_MODELS = new Set<GeminiModelId>([
   'gemini-4-hydrogen',
@@ -473,9 +478,10 @@ ${JSON.stringify(content)}`,
 export async function improveSectionWithGemini(
   apiKey: string,
   model: GeminiModelId,
-  section: 'summary' | 'bullets',
+  section: ImproveSection,
   text: string,
   instruction?: string,
+  length?: TextLength,
 ): Promise<{ improvedText: string; notes: string; engine: 'gemini'; model: string }> {
   const schema = {
     type: 'object',
@@ -486,13 +492,28 @@ export async function improveSectionWithGemini(
     required: ['improvedText', 'notes'],
   };
 
+  const sectionLabel =
+    section === 'objective'
+      ? 'Objetivo / Vaga desejada'
+      : section === 'summary'
+        ? 'Resumo profissional'
+        : 'Tópicos de experiência';
+  // O objetivo é o que o candidato declarou que quer: a IA só melhora
+  // a clareza, sem mudar a área, o cargo ou o nível desejado e sem
+  // inventar qualificações, empresas ou vagas.
+  const objectiveRule =
+    section === 'objective'
+      ? ' Regra do objetivo: preserve exatamente a área, o cargo e o nível que o candidato declarou (ex.: estágio, jovem aprendiz, CLT); melhore só a clareza e a redação. Nunca troque a vaga desejada nem acrescente qualificações, empresas ou experiências.'
+      : '';
+  const sizeRule = length ? ` ${lengthGuidance(length)}` : '';
+
   const res = await callGeminiJson<{ improvedText: string; notes: string }>({
     apiKey,
     model,
     systemInstruction:
       'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos ou métricas inexistentes. Para bullets, retorne um tópico por linha sem marcadores.',
-    prompt: `Seção: ${section === 'summary' ? 'Resumo profissional' : 'Tópicos de experiência'}
-Instrução extra: ${instruction || 'Melhorar impacto, concisão e leitura por recrutadores/ATS'}
+    prompt: `Seção: ${sectionLabel}
+Instrução extra: ${instruction || 'Melhorar impacto, concisão e leitura por recrutadores/ATS'}${objectiveRule}${sizeRule}
 Texto original:
 ${text}`,
     schema,

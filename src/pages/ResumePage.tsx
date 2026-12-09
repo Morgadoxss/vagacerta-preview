@@ -27,6 +27,13 @@ import {
 } from '@shared/types';
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
+import {
+  countWords,
+  DEFAULT_TEXT_LENGTH,
+  getTextLengthMeta,
+  TEXT_LENGTHS,
+  type TextLength,
+} from '@shared/textLength';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
@@ -47,6 +54,74 @@ interface ResumePageProps {
     message: string,
     undo?: { label?: string; onUndo: () => void },
   ) => void;
+}
+
+/**
+ * Seletor de tamanho (Curto / Médio / Longo) para os textos com ajuda
+ * da IA. Mostra a meta de palavras e linhas de cada opção.
+ */
+function LengthSelector({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: TextLength;
+  onChange: (length: TextLength) => void;
+}) {
+  const meta = getTextLengthMeta(value);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium text-muted">Tamanho:</span>
+      <div
+        className="flex rounded-full border border-line bg-track/40 p-0.5"
+        role="group"
+        aria-label={`Tamanho do texto: ${label}`}
+      >
+        {TEXT_LENGTHS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => onChange(option.id)}
+            title={`${option.label} — ${option.hint} (${option.lines})`}
+            aria-pressed={value === option.id}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              value === option.id
+                ? 'bg-accent text-white'
+                : 'text-muted hover:text-ink'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <span className="text-[11px] text-muted">
+        {meta.label} ({meta.hint} · {meta.lines})
+      </span>
+    </div>
+  );
+}
+
+/** Contagem de palavras com aviso discreto quando passa do tamanho. */
+function WordCount({ text, length }: { text: string; length: TextLength }) {
+  const words = countWords(text);
+  const meta = getTextLengthMeta(length);
+  if (words === 0) return null;
+  const over = words > meta.maxWords;
+  return (
+    <p
+      className={`mt-1.5 text-[11px] ${
+        over
+          ? 'font-medium text-amber-600 dark:text-amber-400'
+          : 'text-muted'
+      }`}
+    >
+      {words} {words === 1 ? 'palavra' : 'palavras'}
+      {over
+        ? ` — acima do ${meta.label} (até ${meta.maxWords})`
+        : ` · ${meta.label} (${meta.hint})`}
+    </p>
+  );
 }
 
 export function ResumePage({
@@ -97,8 +172,80 @@ export function ResumePage({
     }
   };
 
+  /** Tamanho (curto/médio/longo) salvo para cada campo com ajuda da IA. */
+  const textLengthOf = (
+    field: 'objective' | 'summary' | 'bullets',
+  ): TextLength => content.textLengths?.[field] ?? DEFAULT_TEXT_LENGTH;
+
+  const setTextLength = (
+    field: 'objective' | 'summary' | 'bullets',
+    length: TextLength,
+  ) => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: {
+        ...prev.content,
+        textLengths: { ...prev.content.textLengths, [field]: length },
+      },
+    }));
+  };
+
+  const handleImproveObjective = async () => {
+    if (!content.objective.trim()) {
+      onNotify(
+        'info',
+        'Escreva primeiro o seu objetivo — a IA só melhora o que você já escreveu, sem inventar.',
+      );
+      return;
+    }
+    const previousObjective = content.objective;
+    const length = textLengthOf('objective');
+    setImprovingKey('objective');
+    try {
+      const res = await improveResumeSection(
+        'objective',
+        content.objective,
+        'Melhorar a clareza sem mudar a área, o cargo ou o nível desejado; não inventar qualificações.',
+        aiSettings,
+        length,
+      );
+      if (!res.improvedText.trim()) {
+        onNotify('info', res.notes || 'A IA não devolveu um texto melhorado.');
+        return;
+      }
+      onUpdateResume((prev) => ({
+        ...prev,
+        content: { ...prev.content, objective: res.improvedText },
+      }));
+      onNotify('success', 'Objetivo aprimorado.', {
+        label: 'Desfazer',
+        onUndo: () => {
+          onUpdateResume((prev) => ({
+            ...prev,
+            content: { ...prev.content, objective: previousObjective },
+          }));
+        },
+      });
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Falha ao melhorar o objetivo.',
+      );
+    } finally {
+      setImprovingKey(null);
+    }
+  };
+
   const handleImproveSummary = async () => {
+    if (!content.summary.trim()) {
+      onNotify(
+        'info',
+        'Escreva primeiro o seu resumo — a IA só melhora o que você já escreveu, sem inventar.',
+      );
+      return;
+    }
     const previousSummary = content.summary;
+    const length = textLengthOf('summary');
     setImprovingKey('summary');
     try {
       const res = await improveResumeSection(
@@ -106,7 +253,12 @@ export function ResumePage({
         content.summary,
         'Deixar mais claro, forte em resultados e atraente para sistemas ATS.',
         aiSettings,
+        length,
       );
+      if (!res.improvedText.trim()) {
+        onNotify('info', res.notes || 'A IA não devolveu um texto melhorado.');
+        return;
+      }
       onUpdateResume((prev) => ({
         ...prev,
         content: { ...prev.content, summary: res.improvedText },
@@ -133,7 +285,15 @@ export function ResumePage({
   const handleImproveBullets = async (expId: string) => {
     const target = content.experiences.find((e) => e.id === expId);
     if (!target) return;
+    if (!target.bullets.join('\n').trim()) {
+      onNotify(
+        'info',
+        'Escreva primeiro as entregas desta experiência — a IA só melhora o que você já escreveu, sem inventar.',
+      );
+      return;
+    }
     const previousBullets = [...target.bullets];
+    const length = textLengthOf('bullets');
     setImprovingKey(expId);
     try {
       const res = await improveResumeSection(
@@ -141,7 +301,12 @@ export function ResumePage({
         target.bullets.join('\n'),
         `Cargo: ${target.role} na ${target.company}. Usar verbos de ação e destacar entregas mensuráveis.`,
         aiSettings,
+        length,
       );
+      if (!res.improvedText.trim()) {
+        onNotify('info', res.notes || 'A IA não devolveu tópicos melhorados.');
+        return;
+      }
       const nextBullets = res.improvedText
         .split(/\r?\n/)
         .map((line) => line.replace(/^[•\-*]\s*/, '').trim())
@@ -552,10 +717,23 @@ export function ResumePage({
           <section className="editorial-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl text-ink">Objetivo / Vaga desejada</h2>
-              <span className="text-[11px] text-muted">
-                Aparece no topo do currículo, antes do resumo.
-              </span>
+              <button
+                type="button"
+                onClick={handleImproveObjective}
+                disabled={improvingKey === 'objective'}
+                className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+              >
+                {improvingKey === 'objective' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                Melhorar com IA
+              </button>
             </div>
+            <span className="mt-1 block text-[11px] text-muted">
+              Aparece no topo do currículo, antes do resumo.
+            </span>
             <textarea
               rows={2}
               value={content.objective}
@@ -567,6 +745,17 @@ export function ResumePage({
               }
               placeholder="Ex.: Em busca de oportunidade de estágio na área de TI."
               className="field-input mt-3 resize-y leading-relaxed"
+            />
+            <div className="mt-2.5">
+              <LengthSelector
+                label="objetivo"
+                value={textLengthOf('objective')}
+                onChange={(length) => setTextLength('objective', length)}
+              />
+            </div>
+            <WordCount
+              text={content.objective}
+              length={textLengthOf('objective')}
             />
             <p className="mt-2 text-[11px] text-muted">
               Use as suas palavras: a IA nunca reescreve o seu objetivo para
@@ -604,6 +793,17 @@ export function ResumePage({
               placeholder="Escreva em 3 ou 4 linhas seu perfil, tempo de experiência, principais especialidades e impacto gerado..."
               className="field-input mt-3 resize-y leading-relaxed"
             />
+            <div className="mt-2.5">
+              <LengthSelector
+                label="resumo"
+                value={textLengthOf('summary')}
+                onChange={(length) => setTextLength('summary', length)}
+              />
+            </div>
+            <WordCount
+              text={content.summary}
+              length={textLengthOf('summary')}
+            />
           </section>
 
           {/* Experiências */}
@@ -618,6 +818,13 @@ export function ResumePage({
                 <Plus className="h-3.5 w-3.5" />
                 Adicionar
               </button>
+            </div>
+            <div className="mt-2.5">
+              <LengthSelector
+                label="conquistas"
+                value={textLengthOf('bullets')}
+                onChange={(length) => setTextLength('bullets', length)}
+              />
             </div>
 
             <div className="mt-4 space-y-4">
@@ -774,6 +981,10 @@ export function ResumePage({
                         }))
                       }
                       className="field-input resize-y text-xs leading-relaxed"
+                    />
+                    <WordCount
+                      text={exp.bullets.join('\n')}
+                      length={textLengthOf('bullets')}
                     />
                   </div>
                 </div>
