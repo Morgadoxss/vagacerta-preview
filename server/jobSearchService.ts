@@ -141,11 +141,11 @@ async function fetchPortalHtml(
  * URL com termo: /empregos.aspx?palabra=<termo>; sem termo: /empregos.aspx
  * (vagas recentes de todas as áreas).
  */
-export function parseInfoJobsHtml(html: string): ExternalJob[] {
+export function parseInfoJobsHtml(html: string, limit = 20): ExternalJob[] {
   const chunks = html.split(/id="vacancy\d+"/).slice(1);
   const jobs: ExternalJob[] = [];
   for (const chunk of chunks) {
-    if (jobs.length >= 10) break;
+    if (jobs.length >= limit) break;
     const href = chunk.match(/data-href="([^"]+)"/)?.[1];
     const id = chunk.match(/data-id="(\d+)"/)?.[1] ?? href?.match(/__(\d+)\.aspx/)?.[1];
     const title = decodeEntities(
@@ -221,18 +221,18 @@ async function searchInfoJobsJobs(
     ? `https://www.infojobs.com.br/empregos.aspx?palabra=${encodeURIComponent(clean)}`
     : 'https://www.infojobs.com.br/empregos.aspx';
   const html = await fetchPortalHtml(url);
-  return parseInfoJobsHtml(html).slice(0, limit);
+  return parseInfoJobsHtml(html, limit);
 }
 
 /**
  * Catho — cartões server-rendered (`<li data-offer-item="...">`).
  * URL com termo: /vagas/?q=<termo>; sem termo: /vagas/ (mais recentes).
  */
-export function parseCathoHtml(html: string): ExternalJob[] {
+export function parseCathoHtml(html: string, limit = 20): ExternalJob[] {
   const chunks = html.split(/<li data-offer-item="/).slice(1);
   const jobs: ExternalJob[] = [];
   for (const chunk of chunks) {
-    if (jobs.length >= 10) break;
+    if (jobs.length >= limit) break;
     const id = chunk.match(/^(\d+)"/)?.[1];
     const link = chunk.match(
       /<h2 class="title_offer">\s*<a href="([^"]+)" title="([^"]*)"/,
@@ -291,7 +291,7 @@ async function searchCathoJobs(
     ? `https://www.catho.com.br/vagas/?q=${encodeURIComponent(clean)}`
     : 'https://www.catho.com.br/vagas/';
   const html = await fetchPortalHtml(url);
-  return parseCathoHtml(html).slice(0, limit);
+  return parseCathoHtml(html, limit);
 }
 
 /**
@@ -299,11 +299,11 @@ async function searchCathoJobs(
  * URL com termo: /vagas-de-<slug>?ordenar_por=mais_recentes; sem termo:
  * /vagas-de-emprego?ordenar_por=mais_recentes (mais recentes, todas áreas).
  */
-export function parseVagasComHtml(html: string): ExternalJob[] {
+export function parseVagasComHtml(html: string, limit = 20): ExternalJob[] {
   const chunks = html.split(/<li class="vaga /).slice(1);
   const jobs: ExternalJob[] = [];
   for (const chunk of chunks) {
-    if (jobs.length >= 10) break;
+    if (jobs.length >= limit) break;
     const id = chunk.match(/data-id-vaga="(\d+)"/)?.[1];
     const link = chunk.match(
       /<h2 class="cargo">[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/,
@@ -356,18 +356,18 @@ async function searchVagasComJobs(
   const slug = clean ? toSearchSlug(clean) : 'emprego';
   const url = `https://www.vagas.com.br/vagas-de-${slug}?ordenar_por=mais_recentes`;
   const html = await fetchPortalHtml(url);
-  return parseVagasComHtml(html).slice(0, limit);
+  return parseVagasComHtml(html, limit);
 }
 
 /**
  * Empregos.com.br — cartões SSR (`id="job-card"`).
  * URL com termo: /vagas/<slug>; sem termo: /vagas/ (mais recentes).
  */
-export function parseEmpregosComHtml(html: string): ExternalJob[] {
+export function parseEmpregosComHtml(html: string, limit = 20): ExternalJob[] {
   const chunks = html.split(/id="job-card"/).slice(1);
   const jobs: ExternalJob[] = [];
   for (const chunk of chunks) {
-    if (jobs.length >= 10) break;
+    if (jobs.length >= limit) break;
     const title = decodeEntities(
       chunk.match(/aria-label="Abrir detalhes da vaga ([^"]+)"/)?.[1] ?? '',
     );
@@ -451,7 +451,7 @@ async function searchEmpregosComJobs(
     ? `https://www.empregos.com.br/vagas/${toSearchSlug(clean)}`
     : 'https://www.empregos.com.br/vagas/';
   const html = await fetchPortalHtml(url);
-  return parseEmpregosComHtml(html).slice(0, limit);
+  return parseEmpregosComHtml(html, limit);
 }
 
 function normalizeWorkMode(
@@ -550,25 +550,43 @@ async function searchLinkedInJobs(
     params.set('geoId', '106057199');
   }
 
-  const url = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?${params.toString()}`;
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(7000),
-    headers: {
-      'User-Agent': BROWSER_UA,
-      Accept: 'text/html',
-      'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`LinkedIn retornou status ${res.status}`);
+  // A API de convidados devolve 10 vagas por página (`start`): buscamos as
+  // 2 primeiras em paralelo e juntamos, para o limite por fonte valer.
+  // Se uma página falhar, a outra ainda vale; só erro se as duas falharem.
+  const fetchPage = (start: number) => {
+    const pageParams = new URLSearchParams(params);
+    pageParams.set('start', String(start));
+    return fetch(
+      `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?${pageParams.toString()}`,
+      {
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: 'text/html',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+        },
+      },
+    );
+  };
+  const pages = await Promise.allSettled([fetchPage(0), fetchPage(10)]);
+  const blocks: string[] = [];
+  let anyOk = false;
+  for (const page of pages) {
+    if (page.status !== 'fulfilled' || !page.value.ok) continue;
+    anyOk = true;
+    blocks.push(...(await page.value.text()).split('<li>').slice(1));
   }
-  const html = await res.text();
-  const blocks = html.split('<li>').slice(1);
+  if (!anyOk) {
+    throw new Error('LinkedIn indisponível no momento.');
+  }
   const results: ExternalJob[] = [];
+  const seenIds = new Set<string>();
 
   for (const block of blocks) {
     if (results.length >= limit) break;
     const id = block.match(/urn:li:jobPosting:(\d+)/)?.[1];
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
     const titleRaw = block.match(
       /base-search-card__title[^>]*>([\s\S]*?)<\/h3>/i,
     )?.[1];
