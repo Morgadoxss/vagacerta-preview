@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Download,
   Globe,
   Lightbulb,
   Loader2,
@@ -29,7 +28,6 @@ import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { SAMPLE_JOBS } from '../data/samples';
 import { adaptResumeForJob, fetchJobFromUrl } from '../services/api';
-import { downloadResumePdf, slugifyFileName } from '../utils/pdfExport';
 
 interface AdaptPageProps {
   resume: ResumeDocument;
@@ -213,37 +211,6 @@ export function AdaptPage({
     void runAdaptation(job);
   };
 
-  const handleDownloadAdaptedPdf = () => {
-    if (!activeAdapted) return;
-    try {
-      const savedName = downloadResumePdf({
-        contact: {
-          ...resume.contact,
-          headline:
-            activeAdapted.tailoredHeadline ||
-            activeAdapted.job.title ||
-            resume.contact.headline,
-        },
-        content: activeAdapted.tailoredContent,
-        template: activeAdapted.template ?? resume.template,
-        accent: activeAdapted.accent ?? resume.accent,
-        fileNameBase: slugifyFileName(
-          `${resume.contact.fullName || 'curriculo'}-${activeAdapted.job.company || activeAdapted.job.title}`,
-          'curriculo',
-        ),
-      });
-      onNotify(
-        'success',
-        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
-      );
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof Error ? err.message : 'Não foi possível gerar o arquivo PDF.',
-      );
-    }
-  };
-
   const handleAddMissingKeyword = (kw: string) => {
     if (!activeAdapted) return;
     onUpdateAdapted(activeAdapted.id, (prev) => ({
@@ -339,8 +306,8 @@ export function AdaptPage({
 
       {/* Formulário limpo da vaga */}
       <section className="no-print editorial-card p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+          <div className="grid w-full grid-cols-1 gap-3 sm:flex-1 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-muted">
                 Cargo da vaga
@@ -350,7 +317,7 @@ export function AdaptPage({
                 value={job.title}
                 onChange={(e) => setJob((prev) => ({ ...prev, title: e.target.value }))}
                 placeholder="Ex.: Desenvolvedor(a) Front-end Pleno"
-                className="field-input"
+                className="field-input w-full py-3.5 text-base"
               />
             </div>
             <div>
@@ -362,12 +329,12 @@ export function AdaptPage({
                 value={job.company}
                 onChange={(e) => setJob((prev) => ({ ...prev, company: e.target.value }))}
                 placeholder="Ex.: Nubank"
-                className="field-input"
+                className="field-input w-full py-3.5 text-base"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-end">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:self-end">
             <button
               type="button"
               onClick={() => setJob(SAMPLE_JOBS[0])}
@@ -603,15 +570,6 @@ export function AdaptPage({
               <div className="mt-5 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  id="btn-baixar-pdf-adaptado"
-                  onClick={handleDownloadAdaptedPdf}
-                  className="btn-primary flex-1"
-                >
-                  <Download className="h-4 w-4" />
-                  Baixar PDF
-                </button>
-                <button
-                  type="button"
                   onClick={() => onSaveAsApplication(activeAdapted)}
                   className="btn-secondary flex-1"
                 >
@@ -628,7 +586,7 @@ export function AdaptPage({
                 </button>
               </div>
               <p className="mt-2 text-[11px] text-muted">
-                O PDF é salvo na pasta Downloads do seu celular ou computador — no celular ele também aparece na barra fixa no rodapé da tela.
+                Baixe o PDF no botão da barra fixa no rodapé da tela — o PDF vai para a pasta Downloads do seu celular ou computador.
               </p>
             </section>
 

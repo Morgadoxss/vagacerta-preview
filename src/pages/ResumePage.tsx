@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Download,
   Eye,
   Loader2,
   Plus,
@@ -28,7 +27,6 @@ import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { analyzeResume, improveResumeSection } from '../services/api';
-import { downloadResumePdf, slugifyFileName } from '../utils/pdfExport';
 
 interface ResumePageProps {
   resume: ResumeDocument;
@@ -63,7 +61,6 @@ export function ResumePage({
   const [improvingKey, setImprovingKey] = useState<string | null>(null);
   const [editingContact, setEditingContact] = useState(false);
   const [showManualEdit, setShowManualEdit] = useState(false);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const { contact, content } = resume;
 
@@ -93,35 +90,6 @@ export function ResumePage({
       );
     } finally {
       setAnalyzing(false);
-    }
-  };
-
-  const hasBaseContent = Boolean(
-    contact.fullName || content.experiences.length > 0 || content.skills.length > 0,
-  );
-
-  const handleDownloadBasePdf = () => {
-    if (!hasBaseContent) return;
-    setDownloadingPdf(true);
-    try {
-      const savedName = downloadResumePdf({
-        contact,
-        content,
-        template: resume.template,
-        accent: resume.accent,
-        fileNameBase: slugifyFileName(contact.fullName || 'curriculo', 'curriculo'),
-      });
-      onNotify(
-        'success',
-        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
-      );
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof Error ? err.message : 'Não foi possível gerar o arquivo PDF.',
-      );
-    } finally {
-      setDownloadingPdf(false);
     }
   };
 
@@ -1252,34 +1220,6 @@ export function ResumePage({
           </div>
         </div>
       </div>
-
-      {/* Barra fixa de download no celular (aba Currículo): acima do menu
-          inferior, visível sem rolar. Na aba "Prévia do PDF" a barra é a
-          do próprio Estúdio Visual, por isso esta só aparece na análise. */}
-      {rightTab === 'analysis' && hasBaseContent && (
-        <div className="no-print fixed inset-x-3 bottom-4 z-40 lg:hidden">
-          <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
-            <div className="min-w-0 flex-1 px-1">
-              <div className="truncate text-xs font-semibold text-ink">
-                Currículo pronto · {contact.fullName || 'Meu currículo'}
-              </div>
-              <div className="text-[11px] text-muted">
-                O PDF vai para a pasta Downloads
-              </div>
-            </div>
-            <button
-              type="button"
-              id="btn-baixar-pdf-base"
-              onClick={handleDownloadBasePdf}
-              disabled={downloadingPdf}
-              className="btn-primary shrink-0 px-4 py-2.5 text-sm"
-            >
-              <Download className="h-4 w-4" />
-              {downloadingPdf ? 'Gerando...' : 'Baixar PDF'}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

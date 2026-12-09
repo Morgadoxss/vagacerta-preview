@@ -18,6 +18,7 @@ import {
   isValidEmail,
   phoneDigits,
 } from '@shared/contactUtils';
+import { dedupeEducationList } from '@shared/educationUtils';
 
 /**
  * Normalizes non-WinAnsi Unicode characters before writing into built-in jsPDF fonts
@@ -411,22 +412,21 @@ function renderSidebarResumePdf(
         preset,
         'helvetica',
       );
-      for (const edu of content.education) {
+      for (const edu of dedupeEducationList(content.education)) {
         ensureMainSpace(10);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.setTextColor(...SLATE_DARK);
         doc.text(sanitizePdfText(edu.degree), mainX, cursor.y);
         cursor.y += 4;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.8);
-        doc.setTextColor(...SLATE_MUTED);
-        doc.text(
-          sanitizePdfText([edu.institution, edu.period].filter(Boolean).join(' · ')),
-          mainX,
-          cursor.y,
-        );
-        cursor.y += 5;
+        const eduSub = [edu.institution, edu.period].filter(Boolean).join(' · ');
+        if (eduSub) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.8);
+          doc.setTextColor(...SLATE_MUTED);
+          doc.text(sanitizePdfText(eduSub), mainX, cursor.y);
+          cursor.y += 5;
+        }
       }
       cursor.y += 1.5;
     }
@@ -1166,7 +1166,7 @@ export function downloadResumePdf({
         );
       }
 
-      for (const edu of content.education) {
+      for (const edu of dedupeEducationList(content.education)) {
         ensureSpace(10);
         doc.setFont(fontFamily, 'bold');
         doc.setFontSize(9.5);

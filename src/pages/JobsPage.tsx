@@ -2,12 +2,15 @@ import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useS
 import {
   Banknote,
   BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Heart,
   Loader2,
   MapPin,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Wand2,
   X,
@@ -142,6 +145,7 @@ export function JobsPage({
   const [adaptingJobId, setAdaptingJobId] = useState<string | null>(null);
   const [result, setResult] = useState<JobSearchResponse | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   // --- Aprendizado por conta (feed vazio personalizado) ---
   // Histórico de buscas e cliques desta conta, só no navegador dela.
@@ -775,215 +779,32 @@ export function JobsPage({
         </div>
       </form>
 
-      {/* Lista de vagas salvas (favoritas) */}
-      {savedOnly && (
-        <section aria-label="Vagas salvas">
-          {savedJobs.length === 0 ? (
-            <div className="editorial-card flex flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
-                <Heart className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-xl text-ink">Nenhuma vaga salva ainda</h2>
-              <p className="mt-1 max-w-lg text-sm text-muted">
-                Toque no coração de uma vaga nos resultados da busca para
-                guardá-la aqui e adaptar o currículo depois.
-              </p>
-              <button
-                type="button"
-                onClick={() => setSavedOnly(false)}
-                className="btn-secondary mt-4 min-h-0 px-3 py-2 text-xs"
-              >
-                Buscar vagas
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {savedJobs.map(({ job }) => {
-                const isAdapting = adaptingJobId === job.id;
-                return (
-                  <article
-                    key={job.id}
-                    className="editorial-card flex flex-col justify-between p-5"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent-strong">
-                          {job.sourceLabel}
-                        </span>
-                        {job.workMode && (
-                          <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
-                            {job.workMode}
-                          </span>
-                        )}
-                        {job.matchScore > 0 && (
-                          <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-strong tabular-nums">
-                            {job.matchScore}% match
-                          </span>
-                        )}
-                      </div>
-                      <h2 className="mt-3 text-lg text-ink leading-snug">{job.title}</h2>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {job.company} · {displayLocation(job.location)}
-                        </span>
-                      </p>
-                      {job.salary && (
-                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-2.5 py-1 text-sm font-bold text-success-strong tabular-nums">
-                          <Banknote className="h-4 w-4" />
-                          {job.salary}
-                        </p>
-                      )}
-                      <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-ink/85">
-                        {job.description}
-                      </p>
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                      <button
-                        type="button"
-                        onClick={() => handleAdaptClick(job)}
-                        disabled={isAdapting}
-                        className="btn-primary flex-1 min-h-0 px-3 py-2 text-xs"
-                      >
-                        {isAdapting ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Preparando currículo...
-                          </>
-                        ) : (
-                          <>
-                            <Wand2 className="h-3.5 w-3.5" />
-                            Adaptar currículo
-                          </>
-                        )}
-                      </button>
-                      <a
-                        href={job.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => handleJobInterest(job)}
-                        className="btn-secondary min-h-0 px-3 py-2 text-xs"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Ver vaga
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleJobInterest(job);
-                          onToggleSaveJob(job);
-                        }}
-                        className="btn-ghost min-h-0 px-2.5 py-2 text-xs"
-                        title="Remover das salvas"
-                        aria-label="Remover das vagas salvas"
-                        aria-pressed
-                      >
-                        <Heart className="h-4 w-4 fill-danger text-danger" />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Card de localização: só detecta a cidade se a pessoa autorizar */}
-      <section className="editorial-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
-            <MapPin className="h-4 w-4 text-accent-strong" />
-            Usar minha localização?
-          </h2>
-          <p className="mt-1 text-xs text-muted">
-            Toque para detectar sua cidade e usar ela como base do filtro de
-            proximidade. Sua localização fica só no seu navegador — não é
-            enviada a nenhum servidor.
-          </p>
-          {geoMessage && (
-            <p className="mt-1 text-xs font-medium text-ink">{geoMessage}</p>
-          )}
-        </div>
-        <div className="flex shrink-0 gap-2">
-          {geoStatus === 'done' && (
-            <button
-              type="button"
-              onClick={() => {
-                setGeoStatus('idle');
-                setGeoCity('');
-                setGeoMessage('');
-              }}
-              className="btn-ghost min-h-0 px-3 py-2 text-xs"
-            >
-              Limpar
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleUseMyLocation}
-            disabled={geoStatus === 'locating'}
-            className="btn-secondary min-h-0 px-3 py-2 text-xs"
-          >
-            {geoStatus === 'locating' ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Detectando...
-              </>
-            ) : (
-              <>
-                <MapPin className="h-3.5 w-3.5" />
-                Usar minha localização
-              </>
-            )}
-          </button>
-        </div>
-      </section>
-
-      {/* Estado antes da primeira busca */}
-      {!result && !searching && !savedOnly && (
-        <section className="editorial-card flex flex-col items-center justify-center px-6 py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
-            <Search className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 text-xl text-ink">
-            Buscando as vagas mais recentes para você
-          </h2>
-          <p className="mt-1 max-w-lg text-sm text-muted">
-            Consultamos ao vivo a <strong>Gupy</strong>, <strong>LinkedIn</strong>,{' '}
-            <strong>InfoJobs</strong>, <strong>Catho</strong>,{' '}
-            <strong>Vagas.com</strong>, <strong>Empregos.com</strong>,{' '}
-            <strong>Remotar</strong> e <strong>Remotive</strong>, além de atalhos diretos para{' '}
-            <strong>Indeed Brasil</strong> e <strong>CIEE</strong> (com busca automática via Google Search quando o Gemini estiver conectado).
-          </p>
-        </section>
-      )}
-
-      {/* Esqueleto com brilho enquanto a busca roda */}
-      {searching && !result && (
-        <div
-          className="grid grid-cols-1 gap-4 lg:grid-cols-2"
-          aria-label="Buscando vagas"
-        >
-          {[0, 1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="stagger-in editorial-card space-y-3 p-5"
-              style={{ '--i': n } as CSSProperties}
-            >
-              <div className="skeleton-shimmer h-4 w-1/3 rounded-full" />
-              <div className="skeleton-shimmer h-5 w-3/4 rounded-field" />
-              <div className="skeleton-shimmer h-3 w-1/2 rounded-field" />
-              <div className="skeleton-shimmer h-3 w-2/3 rounded-field" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Cobertura por portal + atalhos diretos + filtros */}
+      {/* Filtros logo após a busca: fixos no topo enquanto rola a lista */}
       {result && !savedOnly && (
         <>
-          <section className="editorial-card space-y-4 p-5">
+          <section className="editorial-card sticky top-16 z-30 max-h-[75vh] space-y-4 overflow-y-auto p-5 sm:max-h-none sm:overflow-visible">
+            <div className="flex items-center justify-between gap-2 sm:hidden">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((prev) => !prev)}
+                aria-expanded={filtersOpen}
+                className="flex items-center gap-2 text-sm font-semibold text-ink"
+              >
+                <SlidersHorizontal className="h-4 w-4 text-accent" />
+                Filtros
+                {activeFilterLabels.length > 0 && (
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong">
+                    {activeFilterLabels.length} ativo(s)
+                  </span>
+                )}
+                {filtersOpen ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            <div className={filtersOpen ? 'block space-y-4' : 'hidden space-y-4 sm:block'}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {result.sources.map((src) => (
@@ -1239,8 +1060,219 @@ export function JobsPage({
                 Contrato e turno só mostram vagas que informam esse dado — vagas sem essa informação ficam de fora quando o filtro está ativo.
               </p>
             </div>
+            </div>
           </section>
+        </>
+      )}
 
+      {/* Lista de vagas salvas (favoritas) */}
+      {savedOnly && (
+        <section aria-label="Vagas salvas">
+          {savedJobs.length === 0 ? (
+            <div className="editorial-card flex flex-col items-center justify-center px-6 py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
+                <Heart className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-xl text-ink">Nenhuma vaga salva ainda</h2>
+              <p className="mt-1 max-w-lg text-sm text-muted">
+                Toque no coração de uma vaga nos resultados da busca para
+                guardá-la aqui e adaptar o currículo depois.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSavedOnly(false)}
+                className="btn-secondary mt-4 min-h-0 px-3 py-2 text-xs"
+              >
+                Buscar vagas
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {savedJobs.map(({ job }) => {
+                const isAdapting = adaptingJobId === job.id;
+                return (
+                  <article
+                    key={job.id}
+                    className="editorial-card flex flex-col justify-between p-5"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent-strong">
+                          {job.sourceLabel}
+                        </span>
+                        {job.workMode && (
+                          <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                            {job.workMode}
+                          </span>
+                        )}
+                        {job.matchScore > 0 && (
+                          <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-strong tabular-nums">
+                            {job.matchScore}% match
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="mt-3 text-lg text-ink leading-snug">{job.title}</h2>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {job.company} · {displayLocation(job.location)}
+                        </span>
+                      </p>
+                      {job.salary && (
+                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-2.5 py-1 text-sm font-bold text-success-strong tabular-nums">
+                          <Banknote className="h-4 w-4" />
+                          {job.salary}
+                        </p>
+                      )}
+                      <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-ink/85">
+                        {job.description}
+                      </p>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                      <button
+                        type="button"
+                        onClick={() => handleAdaptClick(job)}
+                        disabled={isAdapting}
+                        className="btn-primary flex-1 min-h-0 px-3 py-2 text-xs"
+                      >
+                        {isAdapting ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Preparando currículo...
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-3.5 w-3.5" />
+                            Adaptar currículo
+                          </>
+                        )}
+                      </button>
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => handleJobInterest(job)}
+                        className="btn-secondary min-h-0 px-3 py-2 text-xs"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Ver vaga
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleJobInterest(job);
+                          onToggleSaveJob(job);
+                        }}
+                        className="btn-ghost min-h-0 px-2.5 py-2 text-xs"
+                        title="Remover das salvas"
+                        aria-label="Remover das vagas salvas"
+                        aria-pressed
+                      >
+                        <Heart className="h-4 w-4 fill-danger text-danger" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Card de localização: só detecta a cidade se a pessoa autorizar */}
+      <section className="editorial-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+            <MapPin className="h-4 w-4 text-accent-strong" />
+            Usar minha localização?
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Toque para detectar sua cidade e usar ela como base do filtro de
+            proximidade. Sua localização fica só no seu navegador — não é
+            enviada a nenhum servidor.
+          </p>
+          {geoMessage && (
+            <p className="mt-1 text-xs font-medium text-ink">{geoMessage}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {geoStatus === 'done' && (
+            <button
+              type="button"
+              onClick={() => {
+                setGeoStatus('idle');
+                setGeoCity('');
+                setGeoMessage('');
+              }}
+              className="btn-ghost min-h-0 px-3 py-2 text-xs"
+            >
+              Limpar
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleUseMyLocation}
+            disabled={geoStatus === 'locating'}
+            className="btn-secondary min-h-0 px-3 py-2 text-xs"
+          >
+            {geoStatus === 'locating' ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Detectando...
+              </>
+            ) : (
+              <>
+                <MapPin className="h-3.5 w-3.5" />
+                Usar minha localização
+              </>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {/* Estado antes da primeira busca */}
+      {!result && !searching && !savedOnly && (
+        <section className="editorial-card flex flex-col items-center justify-center px-6 py-12 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
+            <Search className="h-6 w-6" />
+          </div>
+          <h2 className="mt-4 text-xl text-ink">
+            Buscando as vagas mais recentes para você
+          </h2>
+          <p className="mt-1 max-w-lg text-sm text-muted">
+            Consultamos ao vivo a <strong>Gupy</strong>, <strong>LinkedIn</strong>,{' '}
+            <strong>InfoJobs</strong>, <strong>Catho</strong>,{' '}
+            <strong>Vagas.com</strong>, <strong>Empregos.com</strong>,{' '}
+            <strong>Remotar</strong> e <strong>Remotive</strong>, além de atalhos diretos para{' '}
+            <strong>Indeed Brasil</strong> e <strong>CIEE</strong> (com busca automática via Google Search quando o Gemini estiver conectado).
+          </p>
+        </section>
+      )}
+
+      {/* Esqueleto com brilho enquanto a busca roda */}
+      {searching && !result && (
+        <div
+          className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+          aria-label="Buscando vagas"
+        >
+          {[0, 1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="stagger-in editorial-card space-y-3 p-5"
+              style={{ '--i': n } as CSSProperties}
+            >
+              <div className="skeleton-shimmer h-4 w-1/3 rounded-full" />
+              <div className="skeleton-shimmer h-5 w-3/4 rounded-field" />
+              <div className="skeleton-shimmer h-3 w-1/2 rounded-field" />
+              <div className="skeleton-shimmer h-3 w-2/3 rounded-field" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Cobertura por portal + atalhos diretos + filtros */}
+      {result && !savedOnly && (
+        <>
           {/* Contador: exibidas após todos os filtros, de encontradas no total */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="text-xs text-muted" aria-live="polite">

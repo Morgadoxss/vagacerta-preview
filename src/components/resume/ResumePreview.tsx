@@ -31,6 +31,7 @@ import {
   TemplateId,
 } from '@shared/types';
 import { buildLabeledContactItems } from '@shared/contactUtils';
+import { dedupeEducationList } from '@shared/educationUtils';
 import { downloadResumePdf } from '../../utils/pdfExport';
 
 interface ResumePreviewProps {
@@ -89,8 +90,11 @@ export function resumeToMarkdown(contact: ContactInfo, content: ResumeContent): 
     }
     if (key === 'education' && content.education.length > 0) {
       lines.push(`## Formação Acadêmica`);
-      for (const edu of content.education) {
-        lines.push(`- **${edu.degree}** — ${edu.institution} (${edu.period})`);
+      for (const edu of dedupeEducationList(content.education)) {
+        const parts = [`**${edu.degree}**`];
+        if (edu.institution) parts.push(edu.institution);
+        if (edu.period) parts.push(`(${edu.period})`);
+        lines.push(`- ${parts.join(' — ')}`);
       }
       lines.push('');
     }
@@ -731,11 +735,13 @@ export function ResumePreview({
       if (content.education.length === 0) return null;
       return (
         <div className="space-y-2">
-          {content.education.map((edu) => (
+          {dedupeEducationList(content.education).map((edu) => (
             <div key={edu.id} className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-[12.5px] font-bold text-slate-900">{edu.degree}</div>
-                <div className="text-[11.5px] text-slate-600">{edu.institution}</div>
+                {edu.institution && (
+                  <div className="text-[11.5px] text-slate-600">{edu.institution}</div>
+                )}
               </div>
               {edu.period && (
                 <span className="text-[11px] font-medium text-slate-500">
@@ -1896,15 +1902,6 @@ export function ResumePreview({
                 </>
               )}
             </button>
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={downloading}
-              className="btn-primary px-4 py-1.5 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {downloading ? 'Gerando PDF...' : 'Baixar PDF'}
-            </button>
           </div>
         </div>
 
@@ -2050,8 +2047,8 @@ export function ResumePreview({
       {/* Folha A4 renderizada */}
       {renderDocumentPaper()}
 
-      {/* Barra fixa de download no celular: acima do menu inferior, sem cobrir nenhum botão */}
-      <div className="no-print fixed inset-x-3 bottom-4 z-40 lg:hidden">
+      {/* Barra fixa de download (único botão de baixar o PDF): acima do menu inferior, sem cobrir nenhum botão */}
+      <div className="no-print fixed inset-x-3 bottom-4 z-40">
         <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
           <div className="min-w-0 flex-1 px-1">
             <div className="truncate text-xs font-semibold text-ink">
