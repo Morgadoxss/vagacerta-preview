@@ -1,14 +1,11 @@
 /**
- * Barra lateral do VagaCerta, no padrão do VagaPronta: fixa à esquerda no
- * desktop e drawer deslizante no celular. Logo no topo: maleta azul com
- * brilho (src/assets/logo.png), com o nome "VagaCerta" em serifada ao
- * lado. Itens em pílula — o ativo com fundo quente e texto laranja — e
- * cartão da conta no rodapé. Sem submenus: tudo por clique direto.
+ * Barra lateral do VagaCerta: fixa à esquerda no desktop e drawer
+ * deslizante no celular. Logo no topo: maleta azul com brilho
+ * (src/assets/logo.svg), com o nome "VagaCerta" em sans ao lado. Itens
+ * em pílula — o ativo com fundo índigo suave e texto índigo — e cartão
+ * da conta no rodapé. Sem submenus: tudo por clique direto.
  * Usuários só entra na lista quando o dono/admin está logado (a regra
  * vive no App; aqui a lista já vem pronta).
- *
- * As cores quentes (laranja) valem só para a navegação; o resto do site
- * continua com o acento azul de sempre.
  */
 import {
   LogOut,
@@ -57,9 +54,9 @@ export function SidebarLogo({ onNavigate }: { onNavigate: (tab: AppTab) => void 
         src={logoUrl}
         alt=""
         aria-hidden="true"
-        className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-[0_6px_16px_-6px_rgb(37_99_235/0.6)]"
+        className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-[0_6px_16px_-6px_rgb(79_70_229/0.55)]"
       />
-      <span className="font-serif text-[26px] font-bold leading-none tracking-tight text-ink">
+      <span className="font-sans text-[26px] font-bold leading-none tracking-tight text-ink">
         VagaCerta
       </span>
     </button>
@@ -124,14 +121,14 @@ export function AppSidebar({
               aria-current={isActive ? 'page' : undefined}
               className={`flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-all duration-200 ${
                 isActive
-                  ? 'bg-orange-500/10 font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300'
+                  ? 'bg-accent-soft font-semibold text-accent-strong'
                   : 'text-muted hover:bg-track/70 hover:text-ink'
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" />
               <span className="flex-1 text-left">{item.label}</span>
               {item.id === 'alertas' && activeAlertsCount > 0 && (
-                <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:text-orange-300">
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-strong">
                   {activeAlertsCount}
                 </span>
               )}

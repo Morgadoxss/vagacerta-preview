@@ -3,18 +3,18 @@
 @tailwind utilities;
 
 :root {
-  --bg: 248 250 253;
+  --bg: 248 250 252;
   --card: 255 255 255;
-  --ink: 11 19 36;
-  --muted: 92 107 132;
-  --line: 226 234 245;
-  --line-strong: 199 213 232;
-  --track: 237 243 251;
-  --accent: 37 99 235;
-  --accent-strong: 29 78 216;
-  --accent-soft: 232 241 255;
-  --cyan: 6 182 212;
-  --cyan-soft: 224 247 252;
+  --ink: 15 23 42;
+  --muted: 100 116 139;
+  --line: 229 231 235;
+  --line-strong: 209 213 219;
+  --track: 241 245 249;
+  --accent: 79 70 229;
+  --accent-strong: 37 99 235;
+  --accent-soft: 238 242 255;
+  --cyan: 99 102 241;
+  --cyan-soft: 224 231 255;
   --success: 16 152 110;
   --success-strong: 13 122 88;
   --success-soft: 225 247 239;
@@ -30,18 +30,18 @@
 }
 
 .dark {
-  --bg: 7 11 20;
-  --card: 13 20 35;
-  --ink: 240 246 255;
+  --bg: 15 23 42;
+  --card: 30 41 59;
+  --ink: 248 250 252;
   --muted: 148 163 184;
-  --line: 28 41 66;
-  --line-strong: 46 66 102;
-  --track: 20 30 50;
-  --accent: 59 130 246;
-  --accent-strong: 96 165 250;
-  --accent-soft: 20 42 82;
-  --cyan: 34 211 238;
-  --cyan-soft: 14 54 68;
+  --line: 51 65 85;
+  --line-strong: 71 85 105;
+  --track: 51 65 85;
+  --accent: 99 102 241;
+  --accent-strong: 129 140 248;
+  --accent-soft: 49 46 129;
+  --cyan: 129 140 248;
+  --cyan-soft: 30 27 75;
   --success: 52 211 153;
   --success-strong: 110 231 183;
   --success-soft: 15 54 44;
@@ -52,13 +52,20 @@
   --warn: 251 191 36;
   --warn-soft: 64 46 14;
   --neutral: 148 163 184;
-  --neutral-soft: 30 41 59;
-  --on-accent: 7 11 20;
+  --neutral-soft: 51 65 85;
+  --on-accent: 255 255 255;
 }
 
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      Arial,
+      sans-serif;
     font-size: 15px;
     line-height: 1.6;
     background-color: rgb(var(--bg));
@@ -97,7 +104,14 @@
   h1,
   h2,
   h3 {
-    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      Arial,
+      sans-serif;
     font-weight: 600;
     letter-spacing: -0.025em;
   }
@@ -318,27 +332,27 @@
   animation: toast-in 0.25s ease-out both;
 }
 
-/* Holofote do tour: recorte transparente sobre o alvo com anel laranja
+/* Holofote do tour: recorte transparente sobre o alvo com anel índigo
    pulsante; a sombra gigante escurece todo o resto da tela. O alvo fica
    visível pelo recorte — sem precisar de z-index nele (evita briga com
    o stacking context da animação page-in). */
 @keyframes tour-pulse {
   0% {
     box-shadow:
-      0 0 0 3px #f97316,
-      0 0 0 8px rgba(249, 115, 22, 0.35),
+      0 0 0 3px #4f46e5,
+      0 0 0 8px rgba(79, 70, 229, 0.35),
       0 0 0 9999px rgba(0, 0, 0, 0.6);
   }
   70% {
     box-shadow:
-      0 0 0 3px #f97316,
-      0 0 0 16px rgba(249, 115, 22, 0),
+      0 0 0 3px #4f46e5,
+      0 0 0 16px rgba(79, 70, 229, 0),
       0 0 0 9999px rgba(0, 0, 0, 0.6);
   }
   100% {
     box-shadow:
-      0 0 0 3px #f97316,
-      0 0 0 8px rgba(249, 115, 22, 0),
+      0 0 0 3px #4f46e5,
+      0 0 0 8px rgba(79, 70, 229, 0),
       0 0 0 9999px rgba(0, 0, 0, 0.6);
   }
 }

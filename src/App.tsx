@@ -63,7 +63,7 @@ import {
 
 type NavItem = SidebarNavItem;
 
-// Ordem da barra lateral, igual à do VagaPronta: Início, Currículo,
+// Ordem da barra lateral: Início, Currículo,
 // Adaptar, Cartas, Vagas, Candidaturas. Depois vêm as seções que só o
 // VagaCerta tem (Alertas e Usuários). Sem submenus: tudo por clique direto.
 const SIDEBAR_NAV_ITEMS: NavItem[] = [
@@ -650,7 +650,7 @@ export function App() {
         </button>
       </header>
 
-      {/* Barra lateral fixa (desktop), no padrão do VagaPronta */}
+      {/* Barra lateral fixa (desktop) */}
       <aside
         className="no-print fixed inset-y-0 left-0 z-40 hidden w-72 bg-card md:block"
         aria-label="Barra lateral"

@@ -5,7 +5,7 @@
  * - Abre sozinho no primeiro login (o App verifica a chave por conta
  *   no localStorage e só abre se nunca foi dispensado).
  * - Cada passo navega para a aba de verdade, rola o elemento-alvo para
- *   a vista e o destaca com um holofote (anel laranja + resto da tela
+ *   a vista e o destaca com um holofote (anel índigo + resto da tela
  *   escurecido). O tooltip é pequeno, fica ancorado junto ao elemento
  *   (embaixo dele, ou acima quando não cabe; no celular ele encaixa em
  *   baixo da tela) e explica com "é aqui..." o que fazer naquele lugar.

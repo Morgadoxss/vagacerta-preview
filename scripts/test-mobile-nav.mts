@@ -1,16 +1,16 @@
 /**
- * Testes da navegação lateral (sidebar) no padrão do VagaPronta.
+ * Testes da navegação lateral (sidebar) do VagaCerta.
  * Uso: npx tsx scripts/test-mobile-nav.mts
  *
  * Verificação estática do código-fonte (sem navegador): garante que as 8
- * seções continuam alcançáveis, que a ordem da lateral é a do VagaPronta
- * (Início, Currículo, Adaptar, Cartas, Vagas, Candidaturas + Alertas e
- * Usuários), que "Usuários" continua só para o dono/admin (nunca para
- * outros usuários), que no celular a lateral vira drawer com hambúrguer
- * óbvio (sem barra inferior), que o drawer fecha com Escape, que existe
- * "Pular para o conteúdo", que o item ativo é pílula laranja, que o logo
- * é serifado e que a barra fixa "Baixar PDF" não é coberta por nenhuma
- * navegação inferior.
+ * seções continuam alcançáveis, que a ordem da lateral é Início,
+ * Currículo, Adaptar, Cartas, Vagas, Candidaturas + Alertas e Usuários,
+ * que "Usuários" continua só para o dono/admin (nunca para outros
+ * usuários), que no celular a lateral vira drawer com hambúrguer óbvio
+ * (sem barra inferior), que o drawer fecha com Escape, que existe
+ * "Pular para o conteúdo", que o item ativo é pílula índigo/azul, que o
+ * logo é a maleta azul com nome em sans, e que a barra fixa "Baixar PDF"
+ * não é coberta por nenhuma navegação inferior.
  */
 import fs from 'node:fs';
 
@@ -151,23 +151,24 @@ check(
 );
 
 // ---------------------------------------------------------------------------
-// Parte 5: linguagem visual do VagaPronta na navegação
+// Parte 5: linguagem visual moderna e limpa na navegação (refresh 2026-12-09:
+// índigo/azul no lugar do laranja; sans de sistema no lugar da serifada)
 // ---------------------------------------------------------------------------
 check(
-  'logo é a maleta azul (imagem) com nome serifado, sem tile laranja',
+  'logo é a maleta azul (imagem) com nome em sans, sem tile laranja',
   sidebar.includes(`from '../../assets/logo.svg'`) &&
     sidebar.includes('<img') &&
     sidebar.includes('logoUrl') &&
-    sidebar.includes('font-serif') &&
+    sidebar.includes('font-sans') &&
+    !sidebar.includes('font-serif') &&
     !sidebar.includes('from-orange-400') &&
     !sidebar.includes('from-orange-600'),
 );
 check(
-  'item ativo é pílula laranja (fundo quente + texto laranja)',
+  'item ativo é pílula índigo/azul (fundo suave + texto índigo)',
   sidebar.includes('rounded-full px-4 py-2.5') &&
-    sidebar.includes('bg-orange-500/10') &&
-    sidebar.includes('text-orange-700') &&
-    sidebar.includes('dark:text-orange-300'),
+    sidebar.includes('bg-accent-soft') &&
+    sidebar.includes('text-accent-strong'),
 );
 check(
   'conta fica no rodapé da lateral (e-mail + sair)',
@@ -180,10 +181,9 @@ check(
     sidebar.includes(`item.id === 'alertas'`),
 );
 check(
-  'estilo quente vale só para a navegação (sem laranja fora dela)',
-  !/from-orange|text-orange|bg-orange/.test(
-    app.replace(/<AppSidebar[\s\S]*?\/>/g, ''),
-  ),
+  'acento índigo/azul vale para a navegação (sem laranja em lugar nenhum)',
+  !/from-orange|text-orange|bg-orange|orange-/.test(app) &&
+    !/from-orange|text-orange|bg-orange|orange-/.test(sidebar),
 );
 
 // ---------------------------------------------------------------------------
