@@ -31,7 +31,18 @@ import {
   jobDistanceKm,
   jobIdentityKey,
   locationMatchesForJob,
+  publishedAtMs,
 } from '@shared/jobFilters';
+import {
+  clearSearchHistory,
+  hasSearchHistory,
+  loadSearchHistory,
+  personalBoostForJob,
+  recordJobInterest,
+  recordSearch,
+  topInterestTerms,
+  type SearchHistory,
+} from '../utils/searchHistory';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
 
@@ -40,6 +51,8 @@ interface JobsPageProps {
   hasResumeContent: boolean;
   aiSettings: AiSettings;
   savedJobs: SavedJob[];
+  /** Chave por conta (`user:<id>` ou `local`) — o aprendizado de busca fica só nela. */
+  storageKey: string;
   onAdaptFromExternalJob: (job: ExternalJob) => Promise<void>;
   onSaveJobToApplications: (job: ExternalJob) => void;
   onToggleSaveJob: (job: ExternalJob) => void;
@@ -56,6 +69,10 @@ const SOURCE_BADGE_STYLES: Record<JobSource, string> = {
   remotive: 'bg-success-soft text-success-strong',
   indeed: 'bg-warn-soft text-warn',
   ciee: 'bg-success-soft text-success-strong',
+  infojobs: 'bg-warn-soft text-warn',
+  catho: 'bg-info-soft text-info',
+  vagascom: 'bg-success-soft text-success-strong',
+  empregoscom: 'bg-cyan-soft text-accent-strong',
   web: 'bg-neutral-soft text-neutral',
 };
 
@@ -95,6 +112,7 @@ export function JobsPage({
   hasResumeContent,
   aiSettings,
   savedJobs,
+  storageKey,
   onAdaptFromExternalJob,
   onSaveJobToApplications,
   onToggleSaveJob,
@@ -124,6 +142,17 @@ export function JobsPage({
   const [adaptingJobId, setAdaptingJobId] = useState<string | null>(null);
   const [result, setResult] = useState<JobSearchResponse | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
+
+  // --- Aprendizado por conta (feed vazio personalizado) ---
+  // Histórico de buscas e cliques desta conta, só no navegador dela.
+  // Termos buscados com frequência empurram vagas parecidas para cima no
+  // feed vazio — qualquer termo, nunca um termo fixo no código.
+  const [searchHistory, setSearchHistory] = useState<SearchHistory>(() =>
+    loadSearchHistory(storageKey),
+  );
+  // Navegar ao abrir a aba (1 vez por montagem): busca vazia = mais
+  // recentes de todas as áreas, sem precisar digitar nada.
+  const autoBrowsedRef = useRef(false);
 
   // --- Atualização automática da lista (a cada 60 s, em segundo plano) ---
   const AUTO_REFRESH_MS = 60_000;
@@ -179,9 +208,14 @@ export function JobsPage({
 
   const executeSearch = async (searchTerm: string, searchLoc: string) => {
     const cleanTerm = searchTerm.trim();
-    if (cleanTerm.length < 2) {
+    // Só 1 caractere é recusado; vazio = navegar (mais recentes de tudo).
+    if (cleanTerm.length === 1) {
       onNotify('error', 'Digite um cargo ou área com pelo menos 2 letras.');
       return;
+    }
+    // Aprende com a busca real desta conta (nunca com termo inventado).
+    if (cleanTerm.length >= 2) {
+      setSearchHistory(recordSearch(storageKey, cleanTerm));
     }
 
     setSearching(true);
@@ -204,7 +238,9 @@ export function JobsPage({
       onNotify(
         data.jobs.length > 0 ? 'success' : 'info',
         data.jobs.length > 0
-          ? `${data.jobs.length} vagas reais encontradas para "${cleanTerm}".`
+          ? cleanTerm
+            ? `${data.jobs.length} vagas reais encontradas para "${cleanTerm}".`
+            : `${data.jobs.length} vagas recentes de todas as áreas.`
           : 'Nenhuma vaga retornada diretamente; experimente outro termo ou abra os atalhos abaixo.',
       );
     } catch (err) {
@@ -216,6 +252,15 @@ export function JobsPage({
       setSearching(false);
     }
   };
+
+  // Ao abrir a aba, navega sozinho (busca vazia = mais recentes de tudo).
+  useEffect(() => {
+    if (autoBrowsedRef.current) return;
+    autoBrowsedRef.current = true;
+    void executeSearch('', '');
+    // Só na montagem — a busca manual usa executeSearch diretamente.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Renovação silenciosa da busca atual, em segundo plano.
@@ -235,7 +280,8 @@ export function JobsPage({
       onNotify: notify,
     } = liveRef.current;
     const cleanTerm = q.trim();
-    if (cleanTerm.length < 2) return;
+    // Busca vazia também renova (feed de mais recentes); só 1 letra não.
+    if (cleanTerm.length === 1) return;
     refreshingRef.current = true;
     setRefreshing(true);
     try {
@@ -360,11 +406,17 @@ export function JobsPage({
 
   const handleAdaptClick = async (job: ExternalJob) => {
     setAdaptingJobId(job.id);
+    setSearchHistory(recordJobInterest(storageKey, job));
     try {
       await onAdaptFromExternalJob(job);
     } finally {
       setAdaptingJobId(null);
     }
+  };
+
+  /** Registra o clique numa vaga (abrir ou salvar) como sinal de interesse. */
+  const handleJobInterest = (job: ExternalJob) => {
+    setSearchHistory(recordJobInterest(storageKey, job));
   };
 
   /** Vagas com a distância aproximada até a cidade digitada (quando calculável). */
@@ -439,6 +491,9 @@ export function JobsPage({
     });
     // Vagas com cidade conhecida primeiro (prioriza fontes que informam
     // cidade); dentro de cada grupo, mantém a ordem por match.
+    const isBrowse = !query.trim();
+    const boostOf = (job: ExternalJob) =>
+      isBrowse ? personalBoostForJob(job, searchHistory).boost : 0;
     return [...filtered].sort((a, b) => {
       // Vagas novas da última atualização sobem para o topo da lista.
       // Só entram aqui as que já passaram por todos os filtros acima: uma
@@ -446,6 +501,14 @@ export function JobsPage({
       const aNew = newJobIds.has(a.id);
       const bNew = newJobIds.has(b.id);
       if (aNew !== bNew) return aNew ? -1 : 1;
+      if (isBrowse) {
+        // Feed vazio: o que a pessoa mais busca sobe, sem esconder as mais
+        // recentes das outras áreas — recência decide o resto.
+        const boostDiff = boostOf(b) - boostOf(a);
+        if (boostDiff !== 0) return boostDiff;
+        const dateDiff = publishedAtMs(b) - publishedAtMs(a);
+        if (dateDiff !== 0) return dateDiff;
+      }
       const aKnown = !isGenericLocation(a.location);
       const bKnown = !isGenericLocation(b.location);
       if (aKnown !== bKnown) return aKnown ? -1 : 1;
@@ -461,7 +524,28 @@ export function JobsPage({
     contractFilter,
     shiftFilter,
     newJobIds,
+    query,
+    searchHistory,
   ]);
+
+  /** Boost pessoal por vaga (só vale no feed vazio) + termos em destaque. */
+  const personalBoosts = useMemo(() => {
+    if (!result || query.trim()) return new Map<string, number>();
+    const map = new Map<string, number>();
+    for (const job of jobsWithDistance) {
+      const { boost } = personalBoostForJob(job, searchHistory);
+      if (boost > 0) map.set(job.id, boost);
+    }
+    return map;
+  }, [result, jobsWithDistance, query, searchHistory]);
+
+  const interestTerms = useMemo(
+    () =>
+      !query.trim() && hasSearchHistory(searchHistory)
+        ? topInterestTerms(searchHistory, 2)
+        : [],
+    [query, searchHistory],
+  );
 
   /** Vagas novas que estão visíveis agora (após todos os filtros). */
   const visibleNewCount = useMemo(
@@ -644,6 +728,9 @@ export function JobsPage({
             <p className="mt-1 text-[11px] text-muted">
               Vale cidade, UF ou estado — ex.: Mogi das Cruzes, Mogi, SP ou São Paulo.
             </p>
+            <p className="mt-1 text-[11px] text-muted">
+              Sem preencher nada, mostramos as vagas mais recentes de todas as áreas.
+            </p>
           </div>
 
           <div className="flex items-end sm:col-span-3">
@@ -774,6 +861,7 @@ export function JobsPage({
                         href={job.url}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => handleJobInterest(job)}
                         className="btn-secondary min-h-0 px-3 py-2 text-xs"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -781,7 +869,10 @@ export function JobsPage({
                       </a>
                       <button
                         type="button"
-                        onClick={() => onToggleSaveJob(job)}
+                        onClick={() => {
+                          handleJobInterest(job);
+                          onToggleSaveJob(job);
+                        }}
                         className="btn-ghost min-h-0 px-2.5 py-2 text-xs"
                         title="Remover das salvas"
                         aria-label="Remover das vagas salvas"
@@ -856,10 +947,12 @@ export function JobsPage({
             <Search className="h-6 w-6" />
           </div>
           <h2 className="mt-4 text-xl text-ink">
-            Pesquise vagas abertas agora
+            Buscando as vagas mais recentes para você
           </h2>
           <p className="mt-1 max-w-lg text-sm text-muted">
             Consultamos ao vivo a <strong>Gupy</strong>, <strong>LinkedIn</strong>,{' '}
+            <strong>InfoJobs</strong>, <strong>Catho</strong>,{' '}
+            <strong>Vagas.com</strong>, <strong>Empregos.com</strong>,{' '}
             <strong>Remotar</strong> e <strong>Remotive</strong>, além de atalhos diretos para{' '}
             <strong>Indeed Brasil</strong> e <strong>CIEE</strong> (com busca automática via Google Search quando o Gemini estiver conectado).
           </p>
@@ -953,6 +1046,10 @@ export function JobsPage({
                     ['todas', 'Todas'],
                     ['gupy', 'Gupy'],
                     ['linkedin', 'LinkedIn'],
+                    ['infojobs', 'InfoJobs'],
+                    ['catho', 'Catho'],
+                    ['vagascom', 'Vagas.com'],
+                    ['empregoscom', 'Empregos.com'],
                     ['remotar', 'Remotar'],
                     ['remotive', 'Remotive'],
                     ['web', 'Comunidades / Web'],
@@ -1193,6 +1290,28 @@ export function JobsPage({
             )}
           </div>
 
+          {/* Por que o feed mostra mais de um assunto: aprendizado da conta */}
+          {interestTerms.length > 0 && (
+            <p className="text-xs text-muted">
+              Mostrando mais de{' '}
+              <strong className="text-ink">
+                “{interestTerms.join('” e “')}”
+              </strong>{' '}
+              porque você busca bastante por isso.{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  clearSearchHistory(storageKey);
+                  setSearchHistory({ searches: [], words: [] });
+                  onNotify('info', 'Esqueci o que você busca — o feed volta a mostrar só as mais recentes.');
+                }}
+                className="font-medium text-accent hover:underline"
+              >
+                Esquecer o que eu busco
+              </button>
+            </p>
+          )}
+
           {/* Aviso quando só há vagas remotas para a cidade buscada */}
           {onlyRemoteNotice && (
             <div className="rounded-card border border-warn/40 bg-warn-soft/50 px-4 py-3 text-xs leading-relaxed text-ink">
@@ -1268,6 +1387,14 @@ export function JobsPage({
                           >
                             {job.sourceLabel}
                           </span>
+                          {personalBoosts.has(job.id) && (
+                            <span
+                              className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent-strong"
+                              title="Aparece mais para você porque você busca bastante por esse assunto"
+                            >
+                              Pra você
+                            </span>
+                          )}
                           {job.workMode && (
                             <span className="rounded-full border border-line bg-track/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
                               {job.workMode}

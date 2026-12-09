@@ -407,7 +407,9 @@ app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
   const rawResume = req.body?.resumeContent as ResumeContent | undefined;
   const resumeContent = rawResume ? normalizeResumeContent(rawResume) : undefined;
 
-  if (query.length < 2) {
+  // Busca vazia = navegar: mostra as vagas mais recentes de todas as
+  // áreas, sem precisar digitar nada. Só 1 caractere é recusado.
+  if (query.length === 1) {
     return res.status(400).json({
       error: 'Digite um cargo, área ou palavra-chave com pelo menos 2 caracteres.',
     });

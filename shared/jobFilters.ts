@@ -501,3 +501,14 @@ export function formatUpdatedAgo(updatedAt: number, now: number): string {
   const minutes = Math.floor(seconds / 60);
   return minutes === 1 ? 'Atualizado há 1 min' : `Atualizado há ${minutes} min`;
 }
+
+/**
+ * Milissegundos da data de publicação de uma vaga (`publishedAt` em ISO
+ * `YYYY-MM-DD`). Sem data, vale 0 — a vaga vai para o fim da ordem por
+ * recência. Usado pelo feed vazio (mais recentes primeiro).
+ */
+export function publishedAtMs(job: { publishedAt?: string }): number {
+  if (!job.publishedAt) return 0;
+  const ms = Date.parse(job.publishedAt);
+  return Number.isFinite(ms) ? ms : 0;
+}

@@ -41,6 +41,12 @@ export function stripHtmlToText(html: string): string {
 
 function decodeEntities(value: string): string {
   return value
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) =>
+      String.fromCharCode(parseInt(dec, 10)),
+    )
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
@@ -49,6 +55,403 @@ function decodeEntities(value: string): string {
     .replace(/&nbsp;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** "auxiliar administrativo" -> "auxiliar-administrativo" (slug de busca). */
+export function toSearchSlug(query: string): string {
+  return (query || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** "09/11/2026" -> "2026-11-09". */
+export function brDateToIso(value: string): string | undefined {
+  const m = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return undefined;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+/** "07/12" -> "2026-12-07" no ano corrente (volta um ano se ficar no futuro). */
+export function dayMonthToIso(value: string, now: Date = new Date()): string {
+  const m = value.trim().match(/^(\d{2})\/(\d{2})$/);
+  const year = now.getFullYear();
+  if (!m) return now.toISOString().slice(0, 10);
+  const iso = `${year}-${m[2]}-${m[1]}`;
+  return iso > now.toISOString().slice(0, 10)
+    ? `${year - 1}-${m[2]}-${m[1]}`
+    : iso;
+}
+
+/**
+ * Datas em pt-BR como aparecem nos portais: "hoje", "ontem",
+ * "há 3 dias", "Publicada em 07/12", "07/12", "09/11/2026".
+ */
+export function relativePtDateToIso(
+  label: string,
+  now: Date = new Date(),
+): string | undefined {
+  const text = (label || '').toLowerCase();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const shift = (days: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - days);
+    return d.toISOString().slice(0, 10);
+  };
+  if (/hoje/.test(text)) return shift(0);
+  if (/ontem/.test(text)) return shift(1);
+  const daysAgo = text.match(/há\s+(\d+)\s+dias?/);
+  if (daysAgo) return shift(parseInt(daysAgo[1], 10));
+  const dm = text.match(/(\d{2})\/(\d{2})(?:\/(\d{4}))?/);
+  if (dm) {
+    if (dm[3]) return `${dm[3]}-${dm[2]}-${dm[1]}`;
+    return dayMonthToIso(`${dm[1]}/${dm[2]}`, now);
+  }
+  return undefined;
+}
+
+/** "2026/12/08 10:08:00" (InfoJobs) -> "2026-12-08". */
+export function infoJobsDateToIso(value: string): string | undefined {
+  const m = value.trim().match(/^(\d{4})\/(\d{2})\/(\d{2})/);
+  if (!m) return undefined;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+async function fetchPortalHtml(
+  url: string,
+): Promise<string> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(7000),
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'text/html,application/xhtml+xml',
+      'Accept-Language': 'pt-BR,pt;q=0.9',
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Portal retornou status ${res.status}`);
+  }
+  return res.text();
+}
+
+/**
+ * InfoJobs — cartões server-rendered (`id="vacancy..."`, `js_vacancyLoad`).
+ * URL com termo: /empregos.aspx?palabra=<termo>; sem termo: /empregos.aspx
+ * (vagas recentes de todas as áreas).
+ */
+export function parseInfoJobsHtml(html: string): ExternalJob[] {
+  const chunks = html.split(/id="vacancy\d+"/).slice(1);
+  const jobs: ExternalJob[] = [];
+  for (const chunk of chunks) {
+    if (jobs.length >= 10) break;
+    const href = chunk.match(/data-href="([^"]+)"/)?.[1];
+    const id = chunk.match(/data-id="(\d+)"/)?.[1] ?? href?.match(/__(\d+)\.aspx/)?.[1];
+    const title = decodeEntities(
+      stripHtmlToText(chunk.match(/js_vacancyTitle">([^<]+)/)?.[1] ?? ''),
+    );
+    if (!title || !href) continue;
+    const dateRaw = chunk.match(/js_date" data-value="([^"]+)"/)?.[1] ?? '';
+    const companyMain = chunk.match(
+      /href="https:\/\/www\.infojobs\.com\.br\/empresa-[^"]*">\s*([^<]+)/,
+    )?.[1];
+    const companySuffix = chunk.match(
+      /class="text-nowrap">\s*([^<]+?)\s*</,
+    )?.[1];
+    const company = decodeEntities(
+      `${companyMain ?? ''} ${companySuffix ?? ''}`.trim(),
+    );
+    // Localidade: primeiro "Cidade - UF" depois do bloco da empresa.
+    // Decodifica as entidades numéricas antes (ex.: Vit&#xF3;ria -> Vitória).
+    const companyPos = chunk.search(/empresa-[^"]*\.aspx/);
+    const afterCompany = decodeEntities(
+      companyPos >= 0 ? chunk.slice(companyPos) : chunk,
+    );
+    const location =
+      afterCompany.match(/([A-ZÀ-Ú][A-Za-zÀ-ú ]{1,40} - [A-Z]{2})/)?.[1] ??
+      'Brasil';
+    const salaryRaw = chunk.match(
+      /R\$\s*[\d.,]+(?:\s*a\s*R\$\s*[\d.,]+)?/,
+    )?.[0];
+    const text = stripHtmlToText(chunk);
+    const modeIdx = text.search(/\b(Presencial|Remoto|Híbrido|Home Office)\b/);
+    const summary =
+      modeIdx >= 0
+        ? text
+            .slice(modeIdx)
+            .replace(/^(Presencial|Remoto|Híbrido|Home Office)\s*/, '')
+            .replace(/<[^>]*$/g, '')
+            .trim()
+            .slice(0, 400)
+        : '';
+    const description =
+      summary || `Vaga para ${title} na empresa ${company || 'contratante'} (${location}).`;
+    jobs.push({
+      id: `infojobs-${id ?? jobs.length}`,
+      source: 'infojobs',
+      sourceLabel: 'InfoJobs',
+      title,
+      company: company || 'Empresa no InfoJobs',
+      location,
+      workMode: normalizeWorkMode('', text),
+      url: `https://www.infojobs.com.br${href}`,
+      publishedAt: infoJobsDateToIso(dateRaw),
+      description,
+      hasFullDescription: summary.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+      externalId: id,
+      ...enrichJobInfo(
+        title,
+        description,
+        formatSalaryValue(salaryRaw),
+      ),
+    });
+  }
+  return jobs;
+}
+
+async function searchInfoJobsJobs(
+  query: string,
+  limit = 10,
+): Promise<ExternalJob[]> {
+  const clean = query.trim();
+  const url = clean
+    ? `https://www.infojobs.com.br/empregos.aspx?palabra=${encodeURIComponent(clean)}`
+    : 'https://www.infojobs.com.br/empregos.aspx';
+  const html = await fetchPortalHtml(url);
+  return parseInfoJobsHtml(html).slice(0, limit);
+}
+
+/**
+ * Catho — cartões server-rendered (`<li data-offer-item="...">`).
+ * URL com termo: /vagas/?q=<termo>; sem termo: /vagas/ (mais recentes).
+ */
+export function parseCathoHtml(html: string): ExternalJob[] {
+  const chunks = html.split(/<li data-offer-item="/).slice(1);
+  const jobs: ExternalJob[] = [];
+  for (const chunk of chunks) {
+    if (jobs.length >= 10) break;
+    const id = chunk.match(/^(\d+)"/)?.[1];
+    const link = chunk.match(
+      /<h2 class="title_offer">\s*<a href="([^"]+)" title="([^"]*)"/,
+    );
+    if (!id || !link) continue;
+    const title = decodeEntities(link[2] || stripHtmlToText(link[1]));
+    const company = decodeEntities(
+      chunk.match(/<span class="text-12">([^<]+)<\/span>/)?.[1] ?? '',
+    );
+    const location = decodeEntities(
+      chunk.match(/i_job_location"[^>]*>\s*<\/span>\s*<strong>[^<]*<\/strong>\s*-\s*([^<]+)/)?.[1] ?? '',
+    ) || 'Brasil';
+    const salaryRaw = chunk.match(
+      /i_salary"[^>]*>\s*<\/span>\s*<strong>([^<]+)<\/strong>/,
+    )?.[1];
+    const dateLabel = chunk.match(
+      /<span class="tag (pub_\w+)[^>]*>([^<]+)<\/span>/,
+    );
+    const publishedAt = dateLabel
+      ? relativePtDateToIso(dateLabel[2])
+      : undefined;
+    const description = `Vaga para ${title} na empresa ${company || 'contratante'} (${location}).`;
+    jobs.push({
+      id: `catho-${id}`,
+      source: 'catho',
+      sourceLabel: 'Catho',
+      title,
+      company: company || 'Empresa na Catho',
+      location,
+      workMode: normalizeWorkMode('', `${title} ${location}`),
+      url: `https://www.catho.com.br${link[1]}`,
+      publishedAt,
+      description,
+      hasFullDescription: false,
+      matchScore: 0,
+      matchedKeywords: [],
+      externalId: id,
+      ...enrichJobInfo(
+        title,
+        description,
+        salaryRaw && !/a combinar/i.test(salaryRaw)
+          ? formatSalaryValue(salaryRaw)
+          : undefined,
+      ),
+    });
+  }
+  return jobs;
+}
+
+async function searchCathoJobs(
+  query: string,
+  limit = 10,
+): Promise<ExternalJob[]> {
+  const clean = query.trim();
+  const url = clean
+    ? `https://www.catho.com.br/vagas/?q=${encodeURIComponent(clean)}`
+    : 'https://www.catho.com.br/vagas/';
+  const html = await fetchPortalHtml(url);
+  return parseCathoHtml(html).slice(0, limit);
+}
+
+/**
+ * Vagas.com.br — cartões server-rendered (`<li class="vaga ...">`).
+ * URL com termo: /vagas-de-<slug>?ordenar_por=mais_recentes; sem termo:
+ * /vagas-de-emprego?ordenar_por=mais_recentes (mais recentes, todas áreas).
+ */
+export function parseVagasComHtml(html: string): ExternalJob[] {
+  const chunks = html.split(/<li class="vaga /).slice(1);
+  const jobs: ExternalJob[] = [];
+  for (const chunk of chunks) {
+    if (jobs.length >= 10) break;
+    const id = chunk.match(/data-id-vaga="(\d+)"/)?.[1];
+    const link = chunk.match(
+      /<h2 class="cargo">[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    if (!id || !link) continue;
+    const title = decodeEntities(stripHtmlToText(link[2]));
+    if (!title) continue;
+    const company = decodeEntities(
+      chunk.match(/<span class="emprVaga">\s*([^<]+?)\s*<\/span>/)?.[1] ?? '',
+    );
+    const location = decodeEntities(
+      chunk.match(/([A-ZÀ-Ú][A-Za-zÀ-ú ]+ \/ [A-Z]{2})/)?.[1] ?? '',
+    ) || 'Brasil';
+    const dateRaw = chunk.match(
+      /<span class="data-publicacao">[^<]*<i[^>]*><\/i>\s*(\d{2}\/\d{2}\/\d{4})/,
+    )?.[1];
+    const description = decodeEntities(
+      stripHtmlToText(
+        chunk.match(/<div class="detalhes">\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? '',
+      ),
+    ).slice(0, 600);
+    jobs.push({
+      id: `vagascom-${id}`,
+      source: 'vagascom',
+      sourceLabel: 'Vagas.com',
+      title,
+      company: company || 'Empresa no Vagas.com',
+      location,
+      workMode: normalizeWorkMode('', `${title} ${description}`),
+      url: `https://www.vagas.com.br${link[1]}`,
+      publishedAt: dateRaw ? brDateToIso(dateRaw) : undefined,
+      description:
+        description ||
+        `Vaga para ${title} na empresa ${company || 'contratante'} (${location}).`,
+      hasFullDescription: description.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+      externalId: id,
+      ...enrichJobInfo(title, description),
+    });
+  }
+  return jobs;
+}
+
+async function searchVagasComJobs(
+  query: string,
+  limit = 10,
+): Promise<ExternalJob[]> {
+  const clean = query.trim();
+  const slug = clean ? toSearchSlug(clean) : 'emprego';
+  const url = `https://www.vagas.com.br/vagas-de-${slug}?ordenar_por=mais_recentes`;
+  const html = await fetchPortalHtml(url);
+  return parseVagasComHtml(html).slice(0, limit);
+}
+
+/**
+ * Empregos.com.br — cartões SSR (`id="job-card"`).
+ * URL com termo: /vagas/<slug>; sem termo: /vagas/ (mais recentes).
+ */
+export function parseEmpregosComHtml(html: string): ExternalJob[] {
+  const chunks = html.split(/id="job-card"/).slice(1);
+  const jobs: ExternalJob[] = [];
+  for (const chunk of chunks) {
+    if (jobs.length >= 10) break;
+    const title = decodeEntities(
+      chunk.match(/aria-label="Abrir detalhes da vaga ([^"]+)"/)?.[1] ?? '',
+    );
+    if (!title) continue;
+    const company = decodeEntities(
+      chunk.match(/<h3 class="text-sm[^"]*text-ciano100[^"]*">([^<]+)<\/h3>/)?.[1] ?? '',
+    );
+    const location = decodeEntities(
+      chunk.match(/<h3 title="([^"]+, [A-Z]{2})">/)?.[1] ?? '',
+    ) || 'Brasil';
+    const workMode = normalizeWorkMode(
+      chunk.match(/<span>(Presencial|Remoto|Híbrido)<\/span>/)?.[1] ?? '',
+      title,
+    );
+    const dateLabel = chunk.match(
+      /<h3>Publicada (hoje|ontem|há \d+ dias?)<\/h3>/i,
+    )?.[1];
+    const share = chunk.match(
+      /body=%2Fvaga%2F(\d+)%2F([^"&]+)/,
+    );
+    const id = share?.[1];
+    const slug = share?.[2]
+      ? decodeURIComponent(share[2].replace(/%2F/g, '/'))
+      : toSearchSlug(title);
+    // Descrição: texto do cartão depois de "Publicada ...", sem o lixo do
+    // modal de compartilhamento.
+    let text = stripHtmlToText(chunk);
+    text = text
+      .replace(/Compartilhar vaga/g, ' ')
+      .replace(/Que tal compartilhar esta vaga\?/g, ' ')
+      .replace(/\b(Email|WhatsApp|LinkedIn|Facebook|X \(Twitter\)|Copiar link)\b/g, ' ')
+      .replace(/<[^>]*$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const dateIdx = text.search(/Publicada (hoje|ontem|há \d+ dias?)/i);
+    const description =
+      (dateIdx >= 0
+        ? text
+            .slice(dateIdx)
+            .replace(/^Publicada (hoje|ontem|há \d+ dias?)\s*/i, '')
+            .trim()
+            .slice(0, 600)
+        : '') ||
+      `Vaga para ${title} na empresa ${company || 'contratante'} (${location}).`;
+    const salaryRaw = description.match(/R\$\s*[\d.,]+/)?.[0];
+    jobs.push({
+      id: `empregoscom-${id ?? jobs.length}`,
+      source: 'empregoscom',
+      sourceLabel: 'Empregos.com',
+      title,
+      company: company || 'Empresa no Empregos.com',
+      location,
+      workMode,
+      url: id
+        ? `https://www.empregos.com.br/vaga/${id}/${slug}`
+        : 'https://www.empregos.com.br/vagas/',
+      publishedAt: dateLabel
+        ? relativePtDateToIso(dateLabel)
+        : undefined,
+      description,
+      hasFullDescription: description.length >= 100,
+      matchScore: 0,
+      matchedKeywords: [],
+      externalId: id,
+      ...enrichJobInfo(
+        title,
+        description,
+        formatSalaryValue(salaryRaw),
+      ),
+    });
+  }
+  return jobs;
+}
+
+async function searchEmpregosComJobs(
+  query: string,
+  limit = 10,
+): Promise<ExternalJob[]> {
+  const clean = query.trim();
+  const url = clean
+    ? `https://www.empregos.com.br/vagas/${toSearchSlug(clean)}`
+    : 'https://www.empregos.com.br/vagas/';
+  const html = await fetchPortalHtml(url);
+  return parseEmpregosComHtml(html).slice(0, limit);
 }
 
 function normalizeWorkMode(
@@ -457,6 +860,36 @@ export function buildPortalLinks(
       url: `https://portal.gupy.io/job-search/term=${encodeURIComponent(q)}`,
       note: 'Ver todas as vagas na Gupy',
     },
+    {
+      source: 'infojobs',
+      label: 'InfoJobs',
+      url: q
+        ? `https://www.infojobs.com.br/empregos.aspx?palabra=${encodeURIComponent(q)}`
+        : 'https://www.infojobs.com.br/empregos.aspx',
+      note: 'Ver todas as vagas no InfoJobs',
+    },
+    {
+      source: 'catho',
+      label: 'Catho',
+      url: q
+        ? `https://www.catho.com.br/vagas/?q=${encodeURIComponent(q)}`
+        : 'https://www.catho.com.br/vagas/',
+      note: 'Ver todas as vagas na Catho',
+    },
+    {
+      source: 'vagascom',
+      label: 'Vagas.com',
+      url: `https://www.vagas.com.br/vagas-de-${q ? toSearchSlug(q) : 'emprego'}?ordenar_por=mais_recentes`,
+      note: 'Ver as vagas mais recentes no Vagas.com',
+    },
+    {
+      source: 'empregoscom',
+      label: 'Empregos.com',
+      url: q
+        ? `https://www.empregos.com.br/vagas/${toSearchSlug(q)}`
+        : 'https://www.empregos.com.br/vagas/',
+      note: 'Ver todas as vagas no Empregos.com',
+    },
   ];
 }
 
@@ -477,14 +910,21 @@ export async function searchAllExternalJobs({
 }): Promise<JobSearchResponse> {
   const cleanQuery = query.trim();
   const cleanLocation = location.trim() || 'Brasil';
+  const isBrowse = cleanQuery.length === 0;
 
-  const [gupyRes, linkedinRes, remotarRes, remotiveRes, webSearchRes] =
+  const [gupyRes, linkedinRes, remotarRes, remotiveRes, infoJobsRes, cathoRes, vagasComRes, empregosComRes, webSearchRes] =
     await Promise.allSettled([
       searchGupyJobs(cleanQuery, 10),
       searchLinkedInJobs(cleanQuery, cleanLocation, 10),
       searchRemotarJobs(cleanQuery, 8),
       searchRemotiveJobs(cleanQuery, 6),
-      apiKey
+      searchInfoJobsJobs(cleanQuery, 10),
+      searchCathoJobs(cleanQuery, 10),
+      searchVagasComJobs(cleanQuery, 10),
+      searchEmpregosComJobs(cleanQuery, 10),
+      // Sem termo digitado não há o que pesquisar via Google Search: o
+      // feed vazio usa só as fontes públicas diretas (mais recentes).
+      apiKey && !isBrowse
         ? searchIndeedAndCieeViaGemini(
             apiKey,
             resolveModel(model),
@@ -530,6 +970,10 @@ export async function searchAllExternalJobs({
   collect('linkedin', 'LinkedIn', linkedinRes);
   collect('remotar', 'Remotar', remotarRes);
   collect('remotive', 'Remotive', remotiveRes);
+  collect('infojobs', 'InfoJobs', infoJobsRes);
+  collect('catho', 'Catho', cathoRes);
+  collect('vagascom', 'Vagas.com', vagasComRes);
+  collect('empregoscom', 'Empregos.com', empregosComRes);
 
   if (!apiKey) {
     sources.push({
@@ -572,7 +1016,16 @@ export async function searchAllExternalJobs({
     });
 
   const hasScores = scored.some((j) => j.matchScore > 0);
-  if (hasScores) {
+  if (isBrowse) {
+    // Feed vazio: mais recentes primeiro, de todas as áreas. O boost
+    // pessoal (o que a pessoa mais busca) é aplicado no cliente, por cima
+    // desta ordem — nunca no lugar dela.
+    const publishedMs = (job: ExternalJob) =>
+      job.publishedAt ? Date.parse(job.publishedAt) || 0 : 0;
+    scored.sort(
+      (a, b) => publishedMs(b) - publishedMs(a) || b.matchScore - a.matchScore,
+    );
+  } else if (hasScores) {
     scored.sort((a, b) => b.matchScore - a.matchScore);
   }
 

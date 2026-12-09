@@ -746,6 +746,7 @@ export function App() {
             hasResumeContent={hasResumeContent}
             aiSettings={state.aiSettings}
             savedJobs={state.savedJobs}
+            storageKey={storageKey}
             onAdaptFromExternalJob={handleAdaptFromExternalJob}
             onSaveJobToApplications={handleSaveExternalJob}
             onToggleSaveJob={handleToggleSaveJob}

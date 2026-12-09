@@ -881,6 +881,7 @@ export async function clientSearchJobs(
   const cleanQuery = params.query.trim();
   const cleanLocation = params.location.trim() || 'Brasil';
   const apiKey = aiSettings.apiKey.trim();
+  const isBrowse = cleanQuery.length === 0;
 
   const [remotarRes, githubRes, remotiveRes, jobicyRes, geminiSearchRes] =
     await Promise.allSettled([
@@ -888,7 +889,7 @@ export async function clientSearchJobs(
       fetchGitHubJobsBrowser(cleanQuery),
       fetchRemotiveBrowser(cleanQuery),
       fetchJobicyBrowser(),
-      apiKey
+      apiKey && !isBrowse
         ? searchPortalsViaBrowserGemini(
             apiKey,
             aiSettings.model,
@@ -972,7 +973,14 @@ export async function clientSearchJobs(
       return { ...job, matchScore, matchedKeywords };
     });
 
-  if (scored.some((j) => j.matchScore > 0)) {
+  if (isBrowse) {
+    // Feed vazio: mais recentes primeiro, de todas as áreas.
+    const publishedMs = (job: ExternalJob) =>
+      job.publishedAt ? Date.parse(job.publishedAt) || 0 : 0;
+    scored.sort(
+      (a, b) => publishedMs(b) - publishedMs(a) || b.matchScore - a.matchScore,
+    );
+  } else if (scored.some((j) => j.matchScore > 0)) {
     scored.sort((a, b) => b.matchScore - a.matchScore);
   }
 

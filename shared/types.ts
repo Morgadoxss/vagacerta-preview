@@ -241,6 +241,10 @@ export type JobSource =
   | 'remotive'
   | 'indeed'
   | 'ciee'
+  | 'infojobs'
+  | 'catho'
+  | 'vagascom'
+  | 'empregoscom'
   | 'web';
 
 export interface ExternalJob {
