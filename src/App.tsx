@@ -497,8 +497,13 @@ export function App() {
   // Verificando sessão...
   if (auth.status === 'checking') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-bg text-muted">
-        <p className="text-sm">Carregando VagaCerta...</p>
+      <div className="flex min-h-screen items-center justify-center bg-bg px-4 text-muted">
+        <div className="w-full max-w-sm space-y-3" aria-label="Carregando VagaCerta">
+          <div className="skeleton-shimmer h-8 w-2/3 rounded-field" />
+          <div className="skeleton-shimmer h-4 w-full rounded-field" />
+          <div className="skeleton-shimmer h-4 w-5/6 rounded-field" />
+          <p className="pt-1 text-sm">Carregando VagaCerta...</p>
+        </div>
       </div>
     );
   }
@@ -584,9 +589,9 @@ export function App() {
             type="button"
             aria-label="Fechar menu"
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-black/60"
+            className="overlay-in absolute inset-0 bg-black/60"
           />
-          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-card shadow-[8px_0_36px_-12px_rgb(0_0_0/0.55)]">
+          <div className="drawer-in absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-card shadow-[8px_0_36px_-12px_rgb(0_0_0/0.55)]">
             <AppSidebar
               activeTab={activeTab}
               items={sidebarNavItems}
@@ -608,6 +613,7 @@ export function App() {
       <div className="md:pl-72">
       {/* Conteúdo principal */}
       <main id="conteudo" tabIndex={-1} className="page-container pt-6 outline-none sm:pt-8">
+      <div key={activeTab} className="page-in">
         {activeTab === 'inicio' && (
           <HomePage
             hasResumeContent={hasResumeContent}
@@ -724,6 +730,7 @@ export function App() {
         {activeTab === 'usuarios' && auth.user?.isAdmin && auth.token && (
           <AdminPage token={auth.token} onNotify={notify} />
         )}
+      </div>
       </main>
 
       {/* Rodapé minimalista */}

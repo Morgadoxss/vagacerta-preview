@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { CSSProperties, useState } from 'react';
 import { Bell, BellRing, Loader2, MapPin, Search, Trash2 } from 'lucide-react';
 import type { JobAlert } from '@shared/types';
 
@@ -189,8 +189,12 @@ export function AlertsPage({
         </div>
       ) : (
         <div className="space-y-3">
-          {alerts.map((alert) => (
-            <article key={alert.id} className="editorial-card flex flex-wrap items-center justify-between gap-3 p-4">
+          {alerts.map((alert, idx) => (
+            <article
+              key={alert.id}
+              className="stagger-in card-hover editorial-card flex flex-wrap items-center justify-between gap-3 p-4"
+              style={{ '--i': idx % 8 } as CSSProperties}
+            >
               <div>
                 <p className="font-medium text-ink">
                   {alert.query}

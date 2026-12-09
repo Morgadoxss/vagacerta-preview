@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { CSSProperties, useEffect, useState } from 'react';
 import { Copy, Download, Loader2, Mail, Sparkles, Trash2 } from 'lucide-react';
 import {
   AdaptedResumeResult,
@@ -144,16 +144,17 @@ export function LettersPage({
 
         {coverLetters.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {coverLetters.slice(0, 4).map((letter) => (
+            {coverLetters.slice(0, 4).map((letter, idx) => (
               <button
                 key={letter.id}
                 type="button"
                 onClick={() => setActiveLetterId(letter.id)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`stagger-in rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                   activeLetter?.id === letter.id
                     ? 'border-accent bg-accent-soft text-accent-strong'
                     : 'border-line bg-card text-muted hover:text-ink'
                 }`}
+                style={{ '--i': idx } as CSSProperties}
               >
                 {letter.company} · {letter.jobTitle}
               </button>

@@ -178,6 +178,159 @@
   animation: auth-mode-in 0.28s ease-out both;
 }
 
+/* ---------------------------------------------------------------------------
+ * Sistema de animações do site (só CSS, sem biblioteca nova).
+ * Tudo curto (≤ 0,35 s, exceto o brilho suave do CTA) para o site nunca
+ * parecer lento. Sem zoom, sem Ken Burns, sem vídeo de fundo.
+ * ------------------------------------------------------------------------- */
+
+/* Entrada de página/aba: fade + leve deslize. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-in {
+  animation: page-in 0.25s ease-out both;
+}
+
+/* Entrada em cascata de cartões/listas. O atraso vem de --i (0, 1, 2...),
+ * limitado a 10 passos para listas longas não demorarem a aparecer. */
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stagger-in {
+  animation: stagger-in 0.35s cubic-bezier(0.21, 0.9, 0.35, 1) both;
+  animation-delay: calc(min(var(--i, 0), 10) * 45ms);
+}
+
+/* Elevação suave no hover de cartões (só onde a classe é aplicada). */
+.card-hover {
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out,
+    border-color 0.2s ease-out;
+}
+
+.card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 10px 24px -10px rgba(11, 19, 36, 0.18),
+    0 2px 6px -2px rgba(11, 19, 36, 0.08);
+}
+
+/* Brilho suave do botão "Gerar currículo com IA": só o glow pulsa,
+ * sem mexer no tamanho do botão. */
+@keyframes cta-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 6px 18px -6px rgb(var(--accent) / 0.5),
+      0 0 0 0 rgb(var(--accent) / 0.35);
+  }
+  50% {
+    box-shadow:
+      0 6px 18px -6px rgb(var(--accent) / 0.5),
+      0 0 0 6px rgb(var(--accent) / 0);
+  }
+}
+
+.cta-glow {
+  animation: cta-glow 2.6s ease-in-out infinite;
+}
+
+/* Esqueleto de carregamento com brilho deslizante (substitui blocos
+ * cinzas estáticos). */
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--track) / 0.7) 25%,
+    rgb(var(--line) / 0.9) 50%,
+    rgb(var(--track) / 0.7) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* Drawer móvel: desliza da esquerda; o fundo escurece em fade. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer-in {
+  animation: drawer-in 0.25s ease-out both;
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.overlay-in {
+  animation: overlay-in 0.2s ease-out both;
+}
+
+/* Toasts entram deslizando de baixo. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-in {
+  animation: toast-in 0.25s ease-out both;
+}
+
+/* Acessibilidade: quem pede movimento reduzido não recebe animação. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro) */
 @media print {
   @page {

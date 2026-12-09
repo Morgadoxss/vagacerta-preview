@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import {
   ArrowRight,
   Cpu,
@@ -118,7 +119,10 @@ export function HomePage({
 
         {/* 3 diferenciais minimalistas */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-card-sm border border-line bg-card/70 p-4">
+          <div
+            className="stagger-in card-hover rounded-card-sm border border-line bg-card/70 p-4"
+            style={{ '--i': 0 } as CSSProperties}
+          >
             <Cpu className="h-5 w-5 text-accent" />
             <h3 className="mt-3 text-sm font-semibold text-ink">
               Análise ATS em tempo real
@@ -128,7 +132,10 @@ export function HomePage({
             </p>
           </div>
 
-          <div className="rounded-card-sm border border-line bg-card/70 p-4">
+          <div
+            className="stagger-in card-hover rounded-card-sm border border-line bg-card/70 p-4"
+            style={{ '--i': 1 } as CSSProperties}
+          >
             <ShieldCheck className="h-5 w-5 text-cyan" />
             <h3 className="mt-3 text-sm font-semibold text-ink">
               Fidelidade ao seu histórico
@@ -138,7 +145,10 @@ export function HomePage({
             </p>
           </div>
 
-          <div className="rounded-card-sm border border-line bg-card/70 p-4">
+          <div
+            className="stagger-in card-hover rounded-card-sm border border-line bg-card/70 p-4"
+            style={{ '--i': 2 } as CSSProperties}
+          >
             <Layers className="h-5 w-5 text-accent" />
             <h3 className="mt-3 text-sm font-semibold text-ink">
               4 layouts A4 prontos para PDF
@@ -167,7 +177,7 @@ export function HomePage({
         <button
           type="button"
           onClick={() => onNavigate('adaptar')}
-          className="btn-primary"
+          className="btn-primary cta-glow"
         >
           <Wand2 className="h-4 w-4" />
           Gerar currículo com IA
@@ -291,7 +301,7 @@ export function HomePage({
                 </button>
               </div>
               <div className="mt-3 space-y-2">
-                {adaptedResumes.slice(0, 3).map((item) => (
+                {adaptedResumes.slice(0, 3).map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
@@ -299,7 +309,8 @@ export function HomePage({
                       onSelectAdapted(item.id);
                       onNavigate('adaptar');
                     }}
-                    className="flex w-full items-center justify-between gap-3 rounded-field border border-line px-3.5 py-2.5 text-left transition-colors hover:border-accent"
+                    className="stagger-in flex w-full items-center justify-between gap-3 rounded-field border border-line px-3.5 py-2.5 text-left transition-colors hover:border-accent"
+                    style={{ '--i': idx } as CSSProperties}
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-ink">
@@ -333,10 +344,11 @@ export function HomePage({
                 </button>
               </div>
               <div className="mt-3 space-y-2">
-                {applications.slice(0, 3).map((appItem) => (
+                {applications.slice(0, 3).map((appItem, idx) => (
                   <div
                     key={appItem.id}
-                    className="flex items-center justify-between gap-3 rounded-field border border-line px-3.5 py-2.5"
+                    className="stagger-in flex items-center justify-between gap-3 rounded-field border border-line px-3.5 py-2.5"
+                    style={{ '--i': idx } as CSSProperties}
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-ink">

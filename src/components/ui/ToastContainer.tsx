@@ -36,7 +36,7 @@ export function ToastContainer({
         return (
           <div
             key={toast.id}
-            className="flex items-center gap-3 rounded-card-sm border border-line bg-card px-4 py-3 text-sm text-ink shadow-lg"
+            className="toast-in flex items-center gap-3 rounded-card-sm border border-line bg-card px-4 py-3 text-sm text-ink shadow-lg"
           >
             {icon}
             <span className="flex-1 leading-snug">{toast.message}</span>

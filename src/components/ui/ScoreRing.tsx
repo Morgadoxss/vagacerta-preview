@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { SubScores } from '@shared/types';
 
@@ -27,7 +27,31 @@ export function ScoreRing({
   const stroke = size === 'sm' ? 6 : 7;
   const normalizedRadius = radius - stroke / 2;
   const circumference = 2 * Math.PI * normalizedRadius;
-  const strokeDashoffset = circumference - (clamped / 100) * circumference;
+
+  // Animação de entrada: o anel sobe de 0 até o valor e o número conta
+  // junto (700 ms). Sem isso o anel já nascia no valor final e a
+  // transição CSS nunca era vista.
+  const [shown, setShown] = useState(false);
+  const [displayScore, setDisplayScore] = useState(0);
+  const rafRef = useRef<number>(0);
+  useEffect(() => {
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / 700);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayScore(Math.round(clamped * eased));
+      if (progress < 1) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    rafRef.current = requestAnimationFrame(() => {
+      setShown(true);
+      rafRef.current = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [clamped]);
+  const strokeDashoffset =
+    circumference - ((shown ? clamped : 0) / 100) * circumference;
 
   const isDanger = clamped < 55;
 
@@ -74,7 +98,7 @@ export function ScoreRing({
                 size === 'sm' ? 'text-2xl' : 'text-3xl'
               }`}
             >
-              {clamped}
+              {displayScore}
             </span>
             <span className="mt-0.5 text-[11px] font-medium text-muted">
               de 100
@@ -155,6 +179,12 @@ function MetricBar({
   barClass: string;
 }) {
   const safe = Math.max(0, Math.min(100, Math.round(value)));
+  // A barra cresce de 0 até o valor ao montar (senão já nasceria cheia).
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs">
@@ -164,7 +194,7 @@ function MetricBar({
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-track">
         <div
           className={`h-full rounded-full transition-all duration-700 ${barClass}`}
-          style={{ width: `${safe}%` }}
+          style={{ width: `${shown ? safe : 0}%` }}
         />
       </div>
     </div>

@@ -104,7 +104,7 @@ export function AppSidebar({
               type="button"
               onClick={() => onNavigate(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-all duration-200 ${
                 isActive
                   ? 'bg-orange-500/10 font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300'
                   : 'text-muted hover:bg-track/70 hover:text-ink'

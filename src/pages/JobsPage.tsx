@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { CSSProperties, FormEvent, useMemo, useState } from 'react';
 import {
   Banknote,
   BookmarkPlus,
@@ -720,6 +720,27 @@ export function JobsPage({
         </section>
       )}
 
+      {/* Esqueleto com brilho enquanto a busca roda */}
+      {searching && !result && (
+        <div
+          className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+          aria-label="Buscando vagas"
+        >
+          {[0, 1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="stagger-in editorial-card space-y-3 p-5"
+              style={{ '--i': n } as CSSProperties}
+            >
+              <div className="skeleton-shimmer h-4 w-1/3 rounded-full" />
+              <div className="skeleton-shimmer h-5 w-3/4 rounded-field" />
+              <div className="skeleton-shimmer h-3 w-1/2 rounded-field" />
+              <div className="skeleton-shimmer h-3 w-2/3 rounded-field" />
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Cobertura por portal + atalhos diretos + filtros */}
       {result && !savedOnly && (
         <>
@@ -1034,12 +1055,13 @@ export function JobsPage({
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {visibleJobs.map((job) => {
+              {visibleJobs.map((job, idx) => {
                 const isAdapting = adaptingJobId === job.id;
                 return (
                   <article
                     key={job.id}
-                    className="editorial-card flex flex-col justify-between p-5"
+                    className="stagger-in card-hover editorial-card flex flex-col justify-between p-5"
+                    style={{ '--i': idx % 8 } as CSSProperties}
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">

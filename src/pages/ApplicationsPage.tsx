@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { CSSProperties, useState } from 'react';
 import {
   Briefcase,
   Calendar,
@@ -198,8 +198,12 @@ export function ApplicationsPage({
         </div>
       ) : (
         <div className="space-y-4">
-          {filtered.map((appItem) => (
-            <article key={appItem.id} className="editorial-card p-5">
+          {filtered.map((appItem, idx) => (
+            <article
+              key={appItem.id}
+              className="stagger-in card-hover editorial-card p-5"
+              style={{ '--i': idx % 8 } as CSSProperties}
+            >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3.5">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-field bg-info-soft font-display text-lg font-semibold text-info">
