@@ -26,6 +26,15 @@
  * (bem mais se a instância gratuita do Render estiver dormindo); no
  * celular o papel ainda fica abaixo do editor, fora da vista.
  *
+ * Sobreposição da barra "Baixar PDF": a barra é `fixed bottom-4` e
+ * flutua sobre a viewport — o conteúdo não reserva espaço para ela
+ * sozinho. O respiro era `pb-36` só no celular e `lg:pb-0` no PC, então
+ * no desktop a barra cobria o botão "Aplicar alterações no currículo"
+ * (texto cortado) e o rodapé do papel. A correção é `pb-36` em todos
+ * os tamanhos: na raiz da prévia (papel) e na raiz da página Currículo
+ * (botão "Aplicar" do final do editor). 144 px cobre a barra
+ * (~80–95 px com o subtítulo em duas linhas no celular estreito).
+ *
  * Parte dos testes é estrutural (o React não roda aqui): lê os fontes e
  * confirma que o fluxo ao vivo existe e que a correção está ligada.
  *
@@ -244,6 +253,32 @@ check(
   resumePage.includes("onChange={(format) => setTextFormat('objective', format)}") &&
     resumePage.includes("onChange={(length) => setTextLength('objective', length)}") &&
     resumePage.includes('setPreviewNonce((n) => n + 1);'),
+);
+
+// --- barra fixa "Baixar PDF" não cobre o botão "Aplicar" nem o papel ---
+check(
+  'prévia reserva espaço inferior em todos os tamanhos (papel não fica sob a barra)',
+  resumePreview.includes('<div className="space-y-4 pb-36">') &&
+    !resumePreview.includes('pb-36 lg:pb-0'),
+);
+check(
+  'página Currículo reserva espaço inferior em todos os tamanhos ("Aplicar" do fim não fica sob a barra)',
+  resumePage.includes('<div className="space-y-6 pb-36">') &&
+    !resumePage.includes('pb-12 lg:pb-0'),
+);
+check(
+  'barra de download continua fixa e visível (único Baixar PDF, sem voltar vários botões)',
+  resumePreview.includes('fixed inset-x-3 bottom-4 z-40') &&
+    resumePreview.includes('id="btn-baixar-pdf"') &&
+    (resumePreview.match(/id="btn-baixar-pdf"/g) || []).length === 1 &&
+    (resumePreview.match(/Baixar PDF/g) || []).length === 1,
+);
+check(
+  'o respiro cobre a barra até no celular estreito (144 px > ~95 px da barra com subtítulo em 2 linhas)',
+  resumePreview.includes('pb-36') &&
+    resumePage.includes('pb-36') &&
+    !/lg:pb-0|sm:pb-0/.test(resumePreview.match(/<div className="space-y-4[^"]*"/)?.[0] || '') &&
+    !/lg:pb-0|sm:pb-0/.test(resumePage.match(/<div className="space-y-6[^"]*"/)?.[0] || ''),
 );
 
 // --- o bloqueio do currículo de exemplo continua intacto ---

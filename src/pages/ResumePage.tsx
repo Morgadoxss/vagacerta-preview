@@ -604,7 +604,7 @@ export function ResumePage({
   };
 
   return (
-    <div className="space-y-6 pb-12 lg:pb-0">
+    <div className="space-y-6 pb-36">
       {isSampleResume(resume) && (
         <div className="no-print flex flex-col gap-3 rounded-card-sm border border-warn/40 bg-warn-soft/40 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">

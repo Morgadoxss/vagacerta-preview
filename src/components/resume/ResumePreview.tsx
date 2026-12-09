@@ -2597,7 +2597,7 @@ export function ResumePreview({
   };
 
   return (
-    <div className="space-y-4 pb-36 lg:pb-0">
+    <div className="space-y-4 pb-36">
       {/* Painel de personalização visual (Modelos + Cores + Ações) */}
       <div className="no-print editorial-card space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2785,7 +2785,13 @@ export function ResumePreview({
         {renderDocumentPaper()}
       </div>
 
-      {/* Barra fixa de download (único botão de baixar o PDF): acima do menu inferior, sem cobrir nenhum botão */}
+      {/* Barra fixa de download (único botão de baixar o PDF). Ela flutua
+          sobre a viewport, então NADA pode ficar por baixo dela: o respiro
+          vem do pb-36 na raiz desta prévia (papel) e do pb-36 na raiz da
+          página Currículo (botão "Aplicar" do final do editor). A barra
+          ocupa ~80–95 px no rodapé (altura + bottom-4); 144 px (pb-36)
+          cobre até o caso estreito, com o subtítulo em duas linhas. Não
+          tire esses paddings sem medir a barra de novo. */}
       <div className="no-print fixed inset-x-3 bottom-4 z-40">
         <div className="mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-line bg-card/95 p-2 shadow-lg backdrop-blur">
           <div className="min-w-0 flex-1 px-1">
