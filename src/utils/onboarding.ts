@@ -78,10 +78,10 @@ export const TOUR_STEPS: TourStep[] = [
     body: 'É aqui que você baixa o PDF pronto: toque em Baixar PDF e envie a versão adaptada. Suas candidaturas ficam salvas em Candidaturas.',
     tab: 'adaptar',
     icon: Download,
-    targetId: 'btn-baixar-pdf-adaptado',
+    targetId: 'btn-baixar-pdf',
     fallbackTargetId: 'btn-gerar-curriculo-ia',
     fallbackBody:
-      'Você ainda não tem uma versão adaptada — então é aqui que tudo começa: toque em Gerar currículo com IA. Depois que gerar, o botão Baixar PDF aparece neste mesmo lugar.',
+      'Você ainda não tem uma versão adaptada — então é aqui que tudo começa: toque em Gerar currículo com IA. Depois que gerar, o botão Baixar PDF aparece na barra fixa no rodapé da tela.',
   },
 ];
 
@@ -299,7 +299,7 @@ export function buildSearchItems(deps: SearchDeps): SearchItem[] {
       description: 'Baixar a versão sob medida para a vaga, pronta para enviar',
       icon: Download,
       keywords: ['baixar', 'pdf', 'download', 'exportar', 'imprimir', 'adaptado'],
-      run: () => deps.onFocusAfterNavigate('adaptar', 'btn-baixar-pdf-adaptado'),
+      run: () => deps.onFocusAfterNavigate('adaptar', 'btn-baixar-pdf'),
     },
     {
       id: 'baixar-pdf-base',
@@ -307,7 +307,7 @@ export function buildSearchItems(deps: SearchDeps): SearchItem[] {
       description: 'Baixar seu currículo base em PDF',
       icon: Download,
       keywords: ['baixar', 'pdf', 'download', 'exportar', 'imprimir', 'base'],
-      run: () => deps.onFocusAfterNavigate('curriculo', 'btn-baixar-pdf-base'),
+      run: () => deps.onFocusAfterNavigate('curriculo', 'btn-baixar-pdf'),
     },
     {
       id: 'nova-carta',

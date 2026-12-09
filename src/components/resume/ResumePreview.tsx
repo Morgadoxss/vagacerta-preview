@@ -2060,6 +2060,7 @@ export function ResumePreview({
           </div>
           <button
             type="button"
+            id="btn-baixar-pdf"
             onClick={handleDownloadPdf}
             disabled={downloading}
             className="btn-primary shrink-0 px-4 py-2.5 text-sm"
