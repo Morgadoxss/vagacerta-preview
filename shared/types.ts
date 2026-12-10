@@ -118,6 +118,13 @@ export interface ContactInfo {
   email: string;
   phone: string;
   location: string;
+  /**
+   * Data de nascimento em ISO (AAAA-MM-DD). Opcional; nunca
+   * inventada — só existe quando o candidato digitou no editor ou
+   * o texto importado declarou a data explicitamente. A idade é
+   * calculada a partir dela na hora de exibir.
+   */
+  birthDate?: string;
   linkedin: string;
   portfolio: string;
 }

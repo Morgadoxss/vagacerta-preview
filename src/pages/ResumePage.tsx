@@ -27,7 +27,13 @@ import {
   SectionKey,
   TemplateId,
 } from '@shared/types';
-import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
+import {
+  formatBirthDateDisplay,
+  formatPhoneBr,
+  isValidBirthDate,
+  isValidEmail,
+  phoneDigits,
+} from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
 import { AI_SLOW_HINT, formatElapsedSeconds } from '@shared/elapsedTime';
 import {
@@ -874,6 +880,7 @@ export function ResumePage({
                     {[
                       contact.headline,
                       contact.location,
+                      formatBirthDateDisplay(contact.birthDate),
                       contact.email,
                       contact.phone,
                     ]
@@ -974,6 +981,26 @@ export function ResumePage({
                     placeholder="São Paulo, SP"
                     className="field-input"
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">
+                    Data de nascimento (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={contact.birthDate || ''}
+                    onChange={(e) =>
+                      updateContact('birthDate', e.target.value)
+                    }
+                    className="field-input"
+                  />
+                  {contact.birthDate &&
+                    !isValidBirthDate(contact.birthDate) && (
+                      <p className="mt-1 text-[11px] font-medium text-danger">
+                        Data inválida: use uma data passada (ex.:
+                        06/02/2006).
+                      </p>
+                    )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted">

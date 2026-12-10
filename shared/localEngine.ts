@@ -14,7 +14,7 @@ import {
   ResumeContent,
 } from './types.js';
 import { CITY_COORDS, STATE_UF } from './jobFilters.js';
-import { sanitizeParsedContact } from './contactUtils.js';
+import { extractBirthDateFromText, sanitizeParsedContact } from './contactUtils.js';
 import { isPlaceholderEduText } from './educationUtils.js';
 import {
   countWords,
@@ -780,6 +780,11 @@ export function parseResumeLocally(rawText: string): {
   const emailMatch = repairedText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
   const phoneMatch = repairedText.match(/(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?\d{4,5}[-\s]?\d{4}/);
   const linkedinMatch = repairedText.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+/i);
+  // Data de nascimento: só vale quando o texto ROTULA a data como
+  // nascimento ("Data de nascimento: 06/02/2006"). Uma data solta
+  // nunca vira data de nascimento, e uma idade solta ("20 anos")
+  // nunca vira data — ver extractBirthDateFromText.
+  const birthDate = extractBirthDateFromText(repairedText);
   const portfolioMatch =
     repairedText.match(
       /(?:https?:\/\/)?(?:www\.)?(?:github\.com|behance\.net|dribbble\.com|bold\.pro|linktr\.ee)\/[A-Za-z0-9\-_./]+/i,
@@ -825,7 +830,7 @@ export function parseResumeLocally(rawText: string): {
     if (line.includes('@')) return true;
     if (/https?:\/\/|linkedin\.com|github\.com|behance\.net|bold\.pro|linktr\.ee/i.test(line)) return true;
     if (/\(?\d{2}\)?\s*\d{4,5}[-\s]?\d{4}/.test(line)) return true;
-    if (/\b(?:cep|endere[çc]o|telefone|e-mail|email|portf[óo]lio)\b/i.test(line)) return true;
+    if (/\b(?:cep|endere[çc]o|telefone|e-mail|email|portf[óo]lio|nascimento)\b/i.test(line)) return true;
     if (ufSuffixPattern.test(line) && line.length <= 55) return true;
     return false;
   };
@@ -1516,6 +1521,7 @@ export function parseResumeLocally(rawText: string): {
       email: emailMatch?.[0] ?? '',
       phone: phoneMatch?.[0] ?? '',
       location: detectedLocation,
+      birthDate,
       linkedin: linkedinMatch?.[0] ?? '',
       portfolio: portfolioValue,
     }),
