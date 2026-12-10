@@ -330,14 +330,30 @@ export function normalizeExperiences(
     ...exp,
     bullets: normalizeBullets(exp.bullets),
   }));
+  // Localização é manual: uma entrada sem nenhuma data não tem como ter
+  // a localização rastreada a um bloco declarado — a localização nela só
+  // pode ter vindo de preenchimento automático (IA/importação) e não é
+  // exibida como fato. É o caso da B4B Imports do Guilherme (sem datas,
+  // mostrando "Suzano" sendo que a empresa não é de Suzano). Entradas
+  // com data mantêm a localização guardada, e uma localização digitada
+  // pelo usuário no editor (locationManual) nunca é escondida aqui.
+  const withLocation = withBullets.map((exp) => {
+    const hasDates = Boolean(
+      (exp.startDate || '').trim() || (exp.endDate || '').trim(),
+    );
+    if (!hasDates && !exp.locationManual && (exp.location || '').trim()) {
+      return { ...exp, location: '' };
+    }
+    return exp;
+  });
   // Ordem cronológica reversa por data de início; sem data válida vai
   // para o fim mantendo a ordem relativa (sort estável).
-  withBullets.sort(
+  withLocation.sort(
     (a, b) => startDateSortKey(b.startDate) - startDateSortKey(a.startDate),
   );
   const seen = new Set<string>();
   const out: ExperienceItem[] = [];
-  for (const exp of withBullets) {
+  for (const exp of withLocation) {
     const hasData = Boolean(
       (exp.company || '').trim() ||
         (exp.role || '').trim() ||

@@ -35,7 +35,8 @@ import {
   orderPdfItemsForReading,
   type PdfTextItemLike,
 } from '../src/utils/pdfReadingOrder.ts';
-import { normalizeBullets } from '../shared/experienceUtils.ts';
+import { normalizeBullets, normalizeExperiences } from '../shared/experienceUtils.ts';
+import { mergeLinkedInIntoResume } from '../shared/linkedinMerge.ts';
 import { EMPTY_RESUME } from '../src/data/samples.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -419,6 +420,147 @@ check(
   JSON.stringify(
     normalizeBullets(['Gestão de estoque', 'com controle de entradas e saídas']),
   ) === JSON.stringify(['Gestão de estoque com controle de entradas e saídas']),
+);
+
+console.log('\n== 10. Localização da experiência é manual, nunca automática ==');
+// O PDF real do Guilherme traz a cidade dele ("Suzano, São Paulo" /
+// "Suzano , Brasil") numa linha logo após o cabeçalho de cada vaga: é a
+// cidade do candidato, não a localização da empresa. O parser não pode
+// mais atribuir essa linha à experiência (era o que fazia a B4B Imports
+// mostrar "Suzano" sendo que a empresa não é de Suzano).
+const nadirParsed = parsed.content.experiences.find((e) => e.company === 'Nadir');
+const sniperParsed = parsed.content.experiences.find(
+  (e) => e.company === 'Sniper Segurança E Serviços',
+);
+check('parse não atribui a cidade do candidato à Nadir', nadirParsed?.location === '', nadirParsed?.location ?? '');
+check('parse não atribui a cidade do candidato à Sniper', sniperParsed?.location === '', sniperParsed?.location ?? '');
+check(
+  'linha de cidade não vira tópico da experiência',
+  !parsed.content.experiences.some((e) => e.bullets.some((b) => /Suzano/.test(b))),
+  JSON.stringify(parsed.content.experiences.map((e) => e.bullets).flat().slice(0, 3)),
+);
+// Normalização de exibição: entrada sem nenhuma data com localização
+// guardada (caso da B4B: sem Início/Fim) não exibe a localização — ela
+// só pode ter vindo de preenchimento automático. Entrada com data mantém
+// a localização guardada, e localização digitada no editor (manual)
+// nunca é escondida, mesmo sem data.
+const undatedAuto = normalizeExperiences([
+  {
+    id: 'exp-b4b',
+    role: 'Assistente de Operações e dados',
+    company: 'B4B Imports',
+    location: 'Suzano, São Paulo',
+    startDate: '',
+    endDate: '',
+    current: false,
+    bullets: ['Dashboards em Power BI.'],
+  },
+]);
+check(
+  'B4B sem datas para de mostrar "Suzano"',
+  undatedAuto.find((e) => e.company === 'B4B Imports')?.location === '',
+  undatedAuto.find((e) => e.company === 'B4B Imports')?.location ?? '',
+);
+const datedKept = normalizeExperiences([
+  {
+    id: 'exp-nadir',
+    role: 'Assistente administrativo',
+    company: 'Nadir',
+    location: 'Suzano, Brasil',
+    startDate: '08/2022',
+    endDate: '07/2024',
+    current: false,
+    bullets: ['Rotinas administrativas.'],
+  },
+]);
+check(
+  'Nadir com datas mantém a localização correta',
+  datedKept.find((e) => e.company === 'Nadir')?.location === 'Suzano, Brasil',
+  datedKept.find((e) => e.company === 'Nadir')?.location ?? '',
+);
+const manualKept = normalizeExperiences([
+  {
+    id: 'exp-manual',
+    role: 'Assistente de Operações e dados',
+    company: 'B4B Imports',
+    location: 'Barueri, SP',
+    locationManual: true,
+    startDate: '',
+    endDate: '',
+    current: false,
+    bullets: ['Dashboards em Power BI.'],
+  },
+]);
+check(
+  'localização digitada no editor nunca é escondida, mesmo sem datas',
+  manualKept.find((e) => e.company === 'B4B Imports')?.location === 'Barueri, SP',
+  manualKept.find((e) => e.company === 'B4B Imports')?.location ?? '',
+);
+// Merge do LinkedIn nunca preenche localização sozinho.
+const baseContent = {
+  ...parsed.content,
+  experiences: [
+    {
+      id: 'exp-b4b',
+      role: 'Assistente de Operações e dados',
+      company: 'B4B Imports',
+      location: '',
+      startDate: '',
+      endDate: '',
+      current: true,
+      bullets: ['Dashboards em Power BI.'],
+    },
+  ],
+};
+const merged = mergeLinkedInIntoResume(
+  baseContent,
+  parsed.contact,
+  {
+    ...parsed.content,
+    experiences: [
+      {
+        id: 'exp-li',
+        role: 'Assistente de Operações e dados',
+        company: 'B4B Imports',
+        location: 'Suzano, São Paulo',
+        startDate: 'Jan/2025',
+        endDate: 'Atual',
+        current: true,
+        bullets: ['Gestão de marketplaces.'],
+      },
+    ],
+  },
+  {},
+);
+check(
+  'merge do LinkedIn não preenche a localização vazia',
+  merged.content.experiences.find((e) => e.company === 'B4B Imports')?.location === '',
+  merged.content.experiences.find((e) => e.company === 'B4B Imports')?.location ?? '',
+);
+const mergedNew = mergeLinkedInIntoResume(
+  { ...parsed.content, experiences: [] },
+  parsed.contact,
+  {
+    ...parsed.content,
+    experiences: [
+      {
+        id: 'exp-li',
+        role: 'Analista de Suporte',
+        company: 'Empresa Nova',
+        location: 'São Paulo, SP',
+        startDate: 'Jan/2025',
+        endDate: 'Atual',
+        current: true,
+        bullets: ['Suporte técnico.'],
+      },
+    ],
+  },
+  {},
+);
+check(
+  'experiência nova vinda do LinkedIn nasce sem localização',
+  mergedNew.content.experiences.find((e) => e.company === 'Empresa Nova')?.location === '',
+  mergedNew.content.experiences.find((e) => e.company === 'Empresa Nova')?.location ?? '',
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

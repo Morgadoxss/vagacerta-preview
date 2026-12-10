@@ -127,6 +127,13 @@ export interface ExperienceItem {
   role: string;
   company: string;
   location: string;
+  /**
+   * Verdadeiro quando a localização foi digitada pelo usuário no editor
+   * manual. Localização é manual: importação, adaptação e LinkedIn nunca
+   * preenchem esse campo sozinhos. A normalização nunca esconde uma
+   * localização marcada como manual (ver normalizeExperiences).
+   */
+  locationManual?: boolean;
   startDate: string;
   endDate: string;
   current: boolean;

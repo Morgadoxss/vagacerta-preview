@@ -1035,9 +1035,12 @@ export function parseResumeLocally(rawText: string): {
       currentExp = null;
     }
   };
-  // Linha de cidade ("Suzano, São Paulo" ou "Suzano, São Paulo, Brazil")
-  // após o cabeçalho da vaga.
-  const LOCATION_LINE =
+  // Linha que é só uma cidade ("Suzano, São Paulo" ou "Suzano, Brasil").
+  // No modelo de currículo em uso, essa linha é a cidade do CANDIDATO,
+  // não a localização da empresa — e localização é manual (só o que o
+  // usuário digita no editor). A linha é descartada: não vira
+  // localização, não vira tópico e não vira experiência.
+  const CITY_LINE =
     /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+(?:de|da|do|das|dos)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)?\s*,\s*(?:Brasil|Brazil|[A-Z]{2}|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÀ-ÿ]+)*)(?:\s*,\s*(?:Brasil|Brazil))?\s*$/;
   // O marcador "●" às vezes vem numa linha sozinha (pdfjs): a próxima
   // linha é o início de um tópico novo, não continuação do anterior.
@@ -1066,14 +1069,10 @@ export function parseResumeLocally(rawText: string): {
       }
       continue;
     }
-    // Linha de cidade logo após o cabeçalho: é o local da experiência.
-    if (
-      currentExp &&
-      !currentExp.location &&
-      line.length <= 45 &&
-      LOCATION_LINE.test(line)
-    ) {
-      currentExp.location = line.trim();
+    // Linha que é só uma cidade: descarta (ver CITY_LINE acima) — sem
+    // isso ela viraria tópico da experiência ou até uma experiência
+    // nova com o nome da cidade no cargo.
+    if (!isBullet && line.length <= 45 && CITY_LINE.test(line)) {
       continue;
     }
     const hasDateHint = /\b(?:19|20)\d{2}\b|\batual\b|\bpresent\b/i.test(line);
@@ -2005,6 +2004,7 @@ export function sanitizeAdaptedContent(
         role: original?.role ?? exp.role,
         company: original?.company ?? exp.company,
         location: original?.location ?? exp.location ?? '',
+        locationManual: Boolean(original?.locationManual),
         startDate: original?.startDate ?? exp.startDate ?? '',
         endDate: original?.endDate ?? exp.endDate ?? '',
         current: Boolean(original?.current ?? exp.current),

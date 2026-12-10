@@ -140,13 +140,16 @@ export function mergeLinkedInIntoResume(
         existing.endDate = incoming.endDate;
         existing.current = Boolean(incoming.current);
       }
-      if (!existing.location && incoming.location) {
-        existing.location = incoming.location;
-      }
+      // Localização é manual: nunca é preenchida sozinha pelo merge —
+      // a localização do LinkedIn pode ser a cidade do candidato, não
+      // a da empresa. O usuário digita a localização real no editor.
       return;
     }
     content.experiences.push({
       ...incoming,
+      // Localização é manual (ver acima): uma experiência nova vinda do
+      // LinkedIn nasce sem localização; o usuário digita no editor.
+      location: '',
       id: `exp-li-${now}-${idx}`,
     });
     report.addedExperiences.push(expLabel(incoming));

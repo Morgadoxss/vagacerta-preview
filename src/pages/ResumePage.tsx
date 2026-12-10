@@ -1344,6 +1344,35 @@ export function ResumePage({
 
                   <div>
                     <label className="mb-1 block text-xs font-medium text-muted">
+                      Localização (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={exp.location}
+                      onChange={(e) =>
+                        onUpdateResume((prev) => ({
+                          ...prev,
+                          content: {
+                            ...prev.content,
+                            experiences: prev.content.experiences.map((item) =>
+                              item.id === exp.id
+                                ? {
+                                    ...item,
+                                    location: e.target.value,
+                                    locationManual: true,
+                                  }
+                                : item,
+                            ),
+                          },
+                        }))
+                      }
+                      placeholder="Ex.: São Paulo, SP"
+                      className="field-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-muted">
                       Principais entregas e resultados (um tópico por linha)
                     </label>
                     <textarea
