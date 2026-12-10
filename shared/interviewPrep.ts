@@ -12,6 +12,7 @@
 import type { ResumeContent } from './types.js';
 import { extractKeywords } from './localEngine.js';
 import { normalizeText } from './jobFilters.js';
+import { mentionsUnknownCompany } from './relevance.js';
 
 export type InterviewQuestionCategory =
   | 'empresa'
@@ -296,6 +297,14 @@ export function sanitizeInterviewPrep(
     'comportamental',
     'tecnica',
   ]);
+  // Guarda de coerência: pergunta ou dica que cita empresa que não
+  // está no currículo nem na vaga (fato inventado sobre o candidato
+  // ou sobre a empresa) é descartada.
+  const allowedText = [
+    ...resume.experiences.map((e) => `${e.company} ${e.role}`),
+    job.company,
+    job.title,
+  ].join(' ');
   const seen = new Set<string>();
   const questions: InterviewQuestion[] = [];
   for (const item of data.questions) {
@@ -309,6 +318,7 @@ export function sanitizeInterviewPrep(
     const category = String(q.category ?? '').trim();
     if (!question || question.length < 8) continue;
     if (!validCategories.has(category)) continue;
+    if (mentionsUnknownCompany(question, allowedText)) continue;
     const key = normalizeText(question);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -328,6 +338,7 @@ export function sanitizeInterviewPrep(
     return value
       .map((v) => String(v ?? '').trim())
       .filter((v) => v.length > 3)
+      .filter((v) => !mentionsUnknownCompany(v, allowedText))
       .slice(0, max);
   };
   const tips = strList(data.tips, 6);

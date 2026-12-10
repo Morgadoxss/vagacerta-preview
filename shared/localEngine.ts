@@ -23,6 +23,17 @@ import {
   type TextLength,
 } from './textLength.js';
 import {
+  flattenResumeForMatch,
+  goalTextForContent,
+  isBulletGrounded,
+  isEntryLevelGoal,
+  isFactRelevantToGoal,
+  mentionsUnknownCompany,
+  mentionsUnknownMetric,
+  sanitizeGeneratedText,
+  splitSentences,
+} from './relevance.js';
+import {
   analyzeResumeCompanies,
   extractRoleFromHeaderLine,
   normalizeExperiences,
@@ -1865,11 +1876,18 @@ function buildRoleAlignedSummary(
     if (job.language === 'es') {
       return `Orientado al puesto de ${targetRole}${targetCompany}. ${baseText}${kwSentence}`;
     }
-    const tonePrefix =
-      job.tone === 'executivo'
-        ? `Atuação estratégica voltada para ${targetRole}${targetCompany}, com foco em impacto de negócio.`
+    // O prefixo de tom NUNCA pode inflar o nível do candidato: para
+    // quem declarou nível de entrada (aprendiz/estágio/trainee/júnior)
+    // não há "Especialista" nem "atuação estratégica" — só a
+    // candidatura, com as palavras dele.
+    const entryLevel =
+      isEntryLevelGoal(content.objective) || isEntryLevelGoal(job.title);
+    const tonePrefix = entryLevel
+      ? `Candidato(a) à vaga de ${targetRole}${targetCompany}.`
+      : job.tone === 'executivo'
+        ? `Profissional com atuação voltada para ${targetRole}${targetCompany}.`
         : job.tone === 'tecnico'
-          ? `Especialista alinhado(a) aos requisitos técnicos de ${targetRole}${targetCompany}.`
+          ? `Profissional alinhado(a) aos requisitos técnicos de ${targetRole}${targetCompany}.`
           : job.tone === 'criativo'
             ? `Profissional orientado(a) a soluções e experiência do usuário para ${targetRole}${targetCompany}.`
             : `Foco direto na posição de ${targetRole}${targetCompany}.`;
@@ -1928,6 +1946,10 @@ function buildRoleAlignedSummary(
  * currículo original (por id); só os bullets podem vir reescritos.
  * Habilidades: só as que já existem no original, reordenadas.
  * O objetivo fica intacto (vem no spread de `content`).
+ * O resumo adaptado passa pela guarda de sentido e coerência (frases
+ * com fatos de outra área, empresa inventada ou métrica inventada
+ * saem; sem nada válido, volta o resumo original). Os bullets passam
+ * pela guarda de tópico (empresa inventada ou métrica inventada sai).
  */
 export function sanitizeAdaptedContent(
   content: ResumeContent,
@@ -1936,6 +1958,7 @@ export function sanitizeAdaptedContent(
     tailoredSkills?: string[];
     tailoredExperiences?: ResumeContent['experiences'];
   },
+  job?: Pick<JobInput, 'title' | 'company' | 'description'>,
 ): ResumeContent {
   const normalizeSkill = (s: string) =>
     s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -1955,6 +1978,7 @@ export function sanitizeAdaptedContent(
   // Base normalizada para o casamento por id/índice: se o currículo base
   // veio com empresas juntadas, o casamento não pode herdar a junção.
   const baseExperiences = normalizeExperiences(content.experiences ?? []);
+  const jobPhrases = job ? [job.title, job.company].filter(Boolean) : [];
   const mappedExperiences = (adapted.tailoredExperiences ?? []).map(
     (exp, idx) => {
       const original =
@@ -1968,7 +1992,9 @@ export function sanitizeAdaptedContent(
         startDate: original?.startDate ?? exp.startDate ?? '',
         endDate: original?.endDate ?? exp.endDate ?? '',
         current: Boolean(original?.current ?? exp.current),
-        bullets: exp.bullets ?? [],
+        bullets: (exp.bullets ?? []).filter((b) =>
+          isBulletGrounded(b, content, jobPhrases),
+        ),
       };
     },
   );
@@ -1977,11 +2003,67 @@ export function sanitizeAdaptedContent(
   const verifiedExperiences = normalizeExperiences(
     mappedExperiences.length > 0 ? mappedExperiences : baseExperiences,
   );
+  // Resumo adaptado: guarda de sentido e coerência. Sem frase válida,
+  // volta o resumo original — nunca um resumo inventado.
+  let summary = content.summary;
+  if (adapted.tailoredSummary?.trim()) {
+    const guarded = sanitizeGeneratedText({
+      original: `${content.summary} ${content.objective}`.trim(),
+      generated: adapted.tailoredSummary,
+      goalText: job?.title ?? '',
+      content,
+      allowedPhrases: jobPhrases,
+    });
+    if (guarded.text.trim()) summary = guarded.text;
+  }
   return {
     ...content,
-    summary: adapted.tailoredSummary ?? content.summary,
+    summary,
     skills: tailoredSkills,
     experiences: verifiedExperiences,
+  };
+}
+
+/**
+ * Limpa o resto da saída do Adaptar (Gemini): matchedKeywords só com
+ * termos que de fato existem no currículo (o resto é "ainda não
+ * demonstrado", não "já tem"); changesSummary e interviewTips sem
+ * empresa inventada nem métrica inventada.
+ */
+export function sanitizeAdaptedOutput(
+  content: ResumeContent,
+  adapted: {
+    tailoredSummary?: string;
+    tailoredSkills?: string[];
+    tailoredExperiences?: ResumeContent['experiences'];
+    matchedKeywords?: string[];
+    changesSummary?: string[];
+    interviewTips?: string[];
+  },
+  job: Pick<JobInput, 'title' | 'company' | 'description'>,
+): {
+  tailoredContent: ResumeContent;
+  matchedKeywords: string[];
+  changesSummary: string[];
+  interviewTips: string[];
+} {
+  const tailoredContent = sanitizeAdaptedContent(content, adapted, job);
+  const resumeText = normalizeText(flattenResumeText(content));
+  const allowedText = [flattenResumeForMatch(content), job.title, job.company].join(' ');
+  const cleanList = (items: string[] | undefined): string[] =>
+    (items ?? []).filter(
+      (item) =>
+        item.trim() &&
+        !mentionsUnknownCompany(item, allowedText) &&
+        !mentionsUnknownMetric(item, flattenResumeForMatch(content)),
+    );
+  return {
+    tailoredContent,
+    matchedKeywords: (adapted.matchedKeywords ?? []).filter((kw) =>
+      termMatchesText(kw, resumeText),
+    ),
+    changesSummary: cleanList(adapted.changesSummary),
+    interviewTips: cleanList(adapted.interviewTips),
   };
 }
 
@@ -2111,7 +2193,9 @@ export function adaptResumeLocally(
       ? `Prepare exemplos reais (situação, ação e resultado numérico) envolvendo ${topMatched.slice(0, 3).join(', ')}.`
       : 'Traga 2 ou 3 casos reais de disciplina, pontualidade e trabalho em equipe das suas experiências anteriores.',
     missingKeywords.length > 0
-      ? `A vaga valoriza ${missingKeywords.slice(0, 3).join(', ')}; demonstre disposição prática para aprender rapidamente e seguir padrões operacionais.`
+      ? hasDescription
+        ? `A vaga valoriza ${missingKeywords.slice(0, 3).join(', ')}; demonstre disposição prática para aprender rapidamente e seguir padrões operacionais.`
+        : `Requisitos típicos para o cargo incluem ${missingKeywords.slice(0, 3).join(', ')}; demonstre disposição prática para aprender rapidamente e seguir padrões operacionais.`
       : 'Você cobre os principais requisitos citados; foque em demonstrar comprometimento e entrega prática.',
     `Pesquise como atua ${job.company.trim() ? `a empresa ${job.company.trim()}` : 'a empresa'} e conecte sua rotina e agilidade com a demanda da área.`,
   ];
@@ -2165,15 +2249,32 @@ function lowerFirst(value: string): string {
  * no texto original são puladas. Nada aqui inventa empresas, cargos,
  * habilidades ou cursos.
  */
+/**
+ * Frases de fatos reais do currículo para expandir um texto — SÓ com
+ * fatos diretamente relevantes e coerentes com o objetivo declarado
+ * (mesma área, mesmo nível). Fato de outra área sem relação não entra;
+ * afirmação de senioridade não entra para objetivo de entrada. As
+ * frases lêem como continuação do que o candidato escreveu.
+ */
 function buildFactSentences(
   content: ResumeContent,
   originalText: string,
+  goalText: string,
 ): string[] {
   const sentences: string[] = [];
   const experiences = (content.experiences ?? []).filter(
     (e) => e.role?.trim() || e.company?.trim(),
   );
-  const first = experiences[0];
+  // Só experiências coerentes com o objetivo: a relevância é julgada
+  // com cargo + empresa + tarefas juntos (as tarefas desambiguam o
+  // cargo — "Assistente técnico" de suporte é TI; de outra área, não).
+  const relevantExps = experiences.filter((e) =>
+    isFactRelevantToGoal(
+      `${e.role ?? ''} ${e.company ?? ''} ${(e.bullets ?? []).join(' ')}`,
+      goalText,
+    ),
+  );
+  const first = relevantExps[0];
   if (first) {
     const role = first.role?.trim() ?? '';
     const company = first.company?.trim() ?? '';
@@ -2189,8 +2290,8 @@ function buildFactSentences(
         sentences.push(`Tenho experiência na ${company}.`);
       }
     }
-    // Outras experiências (até 2) numa só frase.
-    const others = experiences.slice(1, 3).filter((e) => {
+    // Outras experiências relevantes (até 2) numa só frase.
+    const others = relevantExps.slice(1, 3).filter((e) => {
       const c = e.company?.trim() ?? '';
       const r = e.role?.trim() ?? '';
       if (c && mentions(originalText, c)) return false;
@@ -2205,12 +2306,25 @@ function buildFactSentences(
       });
       sentences.push(`Também atuei ${parts.join(' e ')}.`);
     }
-    // Tarefas da experiência mais recente (até 3), como frase.
-    const bullets = (first.bullets ?? []).filter(Boolean).slice(0, 3);
+    // Tarefas da experiência mais recente (até 3), só as coerentes
+    // com o objetivo — tarefa de outra área não entra. Cada tarefa é
+    // quebrada nos "e" internos ("atendimento e caixa" vira duas
+    // tarefas) para a frase ler com vírgulas, não com "e ... e ... e".
+    const bullets = (first.bullets ?? [])
+      .filter(Boolean)
+      .filter((b) => isFactRelevantToGoal(b, goalText))
+      .slice(0, 3);
     if (bullets.length > 0 && !(company && mentions(originalText, company))) {
-      const tasks = bullets.map((b) =>
-        lowerFirst(b.replace(/[.;]$/, '').trim()),
-      );
+      const tasks = bullets
+        .flatMap((b) =>
+          b
+            .replace(/[.;]$/, '')
+            .trim()
+            .split(/\s+e\s+/i)
+            .map((part) => lowerFirst(part.trim())),
+        )
+        .filter(Boolean)
+        .slice(0, 4);
       const joined =
         tasks.length === 1
           ? tasks[0]
@@ -2220,7 +2334,11 @@ function buildFactSentences(
       sentences.push(`Atuei com ${joined}.`);
     }
   }
-  const skills = (content.skills ?? []).filter(Boolean).slice(0, 3);
+  // Habilidades: só as coerentes com o objetivo (até 3).
+  const skills = (content.skills ?? [])
+    .filter(Boolean)
+    .filter((s) => isFactRelevantToGoal(s, goalText))
+    .slice(0, 3);
   if (skills.length > 0 && !mentions(originalText, skills[0])) {
     const joined =
       skills.length === 1
@@ -2230,7 +2348,12 @@ function buildFactSentences(
           : `${skills.slice(0, -1).join(', ')} e ${skills[skills.length - 1]}`;
     sentences.push(`Minhas principais habilidades incluem ${joined}.`);
   }
-  const edu = (content.education ?? []).find((e) => e.degree?.trim());
+  // Formação: só se for coerente com o objetivo.
+  const edu = (content.education ?? []).find(
+    (e) =>
+      e.degree?.trim() &&
+      isFactRelevantToGoal(`${e.degree} ${e.institution ?? ''}`, goalText),
+  );
   if (edu) {
     const degree = edu.degree.trim();
     const institution = edu.institution?.trim() ?? '';
@@ -2238,24 +2361,30 @@ function buildFactSentences(
     const covered =
       mentions(originalText, degree) ||
       (institution ? mentions(originalText, institution) : false);
-    if (!covered) {
+    // "Curso de Excel" quando Excel já entrou nas habilidades: a
+    // formação não acrescenta nada — pular evita repetir a ideia.
+    const degreeCore = degree.replace(/^curso\s+de\s+/i, '').trim();
+    const alreadyInSkills = skills.some(
+      (s) => mentions(degreeCore, s) || mentions(s, degreeCore),
+    );
+    if (!covered && !alreadyInSkills) {
       if (/cursando|em curso|atual/i.test(period)) {
         sentences.push(
           institution
-            ? `Curso ${degree} na ${institution}.`
-            : `Estou cursando ${degree}.`,
+            ? `Curso ${degreeCore} na ${institution}.`
+            : `Estou cursando ${degreeCore}.`,
         );
       } else if (/conclu/i.test(period)) {
         sentences.push(
           institution
-            ? `Concluí ${degree} na ${institution}.`
-            : `Concluí ${degree}.`,
+            ? `Concluí ${degreeCore} na ${institution}.`
+            : `Concluí ${degreeCore}.`,
         );
       } else {
         sentences.push(
           institution
-            ? `Tenho formação em ${degree} na ${institution}.`
-            : `Tenho formação em ${degree}.`,
+            ? `Tenho formação em ${degreeCore} na ${institution}.`
+            : `Tenho formação em ${degreeCore}.`,
         );
       }
     }
@@ -2265,34 +2394,47 @@ function buildFactSentences(
 
 /**
  * Expande um texto até o mínimo do tamanho escolhido, usando só fatos
- * reais do currículo. Se não houver dados suficientes, expande até
- * onde os dados permitirem (e avisa na nota). O teto do tamanho
- * continua valendo (corte por frases inteiras).
+ * reais do currículo DIRETAMENTE relevantes e coerentes com o objetivo
+ * declarado (ver buildFactSentences). Sem fato coerente, não expande —
+ * e avisa na nota em vez de forçar. O teto do tamanho continua
+ * valendo (corte por frases inteiras).
  */
 function expandToLength(
   text: string,
   length: TextLength | undefined,
   content: ResumeContent | undefined,
+  goalText: string,
 ): {
   text: string;
   expanded: boolean;
   reachedMin: boolean;
   hasFacts: boolean;
+  relevantFacts: number;
+  addedSentences: string[];
 } {
   const meta = length ? getTextLengthMeta(length) : undefined;
   const minWords = meta?.minWords ?? 0;
   const words = countWords(text);
+  const hasFacts = Boolean(
+    content &&
+      ((content.experiences ?? []).length > 0 ||
+        (content.skills ?? []).length > 0 ||
+        (content.education ?? []).length > 0),
+  );
+  const none = {
+    text,
+    expanded: false,
+    reachedMin: words >= minWords,
+    hasFacts,
+    relevantFacts: 0,
+    addedSentences: [] as string[],
+  };
   if (!meta || minWords === 0 || words >= minWords || !content) {
-    return {
-      text,
-      expanded: false,
-      reachedMin: words >= minWords,
-      hasFacts: false,
-    };
+    return none;
   }
-  const sentences = buildFactSentences(content, text);
+  const sentences = buildFactSentences(content, text, goalText);
   if (sentences.length === 0) {
-    return { text, expanded: false, reachedMin: false, hasFacts: false };
+    return none;
   }
   let expanded = text;
   // Fecha a frase original com ponto antes de acrescentar as frases de
@@ -2307,11 +2449,94 @@ function expandToLength(
   // Aqui `length` é garantido: sem tamanho, a função já retornou no
   // início (meta indefinido). O `!` é só para o TypeScript enxergar.
   const { text: sized } = trimTextToLength(expanded, length!);
+  // Frases acrescentadas que sobreviveram ao teto do tamanho.
+  const originalNorm = text.replace(/\s+/g, ' ').trim();
+  const addedSentences = splitSentences(sized).filter(
+    (s) => !originalNorm.includes(s.replace(/\s+/g, ' ').trim()),
+  );
   return {
     text: sized,
     expanded: used > 0,
     reachedMin: countWords(sized) >= minWords,
     hasFacts: true,
+    relevantFacts: sentences.length,
+    addedSentences,
+  };
+}
+
+/**
+ * Expansão explícita com dados do currículo ("Expandir com meus dados").
+ * NÃO se aplica ao objetivo (ele é só o que o candidato declarou) nem
+ * aos tópicos (completar um tópico inventaria realizações). Para o
+ * resumo, devolve o texto expandido e as frases que serão acrescentadas,
+ * para a tela mostrar antes e só aplicar se ele confirmar.
+ */
+export function expandSectionWithFacts(
+  section: ImproveSection,
+  text: string,
+  length: TextLength | undefined,
+  content: ResumeContent | undefined,
+): {
+  expandedText: string;
+  addedSentences: string[];
+  canExpand: boolean;
+  notes: string;
+} {
+  const trimmed = (text || '').trim();
+  if (section === 'objective') {
+    return {
+      expandedText: trimmed,
+      addedSentences: [],
+      canExpand: false,
+      notes:
+        'A expansão com dados do currículo não se aplica ao objetivo — ele é só o que você declarou que quer. Use "Melhorar com IA", que só acrescenta o que for ligado ao seu objetivo.',
+    };
+  }
+  if (section === 'bullets') {
+    return {
+      expandedText: trimmed,
+      addedSentences: [],
+      canExpand: false,
+      notes: 'Tópicos não são expandidos: completar um tópico inventaria realizações.',
+    };
+  }
+  if (!trimmed) {
+    return {
+      expandedText: '',
+      addedSentences: [],
+      canExpand: false,
+      notes:
+        'Escreva primeiro o resumo — a expansão só usa o que você já escreveu, sem inventar.',
+    };
+  }
+  if (!content) {
+    return {
+      expandedText: trimmed,
+      addedSentences: [],
+      canExpand: false,
+      notes: 'Sem currículo carregado para expandir.',
+    };
+  }
+  const expanded = expandToLength(
+    trimmed,
+    length,
+    content,
+    goalTextForContent(content),
+  );
+  if (expanded.addedSentences.length === 0) {
+    return {
+      expandedText: trimmed,
+      addedSentences: [],
+      canExpand: false,
+      notes:
+        'Não há no currículo fatos ligados ao seu objetivo para acrescentar — escreva mais sobre você.',
+    };
+  }
+  return {
+    expandedText: expanded.text,
+    addedSentences: expanded.addedSentences,
+    canExpand: true,
+    notes: `Acrescenta ${expanded.addedSentences.length} frase(s) com fatos do seu currículo ligados ao seu objetivo.`,
   };
 }
 
@@ -2344,19 +2569,23 @@ export function improveSectionLocally(
     // Objetivo é o que o candidato DECLAROU que quer: só clareza e
     // tamanho. Nada de sufixo de resultados nem de mudança de área,
     // cargo ou nível — e nada inventado. Quando está abaixo do mínimo
-    // do tamanho, completa com fatos reais do currículo.
+    // do tamanho, completa SÓ com fatos diretamente ligados ao objetivo
+    // declarado (mesma área, mesmo nível); sem fato coerente, fica
+    // curto e avisa honestamente em vez de forçar.
     const cleaned = trimmed.replace(/\s+/g, ' ');
-    const expanded = expandToLength(cleaned, length, content);
+    const expanded = expandToLength(cleaned, length, content, cleaned);
     const { text: sized, trimmed: wasTrimmed } = length
       ? trimTextToLength(expanded.text, length)
       : { text: expanded.text, trimmed: false };
     const meta = length ? getTextLengthMeta(length) : undefined;
     const expandNote = expanded.expanded
-      ? ` Expandido com suas experiências reais para o tamanho ${meta?.label.toLowerCase()} (${countWords(sized)} palavras).`
+      ? ` Expandido com experiências e habilidades ligadas ao seu objetivo (${countWords(sized)} palavras).`
       : '';
     const shortNote =
       meta && meta.minWords > 0 && !expanded.reachedMin
-        ? ` Não chegou a ${meta.minWords} palavras — faltam dados no currículo para expandir mais.`
+        ? expanded.relevantFacts === 0
+          ? ` Ficou com ${countWords(sized)} palavras: nenhuma experiência ou habilidade do currículo tem relação direta com este objetivo — escreva mais sobre o que você quer.`
+          : ` Não chegou a ${meta.minWords} palavras — as experiências ligadas ao seu objetivo não bastaram para completar o tamanho.`
         : '';
     return {
       improvedText: sized,
@@ -2366,25 +2595,24 @@ export function improveSectionLocally(
   }
 
   if (section === 'summary') {
-    // Resumo cresce com fatos reais do currículo (experiências,
-    // habilidades, formação); sem dados suficientes, fica no tamanho
-    // possível — sem frase genérica de preenchimento.
+    // Resumo: só reescreve o que o candidato já escreveu, com mais
+    // clareza e fluidez — NUNCA acrescenta fatos sozinho. Se estiver
+    // abaixo do mínimo do tamanho, avisa e deixa curto; quem quiser
+    // completar usa "Expandir com meus dados" (opção explícita, com
+    // prévia do que será acrescentado).
     const cleaned = trimmed.replace(/\s+/g, ' ');
-    const expanded = expandToLength(cleaned, length, content);
     const { text: sized, trimmed: wasTrimmed } = length
-      ? trimTextToLength(expanded.text, length)
-      : { text: expanded.text, trimmed: false };
+      ? trimTextToLength(cleaned, length)
+      : { text: cleaned, trimmed: false };
     const meta = length ? getTextLengthMeta(length) : undefined;
-    const expandNote = expanded.expanded
-      ? ` Expandido com suas experiências reais para o tamanho ${meta?.label.toLowerCase()} (${countWords(sized)} palavras).`
-      : '';
+    const words = countWords(sized);
     const shortNote =
-      meta && meta.minWords > 0 && !expanded.reachedMin
-        ? ` Não chegou a ${meta.minWords} palavras — faltam dados no currículo para expandir mais.`
+      meta && meta.minWords > 0 && words < meta.minWords
+        ? ` Seu resumo tem ${words} palavras — abaixo do ${meta.label.toLowerCase()} (${meta.hint}). Escreva mais sobre você, ou toque em "Expandir com meus dados".`
         : '';
     return {
       improvedText: sized,
-      notes: `Clareza e fluidez aprimoradas no resumo.${expandNote}${shortNote}${wasTrimmed ? ' Encurtado para caber no tamanho escolhido.' : ''}${focusNote}${lengthNote}`,
+      notes: `Clareza e fluidez aprimoradas no resumo.${shortNote}${wasTrimmed ? ' Encurtado para caber no tamanho escolhido.' : ''}${focusNote}${lengthNote}`,
       engine: 'local',
     };
   }
@@ -2468,11 +2696,19 @@ export function generateCoverLetterLocally(
     ? `Minha trajetória combina atuação prática em ${skillsPhrase} com foco constante em resultados reais para o usuário e para o negócio.`
     : 'Minha trajetória é marcada por foco constante em resultados reais para o usuário e para o negócio.';
 
+  // Fechamento ancorado em fatos reais (experiência mais recente +
+  // habilidades do currículo): sem frase genérica vazia sobre "facilidade
+  // em trabalhar em equipe" ou "aprender rápido" — o que vale é o que
+  // ele de fato já fez.
+  const closing = recentExp
+    ? `Acredito que essa bagagem — especialmente como ${recentExp.role}${recentExp.company ? ` na ${recentExp.company}` : ''}${skillsPhrase ? `, com prática em ${skillsPhrase}` : ''} — dialoga diretamente com os desafios descritos para ${role} na ${company}.`
+    : `Acredito que essa bagagem dialoga diretamente com os desafios descritos para ${role} na ${company}.`;
+
   const body = `${opening}
 
 ${trajectory}${highlightExp ? ` ${highlightExp}` : ''}
 
-Acredito que essa bagagem dialoga diretamente com os desafios descritos para ${role} na ${company}, especialmente pela facilidade em trabalhar em equipe, aprender rápido e transformar demandas complexas em entregas claras.
+${closing}
 
 Fico à disposição para conversarmos em uma entrevista sobre como posso contribuir desde as primeiras semanas.
 

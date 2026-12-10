@@ -52,6 +52,7 @@ import {
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { ScoreRing } from '../components/ui/ScoreRing';
+import { expandSectionWithFacts } from '@shared/localEngine';
 import { analyzeResume, improveResumeSection } from '../services/api';
 
 interface ResumePageProps {
@@ -215,6 +216,11 @@ export function ResumePage({
   const [skillInput, setSkillInput] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [improvingKey, setImprovingKey] = useState<string | null>(null);
+  /** Prévia da expansão explícita do resumo ("Expandir com meus dados"). */
+  const [expandPreview, setExpandPreview] = useState<{
+    text: string;
+    added: string[];
+  } | null>(null);
   const [editingContact, setEditingContact] = useState(false);
   // Confirmação do botão "Aplicar" (hora do último clique) e contador
   // que força a prévia a remontar o papel com os valores atuais.
@@ -368,7 +374,13 @@ export function ResumePage({
         ...prev,
         content: { ...prev.content, objective: res.improvedText },
       }));
-      onNotify('success', 'Objetivo aprimorado.', {
+      const objectiveWords = countWords(res.improvedText);
+      const objectiveMeta = getTextLengthMeta(length);
+      const objectiveShortWarning =
+        objectiveMeta.minWords > 0 && objectiveWords < objectiveMeta.minWords
+          ? ` Seu objetivo tem ${objectiveWords} palavras — abaixo do ${objectiveMeta.label} (${objectiveMeta.hint}).`
+          : '';
+      onNotify('success', `Objetivo aprimorado.${objectiveShortWarning}`, {
         label: 'Desfazer',
         onUndo: () => {
           onUpdateResume((prev) => ({
@@ -415,7 +427,13 @@ export function ResumePage({
         ...prev,
         content: { ...prev.content, summary: res.improvedText },
       }));
-      onNotify('success', 'Resumo profissional aprimorado.', {
+      const summaryWords = countWords(res.improvedText);
+      const summaryMeta = getTextLengthMeta(length);
+      const summaryShortWarning =
+        summaryMeta.minWords > 0 && summaryWords < summaryMeta.minWords
+          ? ` Seu resumo tem ${summaryWords} palavras — abaixo do ${summaryMeta.label} (${summaryMeta.hint}). Use "Expandir com meus dados" para completar com o seu currículo.`
+          : '';
+      onNotify('success', `Resumo profissional aprimorado.${summaryShortWarning}`, {
         label: 'Desfazer',
         onUndo: () => {
           onUpdateResume((prev) => ({
@@ -432,6 +450,53 @@ export function ResumePage({
     } finally {
       setImprovingKey(null);
     }
+  };
+
+  /**
+   * Expansão explícita do resumo ("Expandir com meus dados"): o
+   * "Melhorar com IA" nunca acrescenta fatos sozinho — aqui o usuário
+   * vê ANTES o que será acrescentado (só fatos do currículo dele,
+   * ligados ao objetivo) e só aplica se confirmar.
+   */
+  const handleExpandSummary = () => {
+    if (!content.summary.trim()) {
+      onNotify(
+        'info',
+        'Escreva primeiro o seu resumo — a expansão só usa o que você já escreveu, sem inventar.',
+      );
+      return;
+    }
+    const result = expandSectionWithFacts(
+      'summary',
+      content.summary,
+      textLengthOf('summary'),
+      content,
+    );
+    if (!result.canExpand) {
+      onNotify('info', result.notes);
+      return;
+    }
+    setExpandPreview({ text: result.expandedText, added: result.addedSentences });
+  };
+
+  const applyExpandSummary = () => {
+    if (!expandPreview) return;
+    const previousSummary = content.summary;
+    const nextSummary = expandPreview.text;
+    onUpdateResume((prev) => ({
+      ...prev,
+      content: { ...prev.content, summary: nextSummary },
+    }));
+    setExpandPreview(null);
+    onNotify('success', 'Resumo expandido com dados do seu currículo.', {
+      label: 'Desfazer',
+      onUndo: () => {
+        onUpdateResume((prev) => ({
+          ...prev,
+          content: { ...prev.content, summary: previousSummary },
+        }));
+      },
+    });
   };
 
   const handleImproveBullets = async (expId: string) => {
@@ -923,6 +988,10 @@ export function ResumePage({
             <span className="mt-1 block text-[11px] text-muted">
               Aparece no topo do currículo, antes do resumo.
             </span>
+            <p className="mt-1 text-[11px] font-medium text-ink">
+              Aqui vai o que você QUER: o cargo e a área que você está
+              buscando. Não é o que você já fez — é o que você quer fazer.
+            </p>
             <textarea
               rows={2}
               value={content.objective}
@@ -932,7 +1001,7 @@ export function ResumePage({
                   content: { ...prev.content, objective: e.target.value },
                 }))
               }
-              placeholder="Ex.: Em busca de oportunidade de estágio na área de TI."
+              placeholder="Ex.: Atuar como Auxiliar Administrativo"
               className="field-input mt-3 resize-y leading-relaxed"
             />
             <div className="mt-2.5">
@@ -958,8 +1027,9 @@ export function ResumePage({
               length={textLengthOf('objective')}
             />
             <p className="mt-2 text-[11px] text-muted">
-              Use as suas palavras: a IA nunca reescreve o seu objetivo para
-              outra área — ele é o que você declarou que quer.
+              Use as suas palavras: a IA só acrescenta experiências e
+              habilidades ligadas ao que você declarou — nada de outra área,
+              nada que suba o seu nível.
             </p>
           </section>
 
@@ -967,30 +1037,54 @@ export function ResumePage({
           <section className="editorial-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl text-ink">Resumo profissional</h2>
-              <button
-                type="button"
-                onClick={handleImproveSummary}
-                disabled={improvingKey === 'summary'}
-                className="btn-soft min-h-0 px-3 py-1.5 text-xs"
-              >
-                {improvingKey === 'summary' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                Melhorar com IA
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Expansão explícita: só aparece quando o resumo está
+                    abaixo do mínimo do tamanho escolhido. Mostra antes
+                    o que será acrescentado e só aplica se confirmar. */}
+                {content.summary.trim() &&
+                  countWords(content.summary) <
+                    getTextLengthMeta(textLengthOf('summary')).minWords && (
+                    <button
+                      type="button"
+                      onClick={handleExpandSummary}
+                      className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                      title="Ver o que o resumo pode ganhar com fatos do seu currículo — só aplica se você confirmar"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Expandir com meus dados
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={handleImproveSummary}
+                  disabled={improvingKey === 'summary'}
+                  className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                >
+                  {improvingKey === 'summary' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  Melhorar com IA
+                </button>
+              </div>
             </div>
+            <p className="mt-1 text-[11px] font-medium text-ink">
+              Aqui vai o que você JÁ SABE FAZER: sua experiência e suas
+              habilidades até hoje. Não é o que você quer — é o que você já
+              fez.
+            </p>
             <textarea
               rows={4}
               value={content.summary}
-              onChange={(e) =>
+              onChange={(e) => {
+                setExpandPreview(null);
                 onUpdateResume((prev) => ({
                   ...prev,
                   content: { ...prev.content, summary: e.target.value },
-                }))
-              }
-              placeholder="Escreva em 3 ou 4 linhas seu perfil, tempo de experiência, principais especialidades e impacto gerado..."
+                }));
+              }}
+              placeholder="Ex.: Profissional com 2 anos de experiência em atendimento ao cliente e organização de loja. Ágil, organizado e com facilidade para lidar com pessoas."
               className="field-input mt-3 resize-y leading-relaxed"
             />
             <div className="mt-2.5">
@@ -1015,6 +1109,40 @@ export function ResumePage({
               text={content.summary}
               length={textLengthOf('summary')}
             />
+            {/* Prévia da expansão explícita: o que será acrescentado,
+                antes de aplicar. */}
+            {expandPreview && (
+              <div className="mt-3 rounded-field border border-accent/40 bg-accent/5 p-3">
+                <p className="text-xs font-semibold text-ink">
+                  O que será acrescentado:
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink">
+                  {expandPreview.added.map((sentence, i) => (
+                    <li key={i}>{sentence}</li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] text-muted">
+                  Só fatos do seu currículo, ligados ao seu objetivo. Nada é
+                  aplicado sem você confirmar.
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={applyExpandSummary}
+                    className="btn-primary min-h-0 px-3 py-1.5 text-xs"
+                  >
+                    Aplicar expansão
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandPreview(null)}
+                    className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Experiências */}
@@ -1198,6 +1326,7 @@ export function ResumePage({
                           },
                         }))
                       }
+                      placeholder="Ex.: Atendimento a clientes e operação de caixa"
                       className="field-input resize-y text-xs leading-relaxed"
                     />
                     <WordCount

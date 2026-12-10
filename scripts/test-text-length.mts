@@ -4,6 +4,12 @@
  * - contagem de palavras e metas (curto até 40, médio 60–90, longo 100–120);
  * - improveSectionLocally('objective', ...) preserva a vaga declarada e
  *   respeita o tamanho, sem inventar qualificações;
+ * - a expansão do objetivo só usa fatos do currículo DIRETAMENTE
+ *   ligados ao objetivo declarado (mesma área e mesmo nível): fato de
+ *   outra área e cargo sênior para objetivo de entrada ficam de fora;
+ * - o resumo NUNCA é expandido sozinho pelo "Melhorar com IA" — fica
+ *   curto e avisa, indicando "Expandir com meus dados" (opção
+ *   explícita, só para o resumo, com prévia do que será acrescentado);
  * - curto gera texto menor que longo para o mesmo conteúdo (local, sem
  *   chave Gemini — o caminho honesto quando não há IA);
  * - resumo e tópicos também respeitam o tamanho;
@@ -11,7 +17,12 @@
  *
  * Uso: npx tsx scripts/test-text-length.mts
  */
-import { improveSectionLocally } from '../shared/localEngine.ts';
+import { expandSectionWithFacts, improveSectionLocally } from '../shared/localEngine.ts';
+import {
+  findGenericFillers,
+  qualityIssues,
+  sanitizeGeneratedText,
+} from '../shared/relevance.ts';
 import {
   countWords,
   getTextLengthMeta,
@@ -225,8 +236,8 @@ check(
   joaoObjectiveMedio.improvedText,
 );
 check(
-  'objetivo João Pedro diz que expandiu com dados reais',
-  joaoObjectiveMedio.notes.includes('Expandido com suas experiências reais'),
+  'objetivo João Pedro diz que expandiu com dados ligados ao objetivo',
+  joaoObjectiveMedio.notes.includes('ligadas ao seu objetivo'),
   joaoObjectiveMedio.notes,
 );
 
@@ -238,10 +249,24 @@ const joaoSummaryMedio = improveSectionLocally(
   JOAO,
 );
 const joaoSummaryWords = countWords(joaoSummaryMedio.improvedText);
+// O resumo NÃO é expandido sozinho: fica curto e avisa honestamente,
+// indicando a expansão explícita ("Expandir com meus dados").
 check(
-  'resumo João Pedro no Médio chega a 60–90 palavras',
-  joaoSummaryWords >= 60 && joaoSummaryWords <= 90,
-  `${joaoSummaryWords} palavras`,
+  'resumo João Pedro no Médio NÃO é expandido sozinho',
+  joaoSummaryWords < 60,
+  `${joaoSummaryWords} palavras: ${joaoSummaryMedio.improvedText}`,
+);
+check(
+  'resumo João Pedro não ganha empresas do currículo',
+  !joaoSummaryMedio.improvedText.includes('Subway') &&
+    !joaoSummaryMedio.improvedText.includes('Obento') &&
+    !joaoSummaryMedio.improvedText.includes('Aristech'),
+  joaoSummaryMedio.improvedText,
+);
+check(
+  'resumo João Pedro avisa e indica "Expandir com meus dados"',
+  joaoSummaryMedio.notes.includes('Expandir com meus dados'),
+  joaoSummaryMedio.notes,
 );
 check(
   'resumo João Pedro não inventa fatos',
@@ -302,8 +327,8 @@ check(
   `${countWords(sparseObjective.improvedText)} palavras`,
 );
 check(
-  'objetivo sem dados avisa que faltam dados',
-  sparseObjective.notes.includes('faltam dados no currículo'),
+  'objetivo sem dados avisa que faltam dados ligados ao objetivo',
+  sparseObjective.notes.includes('nenhuma experiência ou habilidade do currículo tem relação direta'),
   sparseObjective.notes,
 );
 check(
@@ -313,6 +338,276 @@ check(
 
 check("resumo vazio fica vazio", improveSectionLocally('summary', '').improvedText === '');
 check("tópicos vazios ficam vazios", improveSectionLocally('bullets', '').improvedText === '');
+
+// --- Guilherme: objetivo de estágio em TI só aceita fatos de TI ---
+const GUILHERME: ResumeContent = {
+  objective: 'Em busca de oportunidade de estágio na área de TI.',
+  summary: '',
+  experiences: [
+    {
+      role: 'Assistente de Operações e dados',
+      company: 'B4B Imports',
+      startDate: '2025',
+      endDate: 'Atual',
+      current: true,
+      location: 'Suzano, SP',
+      bullets: [
+        'Dashboards em Power BI e ERP Bling.',
+        'Anúncios em Mercado Livre, Magazine Luiza e Shopee.',
+      ],
+    },
+    {
+      role: 'Assistente técnico',
+      company: 'Sniper Segurança e Serviços',
+      startDate: 'Fev/2025',
+      endDate: 'Jul/2025',
+      current: false,
+      location: 'Suzano, SP',
+      bullets: ['Suporte a software e hardware.'],
+    },
+    {
+      role: 'Assistente administrativo',
+      company: 'Nadir',
+      startDate: 'Ago/2022',
+      endDate: 'Jul/2024',
+      current: false,
+      location: 'Suzano, SP',
+      bullets: ['Rotinas administrativas e atendimento interno.'],
+    },
+  ],
+  education: [
+    {
+      degree: 'Análise e Desenvolvimento de Sistemas',
+      institution: 'UMC',
+      period: '2024 - cursando',
+    },
+  ],
+  skills: ['Power BI', 'Excel', 'Suporte técnico'],
+  languages: [],
+  certifications: [],
+  sectionOrder: ['objective', 'summary', 'experiences', 'skills', 'education'],
+};
+
+const guiObjective = improveSectionLocally(
+  'objective',
+  GUILHERME.objective,
+  undefined,
+  'medio',
+  GUILHERME,
+);
+check(
+  'objetivo TI do Guilherme cita Sniper (suporte técnico)',
+  guiObjective.improvedText.includes('Sniper'),
+  guiObjective.improvedText,
+);
+check(
+  'objetivo TI do Guilherme cita B4B ou Power BI',
+  guiObjective.improvedText.includes('B4B') ||
+    guiObjective.improvedText.includes('Power BI'),
+  guiObjective.improvedText,
+);
+check(
+  'objetivo TI do Guilherme cita a faculdade (ADS/UMC)',
+  guiObjective.improvedText.includes('UMC') ||
+    guiObjective.improvedText.includes('Análise e Desenvolvimento de Sistemas'),
+  guiObjective.improvedText,
+);
+check(
+  'objetivo TI do Guilherme NÃO cita Nadir (área administrativa)',
+  !guiObjective.improvedText.includes('Nadir'),
+  guiObjective.improvedText,
+);
+
+// --- objetivo de TI com o currículo do João Pedro: nada de lanchonete ---
+const tiWithJoao = improveSectionLocally(
+  'objective',
+  'Em busca de oportunidade de estágio na área de TI.',
+  undefined,
+  'medio',
+  JOAO,
+);
+check(
+  'objetivo TI com currículo do João Pedro fica curto',
+  countWords(tiWithJoao.improvedText) < 60,
+  `${countWords(tiWithJoao.improvedText)} palavras: ${tiWithJoao.improvedText}`,
+);
+check(
+  'objetivo TI não traz Subway/Obento/Aristech',
+  !tiWithJoao.improvedText.includes('Subway') &&
+    !tiWithJoao.improvedText.includes('Obento') &&
+    !tiWithJoao.improvedText.includes('Aristech'),
+  tiWithJoao.improvedText,
+);
+check(
+  'objetivo TI não traz tarefas de cozinha/lanchonete',
+  !tiWithJoao.improvedText.toLowerCase().includes('lanche') &&
+    !tiWithJoao.improvedText.toLowerCase().includes('caixa') &&
+    !tiWithJoao.improvedText.toLowerCase().includes('salão'),
+  tiWithJoao.improvedText,
+);
+check(
+  'objetivo TI com currículo alheio avisa honestamente',
+  tiWithJoao.notes.includes('não bastaram') ||
+    tiWithJoao.notes.includes('nenhuma experiência'),
+  tiWithJoao.notes,
+);
+
+// --- cargo sênior não entra em objetivo de Jovem Aprendiz ---
+const JOAO_SENIOR: ResumeContent = {
+  ...JOAO,
+  experiences: [
+    {
+      role: 'Gerente de Loja',
+      company: 'Mercado Bom Preço',
+      startDate: 'Jan/2025',
+      endDate: 'Atual',
+      current: true,
+      location: 'Suzano, SP',
+      bullets: ['Liderança de equipe de 10 vendedores.', 'Gestão de metas e escala.'],
+    },
+    ...JOAO.experiences,
+  ],
+};
+const seniorObjective = improveSectionLocally(
+  'objective',
+  JOAO.objective,
+  undefined,
+  'medio',
+  JOAO_SENIOR,
+);
+check(
+  'objetivo Jovem Aprendiz não traz cargo sênior',
+  !seniorObjective.improvedText.includes('Gerente') &&
+    !seniorObjective.improvedText.includes('Mercado Bom Preço'),
+  seniorObjective.improvedText,
+);
+check(
+  'objetivo Jovem Aprendiz não afirma liderança/gestão',
+  !seniorObjective.improvedText.toLowerCase().includes('liderança') &&
+    !seniorObjective.improvedText.toLowerCase().includes('gestão de metas'),
+  seniorObjective.improvedText,
+);
+
+// --- expansão explícita: só resumo, com prévia, só fatos ligados ---
+const expandSummary = expandSectionWithFacts('summary', JOAO.summary, 'medio', JOAO);
+check(
+  'expandir resumo retorna frases acrescentadas',
+  expandSummary.canExpand && expandSummary.addedSentences.length > 0,
+  JSON.stringify(expandSummary.addedSentences),
+);
+check(
+  'expandir resumo só usa fatos reais do currículo',
+  expandSummary.addedSentences.every((s) =>
+    JOAO_FACTS.some((f) => s.toLowerCase().includes(f)),
+  ),
+  JSON.stringify(expandSummary.addedSentences),
+);
+check(
+  'expandir objetivo é recusado',
+  expandSectionWithFacts('objective', JOAO.objective, 'medio', JOAO).canExpand === false,
+);
+check(
+  'expandir tópicos é recusado',
+  expandSectionWithFacts('bullets', 'Atendimento ao cliente.', 'medio', JOAO).canExpand === false,
+);
+const expandTiJoao = expandSectionWithFacts('summary', JOAO.summary, 'medio', {
+  ...JOAO,
+  objective: 'Em busca de oportunidade de estágio na área de TI.',
+});
+check(
+  'expandir resumo para TI não traz fatos de lanchonete',
+  expandTiJoao.addedSentences.every(
+    (s) => !/subway|obento|aristech|lanche|salão/i.test(s),
+  ),
+  JSON.stringify(expandTiJoao.addedSentences),
+);
+
+// --- sem mistura de currículos ---
+const crossResume = improveSectionLocally(
+  'objective',
+  GUILHERME.objective,
+  undefined,
+  'medio',
+  JOAO,
+);
+check(
+  'objetivo do Guilherme com currículo do João não traz empresas do João',
+  !crossResume.improvedText.includes('Subway') &&
+    !crossResume.improvedText.includes('Obento') &&
+    !crossResume.improvedText.includes('Aristech') &&
+    !crossResume.improvedText.includes('Bianconi'),
+  crossResume.improvedText,
+);
+
+// --- guarda determinística (sanitizeGeneratedText) ---
+const guardTi = sanitizeGeneratedText({
+  original: 'Em busca de oportunidade de estágio na área de TI.',
+  generated:
+    'Em busca de oportunidade de estágio na área de TI. Tenho experiência como Atendente na Subway, com preparo de lanches. Também atuei com suporte técnico na Sniper.',
+  goalText: 'Em busca de oportunidade de estágio na área de TI.',
+  content: GUILHERME,
+});
+check(
+  'guarda descarta frase de outra área',
+  !guardTi.text.includes('Subway') && !guardTi.text.toLowerCase().includes('lanche'),
+  guardTi.text,
+);
+check(
+  'guarda mantém frase ligada ao objetivo',
+  guardTi.text.includes('Sniper'),
+  guardTi.text,
+);
+check('guarda conta o que removeu', guardTi.removed >= 1, `removed=${guardTi.removed}`);
+
+const guardInvented = sanitizeGeneratedText({
+  original: 'Em busca de oportunidade de estágio na área de TI.',
+  generated:
+    'Em busca de oportunidade de estágio na área de TI. Trabalhei na Google e aumentei as vendas em 40%.',
+  goalText: 'Em busca de oportunidade de estágio na área de TI.',
+  content: GUILHERME,
+});
+check(
+  'guarda descarta empresa inventada',
+  !guardInvented.text.includes('Google'),
+  guardInvented.text,
+);
+check(
+  'guarda descarta métrica inventada',
+  !guardInvented.text.includes('40%'),
+  guardInvented.text,
+);
+
+const guardDup = sanitizeGeneratedText({
+  original: 'Busco oportunidade como Jovem Aprendiz.',
+  generated:
+    'Busco oportunidade como Jovem Aprendiz. Tenho experiência como Atendente na Subway. Tenho experiência como Atendente na Subway.',
+  goalText: 'Busco oportunidade como Jovem Aprendiz.',
+  content: JOAO,
+});
+check(
+  'guarda remove frase repetida',
+  guardDup.text.split('Tenho experiência como Atendente na Subway').length - 1 === 1,
+  guardDup.text,
+);
+
+// --- qualidade: sem repetição, sem frase genérica vazia, com ponto final ---
+const joaoQuality = qualityIssues(joaoObjectiveMedio.improvedText);
+check(
+  'objetivo expandido do João não tem problema de qualidade',
+  joaoQuality.length === 0,
+  joaoQuality.join('; '),
+);
+check(
+  'objetivo expandido do João não tem frase genérica vazia',
+  findGenericFillers(joaoObjectiveMedio.improvedText).length === 0,
+  joaoObjectiveMedio.improvedText,
+);
+const guiQuality = qualityIssues(guiObjective.improvedText);
+check(
+  'objetivo TI do Guilherme não tem problema de qualidade',
+  guiQuality.length === 0,
+  guiQuality.join('; '),
+);
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);
 if (failed > 0) {

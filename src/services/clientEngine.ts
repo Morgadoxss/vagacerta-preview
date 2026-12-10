@@ -11,11 +11,16 @@ import {
   generateCoverLetterLocally,
   improveSectionLocally,
   parseResumeLocally,
-  sanitizeAdaptedContent,
+  sanitizeAdaptedOutput,
   scoreJobMatch,
 } from '@shared/localEngine';
 import { sanitizeParsedContact } from '@shared/contactUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
+import {
+  sanitizeAnalysisFeedback,
+  sanitizeGeneratedText,
+  sanitizeParsedAgainstSource,
+} from '@shared/relevance';
 import {
   buildInterviewGeminiPrompt,
   evaluateAnswerLocally,
@@ -269,7 +274,7 @@ export async function clientParseResume(
   });
 
   const now = Date.now();
-  return {
+  const built = {
     contact: sanitizeParsedContact(parsed.contact),
     content: {
       objective: parsed.content.objective ?? '',
@@ -309,6 +314,13 @@ export async function clientParseResume(
       })),
       sectionOrder: [...DEFAULT_SECTION_ORDER],
     },
+  };
+  // Guarda de origem: tudo que o modelo devolveu precisa constar no
+  // texto que o usuário enviou — habilidade, empresa, formação ou nome
+  // inventado sai aqui, antes de virar dado do currículo.
+  const cleaned = sanitizeParsedAgainstSource(built, rawText);
+  return {
+    ...cleaned,
     engine: 'gemini',
     model: aiSettings.model,
   };
@@ -388,11 +400,19 @@ export async function clientAnalyzeResume(
     apiKey,
     model: aiSettings.model,
     systemInstruction:
-      'Você é um consultor sênior de carreira e especialista em sistemas ATS no Brasil. Avalie o currículo de forma honesta, construtiva e prática em português do Brasil.',
+      'Você é um consultor sênior de carreira e especialista em sistemas ATS no Brasil. Avalie o currículo de forma honesta, construtiva e prática em português do Brasil. Baseie cada ponto forte e cada sugestão APENAS no conteúdo enviado: nunca afirme que o candidato tem ou não tem algo que não dá para verificar no currículo; em caso de dúvida, formule a sugestão como algo a conferir, sem afirmar. Escreva em português correto e natural, sem frases genéricas vazias e sem repetições.',
     prompt: `Analise o conteúdo de currículo abaixo (sem dados pessoais de contato) e devolva pontuação ATS, pontos fortes e sugestões acionáveis:\n\n${JSON.stringify(content)}`,
     schema,
   });
 
+  // Guarda: pontos fortes com métrica ou empresa que não estão no
+  // currículo saem; sugestões que dizem que falta algo que já está
+  // no currículo (contradição) saem.
+  const cleaned = sanitizeAnalysisFeedback(
+    result.strengths ?? [],
+    result.suggestions ?? [],
+    content,
+  );
   return {
     overallScore: Math.max(0, Math.min(100, result.overallScore)),
     subScores: {
@@ -400,8 +420,8 @@ export async function clientAnalyzeResume(
       structure: Math.max(0, Math.min(100, result.subScores.structure)),
       clarity: Math.max(0, Math.min(100, result.subScores.clarity)),
     },
-    strengths: result.strengths,
-    suggestions: result.suggestions.map((s, idx) => ({
+    strengths: cleaned.strengths,
+    suggestions: cleaned.suggestions.map((s, idx) => ({
       ...s,
       id: `sug-${Date.now()}-${idx}`,
     })),
@@ -495,7 +515,9 @@ REGRAS INVIOLÁVEIS:
 1. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade, empregos, empresas, cargos, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original. Se faltar dado para uma seção, deixe-a vazia — nunca crie uma persona (nunca transforme o candidato num estudante de 15 anos em busca do primeiro emprego, nunca mude o sobrenome dele).
 2. Mantenha o objetivo declarado do candidato EXATAMENTE como está — adaptar para outra vaga não muda o que ele quer. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}). Cada empresa continua sendo um item SEPARADO em tailoredExperiences, com seus próprios bullets — nunca junte duas empresas num item só nem coloque o nome de uma empresa dentro dos bullets de outra.
 3. Coloque em matchedKeywords os termos da vaga que já existem no currículo e em missingKeywords os requisitos da vaga que o candidato ainda não demonstrou (sem adicioná-los falsamente ao currículo). Em tailoredSkills, use SOMENTE habilidades que já existem no currículo original, apenas reordenadas.
-4. Escreva changesSummary e interviewTips sempre em português do Brasil.`,
+4. Escreva changesSummary e interviewTips sempre em português do Brasil.
+5. Coerência com a vaga e com o candidato: no resumo e nos bullets, só destaque requisitos da vaga que o candidato já demonstrou no currículo — nunca apresente um requisito da vaga como se fosse experiência dele, nunca suba o nível dele (não chame um aprendiz/estagiário de especialista nem afirme liderança que ele não tem) e nunca traga fatos de outra área sem relação com a vaga. Se o candidato não cobre um requisito, deixe em missingKeywords e não no texto.
+6. Qualidade do texto: português correto e natural, fraseado profissional, coerente do começo ao fim, sem repetição e sem frase genérica vazia.`,
     prompt: `VAGA ALVO:
 Cargo: ${job.title}
 Empresa: ${job.company}
@@ -518,18 +540,21 @@ ${JSON.stringify(content)}`,
   ).matchScore;
   const afterScore = Math.max(beforeScore, Math.min(100, result.afterScore));
 
+  // Defesa em profundidade contra invenção do modelo (ver
+  // sanitizeAdaptedOutput): cargos/empresas/datas do original; resumo e
+  // bullets sem fato de outra área, empresa inventada ou métrica
+  // inventada; matchedKeywords só com termos que existem no currículo.
+  const cleaned = sanitizeAdaptedOutput(content, result, job);
   return {
     job,
-    // Defesa em profundidade contra invenção do modelo (ver
-    // sanitizeAdaptedContent): cargos/empresas/datas do original.
-    tailoredContent: sanitizeAdaptedContent(content, result),
+    tailoredContent: cleaned.tailoredContent,
     beforeScore,
     afterScore,
     subScores: result.subScores,
-    matchedKeywords: result.matchedKeywords,
+    matchedKeywords: cleaned.matchedKeywords,
     missingKeywords: result.missingKeywords,
-    changesSummary: result.changesSummary,
-    interviewTips: result.interviewTips,
+    changesSummary: cleaned.changesSummary,
+    interviewTips: cleaned.interviewTips,
     engine: 'gemini',
     model: aiSettings.model,
   };
@@ -568,14 +593,18 @@ export async function clientImproveSection(
         : 'Tópicos de experiência';
   const objectiveRule =
     section === 'objective'
-      ? ' Preserve exatamente a área, o cargo e o nível declarados; melhore só a clareza. Nunca troque a vaga desejada nem acrescente qualificações, empresas ou experiências.'
+      ? ' Preserve exatamente a área, o cargo e o nível declarados; melhore só a clareza. Nunca troque a vaga desejada. Se precisar crescer o texto para o tamanho pedido, use SÓ os fatos do contexto abaixo que forem diretamente relacionados ao objetivo declarado (mesma área e mesmo nível, e que apoiem o que ele quer): ignore fatos de outras áreas sem relação e qualquer fato que sugira um nível acima do declarado. Se nenhum fato for coerente, devolva o texto no tamanho possível e avise na nota — nunca complete com dados sem relação.'
+      : '';
+  const noAddRule =
+    section !== 'objective'
+      ? ' Reescreva APENAS o texto original, com mais clareza e fluidez — não acrescente nenhuma informação nova (sem empresas, cargos, habilidades ou formação que não estejam no texto original). Se o texto for curto para o tamanho pedido, devolva-o no tamanho possível e avise na nota — nunca complete com outros dados.'
       : '';
   const sizeRule = length ? ` ${lengthGuidance(length)}` : '';
-  // Contexto do currículo: a IA só pode expandir com estes fatos reais.
-  // Sem ele, o modelo não teria de onde crescer o texto sem inventar.
-  const facts = content && section !== 'bullets' ? describeResumeFacts(content) : '';
+  // Contexto do currículo: só o objetivo recebe fatos (para a expansão
+  // com relevância). Resumo e tópicos nem devem crescer.
+  const facts = content && section === 'objective' ? describeResumeFacts(content) : '';
   const contextRule = facts
-    ? `\nContexto do currículo (fatos reais — use APENAS estes fatos se precisar expandir o texto para o tamanho pedido; não invente outros. Se não houver fatos suficientes, devolva no tamanho possível e diga isso na nota):\n${facts}`
+    ? `\nContexto do currículo (fatos reais — use APENAS os fatos diretamente relacionados ao objetivo declarado; ignore os demais. Se não houver fato coerente, devolva no tamanho possível e diga isso na nota):\n${facts}`
     : '';
   const res = await callBrowserGeminiJson<{
     improvedText: string;
@@ -584,11 +613,38 @@ export async function clientImproveSection(
     apiKey,
     model: aiSettings.model,
     systemInstruction:
-      'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos.',
-    prompt: `Seção: ${sectionLabel}\nInstrução: ${instruction}${objectiveRule}${sizeRule}${contextRule}\nTexto:\n${text}`,
+      'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos. Escreva em português correto e natural, com fraseado profissional e coerente do começo ao fim, sem repetição e sem frase genérica vazia.',
+    prompt: `Seção: ${sectionLabel}\nInstrução: ${instruction}${objectiveRule}${noAddRule}${sizeRule}${contextRule}\nTexto:\n${text}`,
     schema,
   });
-  return { ...res, engine: 'gemini', model: aiSettings.model };
+  // Guarda determinística: o modelo pode desobedecer o prompt — frases
+  // com fatos sem relação com o objetivo, empresa inventada ou métrica
+  // inventada saem aqui. Sem nada válido, cai para o gerador local
+  // (que só reescreve o que já estava escrito).
+  const goalText =
+    section === 'objective' ? text : content?.objective?.trim() || text;
+  const guarded = sanitizeGeneratedText({
+    original: text,
+    generated: res.improvedText,
+    goalText,
+    content,
+  });
+  if (!guarded.text.trim()) {
+    const local = improveSectionLocally(section, text, instruction, length, content);
+    return { ...local, engine: 'gemini', model: aiSettings.model };
+  }
+  const removedNote =
+    guarded.removed > 0
+      ? section === 'objective'
+        ? ' A IA tentou acrescentar informações sem relação com o seu objetivo — elas foram removidas.'
+        : ' A IA tentou acrescentar informações que não estavam no seu texto — elas foram removidas.'
+      : '';
+  return {
+    improvedText: guarded.text,
+    notes: `${res.notes}${removedNote}`,
+    engine: 'gemini',
+    model: aiSettings.model,
+  };
 }
 
 export async function clientGenerateLetter(
@@ -613,16 +669,30 @@ export async function clientGenerateLetter(
     apiKey,
     model: aiSettings.model,
     systemInstruction:
-      'Escreva uma carta de apresentação autêntica e concisa (3 a 4 parágrafos) conectando experiências reais do candidato à vaga. Assine com "[Seu Nome]".',
+      'Escreva uma carta de apresentação autêntica e concisa (3 a 4 parágrafos) conectando experiências reais do candidato à vaga. REGRAS INVIOLÁVEIS: use SÓ as experiências, habilidades e formação do currículo enviado e os dados da vaga (cargo e empresa). Nunca invente empresas, cargos, habilidades, números ou resultados. Cada frase sobre o candidato precisa ter base no currículo. Nunca suba o nível dele (não chame um aprendiz/estagiário de especialista nem afirme liderança que ele não tem). Escreva em português correto e natural, com fraseado profissional e coerente, sem repetições e sem frases genéricas vazias. Assine com "[Seu Nome]".',
     prompt: `Idioma: ${job.language}. Tom: ${tone}. Cargo: ${job.title}. Empresa: ${job.company}.\nVaga: ${job.description.slice(0, 6000)}\nExperiências/Habilidades: ${JSON.stringify({ summary: content.summary, experiences: content.experiences.slice(0, 3), skills: content.skills.slice(0, 12) })}`,
     schema,
   });
+  // Guarda: frases com fatos sem relação com a vaga, empresa inventada
+  // ou métrica inventada saem. Sem corpo válido, cai para a carta
+  // local (que só usa fatos reais do currículo).
+  const guarded = sanitizeGeneratedText({
+    original: `${content.summary} ${content.objective} ${job.description}`.trim(),
+    generated: res.body,
+    goalText: job.title,
+    content,
+    allowedPhrases: [job.title, job.company],
+  });
+  if (!guarded.text.trim()) {
+    const local = generateCoverLetterLocally(content, job, tone);
+    return { ...local, engine: 'gemini', model: aiSettings.model };
+  }
   return {
     jobTitle: job.title,
     company: job.company,
     tone,
     subject: res.subject,
-    body: res.body,
+    body: guarded.text,
     engine: 'gemini',
     model: aiSettings.model,
   };
