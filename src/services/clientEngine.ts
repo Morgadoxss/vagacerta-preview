@@ -54,6 +54,8 @@ import {
   GEMINI_QUOTA_MESSAGE,
   GeminiOverloadError,
   callWithGeminiResilience,
+  describeGeminiError,
+  isGeminiAuthError,
   isGeminiRetryableError,
   noticeForGeminiAttempt,
 } from '@shared/geminiResilience';
@@ -151,27 +153,43 @@ async function callBrowserGeminiJson<T>(args: {
 
 export async function clientTestGeminiKey(
   aiSettings: AiSettings,
-): Promise<{ valid: boolean; model: string }> {
+): Promise<{ valid: boolean; model: string; keySource: 'personal' }> {
   const apiKey = aiSettings.apiKey.trim();
   if (!apiKey) {
     throw new Error('Informe uma chave da API do Gemini para testar.');
   }
   // O teste também tenta de novo (e troca de modelo) quando o Google
   // está sobrecarregado — um 503 no teste não significa chave inválida.
-  const { modelUsed } = await callWithGeminiResilience(async (tryModel) => {
-    const ai = new GoogleGenAI({ apiKey });
-    const interaction = await ai.interactions.create({
-      model: tryModel,
-      input: 'Responda apenas com a palavra OK.',
-      store: false,
-      generation_config: { max_output_tokens: 512 },
-    });
-    if (!interaction.output_text && interaction.status !== 'completed') {
-      throw new Error('Não foi possível confirmar resposta do modelo Gemini.');
+  // Chave recusada aqui é sempre a pessoal (o teste direto no navegador
+  // só existe quando não há servidor — e sem servidor não há chave
+  // automática): a mensagem diz isso, em português.
+  let modelUsed: GeminiModelId;
+  try {
+    ({ modelUsed } = await callWithGeminiResilience(async (tryModel) => {
+      const ai = new GoogleGenAI({ apiKey });
+      const interaction = await ai.interactions.create({
+        model: tryModel,
+        input: 'Responda apenas com a palavra OK.',
+        store: false,
+        generation_config: { max_output_tokens: 512 },
+      });
+      if (!interaction.output_text && interaction.status !== 'completed') {
+        throw new Error('Não foi possível confirmar resposta do modelo Gemini.');
+      }
+      return interaction;
+    }, { model: aiSettings.model }));
+  } catch (error) {
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
     }
-    return interaction;
-  }, { model: aiSettings.model });
-  return { valid: true, model: modelUsed };
+    throw error;
+  }
+  return { valid: true, model: modelUsed, keySource: 'personal' };
 }
 
 export async function clientParseResume(
@@ -183,6 +201,7 @@ export async function clientParseResume(
   engine: 'gemini' | 'local';
   model?: string;
   notice?: string;
+  personalKeyInvalid?: boolean;
 }> {
   const apiKey = aiSettings.apiKey.trim();
   if (!apiKey) {
@@ -322,6 +341,17 @@ export async function clientParseResume(
     fellBack = res.fellBack;
     retries = res.retries;
   } catch (error) {
+    // Chave pessoal recusada no navegador direto (sem servidor por
+    // perto): o erro cru em inglês vira a mensagem em português que
+    // diz o que fazer — nunca trava com texto técnico.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
+    }
     if (isGeminiRetryableError(error)) {
       const local = parseResumeLocally(rawText);
       return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
@@ -471,6 +501,17 @@ export async function clientAnalyzeResume(
     fellBack = res.fellBack;
     retries = res.retries;
   } catch (error) {
+    // Chave pessoal recusada no navegador direto (sem servidor por
+    // perto): o erro cru em inglês vira a mensagem em português que
+    // diz o que fazer — nunca trava com texto técnico.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
+    }
     if (isGeminiRetryableError(error)) {
       const local = analyzeResumeLocally(content);
       return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
@@ -615,6 +656,17 @@ ${JSON.stringify(content)}`,
     fellBack = res.fellBack;
     retries = res.retries;
   } catch (error) {
+    // Chave pessoal recusada no navegador direto (sem servidor por
+    // perto): o erro cru em inglês vira a mensagem em português que
+    // diz o que fazer — nunca trava com texto técnico.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
+    }
     if (isGeminiRetryableError(error)) {
       const local = adaptResumeLocally(content, job);
       return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
@@ -664,6 +716,7 @@ export async function clientImproveSection(
   engine: 'gemini' | 'local';
   model?: string;
   notice?: string;
+  personalKeyInvalid?: boolean;
 }> {
   const apiKey = aiSettings.apiKey.trim();
   if (!apiKey) {
@@ -719,6 +772,17 @@ export async function clientImproveSection(
     fellBack = call.fellBack;
     retries = call.retries;
   } catch (error) {
+    // Chave pessoal recusada no navegador direto (sem servidor por
+    // perto): o erro cru em inglês vira a mensagem em português que
+    // diz o que fazer — nunca trava com texto técnico.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
+    }
     if (isGeminiRetryableError(error)) {
       const local = improveSectionLocally(section, text, instruction, length, content);
       return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
@@ -792,6 +856,17 @@ export async function clientGenerateLetter(
     fellBack = call.fellBack;
     retries = call.retries;
   } catch (error) {
+    // Chave pessoal recusada no navegador direto (sem servidor por
+    // perto): o erro cru em inglês vira a mensagem em português que
+    // diz o que fazer — nunca trava com texto técnico.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
+    }
     if (isGeminiRetryableError(error)) {
       const local = generateCoverLetterLocally(content, job, tone);
       return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
@@ -1142,6 +1217,16 @@ Responda APENAS com JSON array neste formato:
       (error instanceof Error && error.message === GEMINI_QUOTA_MESSAGE)
     ) {
       throw error;
+    }
+    // Chave pessoal recusada na busca via navegador: a nota da fonte
+    // mostra a mensagem em português com a ação certa, não a genérica.
+    if (isGeminiAuthError(error)) {
+      throw new Error(
+        describeGeminiError(error, {
+          keySource: 'personal',
+          serverKeyAvailable: false,
+        }).message,
+      );
     }
     throw new Error(GEMINI_GENERIC_MESSAGE);
   }

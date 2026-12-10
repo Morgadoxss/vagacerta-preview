@@ -99,6 +99,8 @@ export async function checkApiHealth(): Promise<{
 export async function testGeminiConnection(aiSettings: AiSettings): Promise<{
   valid: boolean;
   model: string;
+  /** Qual chave foi testada: a pessoal do campo ou a automática do site. */
+  keySource?: 'personal' | 'server';
 }> {
   if (await hasServerAi()) {
     return requestJson('/api/ai/test-key', {
@@ -135,6 +137,7 @@ export async function parseResumeText(
   engine: 'gemini' | 'local';
   model?: string;
   notice?: string;
+  personalKeyInvalid?: boolean;
 }> {
   if (await hasServerAi()) {
     return requestJson('/api/ai/parse-resume', {
@@ -188,6 +191,7 @@ export async function improveResumeSection(
   engine: 'gemini' | 'local';
   model?: string;
   notice?: string;
+  personalKeyInvalid?: boolean;
 }> {
   if (await hasServerAi()) {
     return requestJson('/api/ai/improve-section', {

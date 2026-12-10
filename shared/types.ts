@@ -206,6 +206,8 @@ export interface ResumeAnalysis {
   analyzedAt: string;
   /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
   notice?: string;
+  /** true quando a chave pessoal do usuário foi recusada e outra chave (ou o modo local) assumiu. */
+  personalKeyInvalid?: boolean;
 }
 
 export interface JobInput {
@@ -238,6 +240,8 @@ export interface AdaptedResumeResult {
   model?: string;
   /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
   notice?: string;
+  /** true quando a chave pessoal do usuário foi recusada e outra chave (ou o modo local) assumiu. */
+  personalKeyInvalid?: boolean;
 }
 
 export interface CoverLetter {
@@ -253,6 +257,8 @@ export interface CoverLetter {
   model?: string;
   /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
   notice?: string;
+  /** true quando a chave pessoal do usuário foi recusada e outra chave (ou o modo local) assumiu. */
+  personalKeyInvalid?: boolean;
 }
 
 export interface ApplicationRecord {

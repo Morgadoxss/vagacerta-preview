@@ -11,6 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { AiSettings, GeminiModelId } from '@shared/types';
+import {
+  removePersonalKeyLabel,
+  removePersonalKeyMessage,
+} from '@shared/geminiResilience';
 import { testGeminiConnection } from '../../services/api';
 
 interface AiConfigModalProps {
@@ -78,8 +82,16 @@ export function AiConfigModal({
       const res = await testGeminiConnection({ apiKey: apiKey.trim(), model });
       if (res.valid) {
         onSave({ apiKey: apiKey.trim(), model });
-        setStatusMessage(`Conexão confirmada com ${res.model}!`);
-        onNotify('success', `Gemini conectado (${res.model}).`);
+        // Com o campo vazio, o teste valida a chave automática do
+        // site — a confirmação diz isso, para ninguém achar que
+        // testou uma chave que nem digitou.
+        if (res.keySource === 'server') {
+          setStatusMessage(`Chave automática do site confirmada (${res.model}).`);
+          onNotify('success', 'Chave automática do Gemini confirmada.');
+        } else {
+          setStatusMessage(`Conexão confirmada com ${res.model}!`);
+          onNotify('success', `Gemini conectado (${res.model}).`);
+        }
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Falha ao testar chave.';
@@ -96,7 +108,9 @@ export function AiConfigModal({
       'success',
       apiKey.trim()
         ? 'Chave do Gemini salva no navegador.'
-        : 'Modo Local ativado (sem chave externa).',
+        : envKeyConfigured
+          ? 'Chave removida. O site continua usando a chave automática do Gemini.'
+          : 'Modo Local ativado (sem chave externa).',
     );
     onClose();
   };
@@ -104,7 +118,7 @@ export function AiConfigModal({
   const handleClearKey = () => {
     setApiKey('');
     onSave({ apiKey: '', model });
-    setStatusMessage('Chave removida do navegador. O app continuará usando o Modo Local.');
+    setStatusMessage(removePersonalKeyMessage(envKeyConfigured));
   };
 
   return (
@@ -240,7 +254,7 @@ export function AiConfigModal({
                 onClick={handleClearKey}
                 className="mt-1.5 text-xs font-medium text-danger hover:underline"
               >
-                Remover chave e voltar ao Modo Local
+                {removePersonalKeyLabel(envKeyConfigured)}
               </button>
             )}
           </div>

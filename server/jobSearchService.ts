@@ -12,8 +12,12 @@ import { resolveModel } from './geminiService.js';
 import {
   GEMINI_GENERIC_MESSAGE,
   GEMINI_QUOTA_MESSAGE,
+  GeminiAuthError,
   GeminiOverloadError,
+  attemptWithKeyFallback,
   callWithGeminiResilience,
+  isGeminiAuthError,
+  type GeminiKeySource,
 } from '../shared/geminiResilience.js';
 import { scoreJobMatch } from './localEngine.js';
 import {
@@ -880,12 +884,18 @@ Responda APENAS com um array JSON neste formato:
     ));
   } catch (error) {
     // Erro transitório já vem em português (GeminiOverloadError ou a
-    // mensagem de cota); qualquer outro erro vira mensagem genérica em
-    // português — a nota da fonte na tela nunca mostra texto cru.
+    // mensagem de cota); erro de autenticação passa direto para quem
+    // chamou decidir (tentar a chave automática / mensagem por chave)
+    // — nunca vira mensagem genérica aqui; qualquer outro erro vira
+    // mensagem genérica em português — a nota da fonte na tela nunca
+    // mostra texto cru em inglês.
     if (
       error instanceof GeminiOverloadError ||
       (error instanceof Error && error.message === GEMINI_QUOTA_MESSAGE)
     ) {
+      throw error;
+    }
+    if (error instanceof GeminiAuthError || isGeminiAuthError(error)) {
       throw error;
     }
     throw new Error(GEMINI_GENERIC_MESSAGE);
@@ -1011,6 +1021,8 @@ export async function searchAllExternalJobs({
   workMode = '',
   resumeContent,
   apiKey = '',
+  keySource = 'server',
+  fallbackApiKey,
   model,
   limit = 40,
 }: {
@@ -1019,6 +1031,10 @@ export async function searchAllExternalJobs({
   workMode?: ExternalJob['workMode'];
   resumeContent?: ResumeContent;
   apiKey?: string;
+  /** Origem da chave em `apiKey` (pessoal ou automática do servidor). */
+  keySource?: GeminiKeySource;
+  /** Chave automática do servidor, para tentar quando a pessoal falha. */
+  fallbackApiKey?: string;
   model?: GeminiModelId;
   /** Máximo de vagas por fonte (padrão 40; "Carregar mais" pede 100). */
   limit?: number;
@@ -1039,13 +1055,27 @@ export async function searchAllExternalJobs({
       searchEmpregosComJobs(cleanQuery, limit),
       // Sem termo digitado não há o que pesquisar via Google Search: o
       // feed vazio usa só as fontes públicas diretas (mais recentes).
+      // Chave pessoal recusada: tenta a automática do servidor antes
+      // de desistir; a nota da fonte mostra a mensagem certa para a
+      // chave que falhou (pessoal ou automática).
       apiKey && !isBrowse
-        ? searchIndeedAndCieeViaGemini(
-            apiKey,
-            resolveModel(model),
-            cleanQuery,
-            cleanLocation,
-          )
+        ? attemptWithKeyFallback({
+            primaryKey: apiKey,
+            primarySource: keySource,
+            fallbackKey: fallbackApiKey,
+            run: (key) =>
+              searchIndeedAndCieeViaGemini(
+                key,
+                resolveModel(model),
+                cleanQuery,
+                cleanLocation,
+              ),
+          })
+            .then((r) => r.value)
+            .catch((error: unknown) => {
+              if (error instanceof GeminiAuthError) throw new Error(error.message);
+              throw error;
+            })
         : Promise.resolve<ExternalJob[]>([]),
     ]);
 

@@ -50,6 +50,54 @@ export const GEMINI_RETRIED_NOTICE =
 export const GEMINI_MODEL_FALLBACK_NOTICE =
   'O modelo recomendado estava sobrecarregado — concluí com o modelo mais leve (Flash-Lite), sem mudar a sua escolha.';
 
+/** Origem da chave do Gemini que foi usada numa chamada. */
+export type GeminiKeySource = 'personal' | 'server';
+
+/** Chave pessoal recusada — e existe chave automática do site. */
+export const GEMINI_PERSONAL_KEY_INVALID_MESSAGE =
+  'Sua chave pessoal do Gemini foi recusada ou expirou. Toque na lixeira em "Configurar IA" para removê-la e usar a chave automática do site.';
+
+/** Chave pessoal recusada — e não há chave automática do site. */
+export const GEMINI_PERSONAL_KEY_INVALID_NO_SERVER_MESSAGE =
+  'Sua chave pessoal do Gemini foi recusada ou expirou. Remova-a em "Configurar IA" para continuar no Modo Local.';
+
+/** Chave automática do servidor recusada. */
+export const GEMINI_ENV_KEY_INVALID_MESSAGE =
+  'A chave automática do Gemini no servidor foi recusada ou expirou. O site continua no Modo Local — a chave do servidor precisa ser trocada nas configurações (Render).';
+
+/** Aviso quando a operação concluiu com a chave automática após a pessoal falhar. */
+export const GEMINI_PERSONAL_KEY_FALLBACK_NOTICE =
+  'Sua chave pessoal foi recusada ou expirou — estamos usando a chave automática do site. Se quiser, apague sua chave em "Configurar IA" ou cole uma nova.';
+
+/** Aviso quando a operação caiu no modo local porque a chave pessoal falhou e não há chave automática. */
+export const GEMINI_PERSONAL_KEY_LOCAL_NOTICE =
+  'Sua chave pessoal foi recusada ou expirou — completei com o modo local. Remova-a em "Configurar IA" para voltar a usar a IA do Google.';
+
+/** Aviso quando a operação caiu no modo local porque a chave automática falhou. */
+export const GEMINI_ENV_KEY_LOCAL_NOTICE =
+  'A chave automática do Gemini no servidor foi recusada — completei com o modo local. A chave do servidor precisa ser trocada nas configurações.';
+
+/** Aviso quando as duas chaves falharam e a operação caiu no modo local. */
+export const GEMINI_BOTH_KEYS_INVALID_NOTICE =
+  'Sua chave pessoal e a chave automática do site foram recusadas — completei com o modo local. Remova sua chave em "Configurar IA"; a chave do servidor também precisa ser trocada nas configurações.';
+
+/**
+ * Texto do botão/mensagem de remover a chave pessoal: com chave
+ * automática do site, remover a chave volta para ela (não para o
+ * Modo Local); sem chave automática, remover cai no Modo Local.
+ */
+export function removePersonalKeyMessage(envKeyConfigured: boolean): string {
+  return envKeyConfigured
+    ? 'Chave removida. O site continua usando a chave automática do Gemini.'
+    : 'Chave removida do navegador. O app continuará usando o Modo Local.';
+}
+
+export function removePersonalKeyLabel(envKeyConfigured: boolean): string {
+  return envKeyConfigured
+    ? 'Remover chave e usar a chave automática'
+    : 'Remover chave e voltar ao Modo Local';
+}
+
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message || '';
   if (typeof error === 'string') return error;
@@ -105,16 +153,56 @@ export function isGeminiAuthError(error: unknown): boolean {
 
 export type GeminiErrorKind = 'overload' | 'quota' | 'auth' | 'generic';
 
+/** Erro de autenticação com a origem da chave que falhou. */
+export class GeminiAuthError extends Error {
+  readonly code = 'GEMINI_AUTH_ERROR';
+  readonly keySource: GeminiKeySource;
+  constructor(keySource: GeminiKeySource, message: string) {
+    super(message);
+    this.name = 'GeminiAuthError';
+    this.keySource = keySource;
+  }
+}
+
 /**
  * Classifica um erro do Gemini e devolve a mensagem em português que o
  * usuário pode ver. O texto original (em inglês, com detalhes técnicos)
  * nunca volta para a tela.
+ *
+ * Para erro de autenticação, `keySource` diz qual chave falhou e a
+ * mensagem traz a ação certa: chave pessoal recusada manda remover a
+ * chave (e usar a automática, quando ela existe); chave do servidor
+ * recusada diz que o problema é no servidor. Sem `keySource`, mantém
+ * a mensagem genérica antiga ("Verifique em Configurar IA").
  */
-export function describeGeminiError(error: unknown): {
+export function describeGeminiError(
+  error: unknown,
+  options?: {
+    keySource?: GeminiKeySource;
+    /** false quando se sabe que não há chave automática do site. */
+    serverKeyAvailable?: boolean;
+  },
+): {
   code: GeminiErrorKind;
   message: string;
 } {
+  if (error instanceof GeminiAuthError) {
+    return { code: 'auth', message: error.message };
+  }
   if (isGeminiAuthError(error)) {
+    const source = options?.keySource;
+    if (source === 'personal') {
+      return {
+        code: 'auth',
+        message:
+          options?.serverKeyAvailable === false
+            ? GEMINI_PERSONAL_KEY_INVALID_NO_SERVER_MESSAGE
+            : GEMINI_PERSONAL_KEY_INVALID_MESSAGE,
+      };
+    }
+    if (source === 'server') {
+      return { code: 'auth', message: GEMINI_ENV_KEY_INVALID_MESSAGE };
+    }
     return {
       code: 'auth',
       message:
@@ -232,4 +320,55 @@ export function noticeForGeminiAttempt(result: {
   if (result.fellBack) return GEMINI_MODEL_FALLBACK_NOTICE;
   if (result.retries > 0) return GEMINI_RETRIED_NOTICE;
   return undefined;
+}
+
+/**
+ * Tenta `run` com a chave principal; se o Google recusar a chave
+ * (401/403) e houver uma chave reserva diferente, tenta de novo com
+ * ela. Erros que não são de autenticação falham na hora, sem tentar
+ * a reserva. Quando a última chave tentada também é recusada, lança
+ * GeminiAuthError com a origem da chave que falhou e a mensagem em
+ * português certa para ela — nunca o texto cru em inglês.
+ *
+ * Não sabe nada de Modo Local: quem chama decide o que fazer quando
+ * a autenticação falha de vez (ver server/geminiKeyFallback.ts).
+ */
+export async function attemptWithKeyFallback<T>(args: {
+  primaryKey: string;
+  primarySource: GeminiKeySource;
+  /** Chave reserva (a automática do servidor); omitida quando não há. */
+  fallbackKey?: string;
+  run: (key: string) => Promise<T>;
+}): Promise<{
+  value: T;
+  usedFallback: boolean;
+  keySource: GeminiKeySource;
+}> {
+  const { primaryKey, primarySource, fallbackKey, run } = args;
+  try {
+    const value = await run(primaryKey);
+    return { value, usedFallback: false, keySource: primarySource };
+  } catch (error) {
+    if (!isGeminiAuthError(error)) throw error;
+    if (fallbackKey && fallbackKey !== primaryKey) {
+      try {
+        const value = await run(fallbackKey);
+        return { value, usedFallback: true, keySource: 'server' };
+      } catch (retryError) {
+        if (!isGeminiAuthError(retryError)) throw retryError;
+        throw new GeminiAuthError(
+          'server',
+          describeGeminiError(retryError, { keySource: 'server' }).message,
+        );
+      }
+    }
+    throw new GeminiAuthError(
+      primarySource,
+      describeGeminiError(error, {
+        keySource: primarySource,
+        serverKeyAvailable:
+          primarySource === 'personal' ? Boolean(fallbackKey) : undefined,
+      }).message,
+    );
+  }
 }

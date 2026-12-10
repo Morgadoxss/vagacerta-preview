@@ -17,6 +17,8 @@ import {
 import { isTextLength } from '../shared/textLength.js';
 import { isTextFormat } from '../shared/textFormat.js';
 import { describeGeminiError } from '../shared/geminiResilience.js';
+import type { GeminiKeySource } from '../shared/geminiResilience.js';
+import { runGeminiOpWithKeyFallback } from './geminiKeyFallback.js';
 import {
   adaptResumeWithGemini,
   analyzeResumeWithGemini,
@@ -121,11 +123,11 @@ registerJobsDataRoutes(app);
  * servidor — é o que impedia o abuso das rotas de IA por qualquer um.
  */
 function resolveRequestAi(req: Request, useEnvKey = true) {
-  const headerKey = req.header('x-gemini-api-key')?.trim();
-  const envKey = useEnvKey ? process.env.GEMINI_API_KEY?.trim() : '';
+  const headerKey = req.header('x-gemini-api-key')?.trim() ?? '';
+  const envKey = useEnvKey ? (process.env.GEMINI_API_KEY?.trim() ?? '') : '';
   const apiKey = headerKey || envKey || '';
   const model = resolveModel(req.header('x-gemini-model')?.trim());
-  return { apiKey, model };
+  return { apiKey, headerKey, envKey, model };
 }
 
 /**
@@ -221,12 +223,19 @@ function normalizeJobInput(raw: unknown): JobInput {
   };
 }
 
-function handleAiError(res: Response, error: unknown) {
+function handleAiError(
+  res: Response,
+  error: unknown,
+  keySource?: GeminiKeySource,
+) {
   // A mensagem que o usuário vê é sempre em português claro. O texto
   // original do erro (em inglês, com detalhes técnicos) nunca vai para
   // a tela — é o que gerava o "503 gemini-4-hydrogen is currently
-  // experiencing high demand..." cru na Adaptar.
-  const described = describeGeminiError(error);
+  // experiencing high demand..." cru na Adaptar. Para erro de
+  // autenticação, `keySource` diz qual chave falhou para a mensagem
+  // trazer a ação certa (remover a chave pessoal ou trocar a do
+  // servidor); sem ele, cai na mensagem genérica antiga.
+  const described = describeGeminiError(error, { keySource });
   if (described.code === 'auth') {
     return res.status(401).json({
       code: 'GEMINI_AUTH_ERROR',
@@ -300,18 +309,27 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.post('/api/ai/test-key', requireAuth, async (req, res) => {
-  const { apiKey, model } = resolveRequestAi(req);
-  if (!apiKey) {
+  // Testar uma chave testa AQUELA chave: com chave no campo, testa a
+  // chave pessoal; com o campo vazio, testa a chave automática do
+  // servidor. A resposta diz qual foi testada (`keySource`) para a
+  // tela mostrar a mensagem certa — antes, testar com o campo vazio
+  // e a chave automática recusada mostrava a mesma mensagem de
+  // "sua chave foi recusada", como se o usuário tivesse digitado
+  // alguma chave.
+  const { headerKey, envKey, model } = resolveRequestAi(req);
+  const keyToTest = headerKey || envKey;
+  const keySource: GeminiKeySource = headerKey ? 'personal' : 'server';
+  if (!keyToTest) {
     return res.status(400).json({
       valid: false,
       error: 'Informe uma chave da API do Gemini para testar.',
     });
   }
   try {
-    const result = await testGeminiKey(apiKey, model);
-    return res.json(result);
+    const result = await testGeminiKey(keyToTest, model);
+    return res.json({ ...result, keySource });
   } catch (error) {
-    return handleAiError(res, error);
+    return handleAiError(res, error, keySource);
   }
 });
 
@@ -359,13 +377,15 @@ app.post('/api/ai/parse-resume', requireAuth, async (req, res) => {
       error: 'Envie um texto de currículo com pelo menos 30 caracteres.',
     });
   }
-  const { apiKey, model } = resolveRequestAi(req);
-  if (!apiKey) {
-    return res.json(parseResumeLocally(rawText));
-  }
+  const { headerKey, envKey, model } = resolveRequestAi(req);
   try {
-    const parsed = await parseResumeWithGemini(apiKey, model, rawText);
-    return res.json(parsed);
+    const { result } = await runGeminiOpWithKeyFallback({
+      headerKey,
+      envKey,
+      run: (key) => parseResumeWithGemini(key, model, rawText),
+      local: () => parseResumeLocally(rawText),
+    });
+    return res.json(result);
   } catch (error) {
     return handleAiError(res, error);
   }
@@ -377,13 +397,15 @@ app.post('/api/ai/analyze-resume', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Conteúdo do currículo não enviado.' });
   }
   const content = normalizeResumeContent(rawContent);
-  const { apiKey, model } = resolveRequestAi(req);
-  if (!apiKey) {
-    return res.json(analyzeResumeLocally(content));
-  }
+  const { headerKey, envKey, model } = resolveRequestAi(req);
   try {
-    const analysis = await analyzeResumeWithGemini(apiKey, model, content);
-    return res.json(analysis);
+    const { result } = await runGeminiOpWithKeyFallback({
+      headerKey,
+      envKey,
+      run: (key) => analyzeResumeWithGemini(key, model, content),
+      local: () => analyzeResumeLocally(content),
+    });
+    return res.json(result);
   } catch (error) {
     return handleAiError(res, error);
   }
@@ -399,13 +421,15 @@ app.post('/api/ai/adapt-resume', requireAuth, async (req, res) => {
   }
   const content = normalizeResumeContent(rawContent);
   const job = normalizeJobInput(rawJob);
-  const { apiKey, model } = resolveRequestAi(req);
-  if (!apiKey) {
-    return res.json(adaptResumeLocally(content, job));
-  }
+  const { headerKey, envKey, model } = resolveRequestAi(req);
   try {
-    const adapted = await adaptResumeWithGemini(apiKey, model, content, job);
-    return res.json(adapted);
+    const { result } = await runGeminiOpWithKeyFallback({
+      headerKey,
+      envKey,
+      run: (key) => adaptResumeWithGemini(key, model, content, job),
+      local: () => adaptResumeLocally(content, job),
+    });
+    return res.json(result);
   } catch (error) {
     return handleAiError(res, error);
   }
@@ -424,14 +448,15 @@ app.post('/api/ai/improve-section', requireAuth, async (req, res) => {
   const content = req.body?.content
     ? normalizeResumeContent(req.body.content)
     : undefined;
-  const { apiKey, model } = resolveRequestAi(req);
-
-  if (!apiKey) {
-    return res.json(improveSectionLocally(section, text, instruction, length, content));
-  }
+  const { headerKey, envKey, model } = resolveRequestAi(req);
   try {
-    const improved = await improveSectionWithGemini(apiKey, model, section, text, instruction, length, content);
-    return res.json(improved);
+    const { result } = await runGeminiOpWithKeyFallback({
+      headerKey,
+      envKey,
+      run: (key) => improveSectionWithGemini(key, model, section, text, instruction, length, content),
+      local: () => improveSectionLocally(section, text, instruction, length, content),
+    });
+    return res.json(result);
   } catch (error) {
     return handleAiError(res, error);
   }
@@ -449,13 +474,15 @@ app.post('/api/ai/generate-letter', requireAuth, async (req, res) => {
   }
   const content = normalizeResumeContent(rawContent);
   const job = normalizeJobInput(rawJob);
-  const { apiKey, model } = resolveRequestAi(req);
-  if (!apiKey) {
-    return res.json(generateCoverLetterLocally(content, job, tone));
-  }
+  const { headerKey, envKey, model } = resolveRequestAi(req);
   try {
-    const letter = await generateLetterWithGemini(apiKey, model, content, job, tone);
-    return res.json(letter);
+    const { result } = await runGeminiOpWithKeyFallback({
+      headerKey,
+      envKey,
+      run: (key) => generateLetterWithGemini(key, model, content, job, tone),
+      local: () => generateCoverLetterLocally(content, job, tone),
+    });
+    return res.json(result);
   } catch (error) {
     return handleAiError(res, error);
   }
@@ -484,15 +511,23 @@ app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
 
   // Visitante sem login continua buscando nos portais, mas SÓ usa a chave
   // do servidor se estiver autenticado; sem login, só vale a chave que
-  // ele mesmo informar no header (ou nenhuma — busca sem IA).
-  const { apiKey, model } = resolveRequestAi(req, Boolean(req.authUser));
+  // ele mesmo informar no header (ou nenhuma — busca sem IA). A busca
+  // via Gemini recebe as duas chaves: se a pessoal for recusada, tenta
+  // a automática antes de desistir (mesma regra das rotas de IA).
+  const { headerKey, envKey, model } = resolveRequestAi(
+    req,
+    Boolean(req.authUser),
+  );
   try {
     const results = await searchAllExternalJobs({
       query,
       location,
       workMode,
       resumeContent,
-      apiKey,
+      apiKey: headerKey || envKey,
+      keySource: headerKey ? 'personal' : 'server',
+      fallbackApiKey:
+        headerKey && envKey && envKey !== headerKey ? envKey : undefined,
       model,
       limit,
     });
