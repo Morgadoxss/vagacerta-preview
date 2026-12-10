@@ -10,15 +10,23 @@
   --line: 229 231 235;
   --line-strong: 209 213 219;
   --track: 241 245 249;
-  --accent: 79 70 229;
-  --accent-strong: 37 99 235;
-  --accent-soft: 238 242 255;
-  --cyan: 99 102 241;
-  --cyan-soft: 224 231 255;
+  /* Acento da interface: índigo-700 / azul-700 — azul forte e saturado
+     para botões, links e selos nunca parecerem desabilitados. O branco
+     sobre o índigo-700 tem contraste 8:1 e sobre o azul-700, 6,3:1. */
+  --accent: 67 56 202;
+  --accent-strong: 29 78 216;
+  --accent-soft: 224 231 255;
+  --cyan: 79 70 229;
+  --cyan-soft: 199 210 254;
+  /* Preenchimento dos botões e de selos com texto branco: azul profundo
+     nos dois modos (no escuro o --accent é claro demais para fundo de
+     botão, então o preenchimento tem token próprio). */
+  --accent-fill: 67 56 202;
+  --accent-fill-strong: 29 78 216;
   --success: 16 152 110;
   --success-strong: 13 122 88;
   --success-soft: 225 247 239;
-  --info: 2 132 199;
+  --info: 3 105 161;
   --info-soft: 224 242 254;
   --danger: 220 38 38;
   --danger-soft: 254 226 226;
@@ -37,11 +45,20 @@
   --line: 51 65 85;
   --line-strong: 71 85 105;
   --track: 51 65 85;
-  --accent: 99 102 241;
-  --accent-strong: 129 140 248;
-  --accent-soft: 49 46 129;
-  --cyan: 129 140 248;
-  --cyan-soft: 30 27 75;
+  /* No escuro o acento de texto é claro (índigo-400/300) para ler bem
+     sobre o slate — texto índigo-500 sobre o cartão tinha só 3,3:1 e
+     parecia apagado. Os fundos azuis ficam visivelmente azuis
+     (índigo-800 em vez do quase-preto índigo-900). */
+  --accent: 129 140 248;
+  --accent-strong: 165 180 252;
+  --accent-soft: 55 48 163;
+  --cyan: 165 180 252;
+  --cyan-soft: 55 48 163;
+  /* Preenchimento dos botões no escuro: índigo-600 → azul-600, azul
+     profundo com texto branco (6,3:1 e 5,2:1) — nunca o gradiente
+     lavanda claro que parecia botão desabilitado. */
+  --accent-fill: 79 70 229;
+  --accent-fill-strong: 37 99 235;
   --success: 52 211 153;
   --success-strong: 110 231 183;
   --success-soft: 15 54 44;
@@ -147,24 +164,24 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-accent to-accent-strong px-4 py-2.5 text-sm font-medium text-on-accent shadow-[0_6px_18px_-6px_rgb(var(--accent)/0.5)] transition-all hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none min-h-touch;
+    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-accent-fill to-accent-fill-strong px-4 py-2.5 text-sm font-medium text-on-accent shadow-[0_6px_18px_-6px_rgb(var(--accent-fill)/0.55)] transition-all hover:brightness-110 active:scale-[0.99] min-h-touch;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-field border border-line-strong bg-card px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-track/60 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+    @apply inline-flex items-center justify-center gap-2 rounded-field border border-line-strong bg-card px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-track/60 min-h-touch;
   }
 
   /* Botão verde de criação de conta — visualmente distinto do azul de login. */
   .btn-success {
-    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-success to-success-strong px-4 py-2.5 text-sm font-medium text-white shadow-[0_6px_18px_-6px_rgb(var(--success)/0.5)] transition-all hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none min-h-touch;
+    @apply inline-flex items-center justify-center gap-2 rounded-field bg-gradient-to-r from-success to-success-strong px-4 py-2.5 text-sm font-medium text-white shadow-[0_6px_18px_-6px_rgb(var(--success)/0.5)] transition-all hover:brightness-105 active:scale-[0.99] min-h-touch;
   }
 
   .btn-soft {
-    @apply inline-flex items-center justify-center gap-2 rounded-field bg-accent-soft px-4 py-2.5 text-sm font-medium text-accent-strong transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+    @apply inline-flex items-center justify-center gap-2 rounded-field border border-accent/25 bg-accent-soft px-4 py-2.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent/60 hover:brightness-95 min-h-touch;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-field px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-track/70 hover:text-ink disabled:cursor-not-allowed disabled:opacity-55 min-h-touch;
+    @apply inline-flex items-center justify-center gap-2 rounded-field px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-track/70 hover:text-ink min-h-touch;
   }
 
   .field-input {
@@ -174,6 +191,48 @@
   .editorial-card {
     @apply rounded-card border border-line bg-card/95 shadow-[0_1px_3px_rgba(11,19,36,0.04)];
   }
+}
+
+/* Estado desabilitado dos botões: cinza chapado, sem gradiente, sem
+   sombra e sem transparência — nunca confundível com um botão ativo.
+   (Regras sem camada, então vencem as utilitárias do Tailwind.)
+   O fantasma desabilitado fica transparente com texto apagado, sem
+   parecer um botão sólido. */
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-success:disabled,
+.btn-soft:disabled {
+  background-image: none;
+  background-color: rgb(203 213 225);
+  border-color: rgb(203 213 225);
+  color: rgb(100 116 139);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-ghost:disabled {
+  background-color: transparent;
+  border-color: transparent;
+  color: rgb(148 163 184);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.dark .btn-primary:disabled,
+.dark .btn-secondary:disabled,
+.dark .btn-success:disabled,
+.dark .btn-soft:disabled {
+  background-color: rgb(51 65 85);
+  border-color: rgb(51 65 85);
+  color: rgb(148 163 184);
+}
+
+.dark .btn-ghost:disabled {
+  color: rgb(100 116 139);
 }
 
 /* Transição de troca de tela do login (fade + deslize suave, só CSS). */
@@ -253,13 +312,13 @@
   0%,
   100% {
     box-shadow:
-      0 6px 18px -6px rgb(var(--accent) / 0.5),
-      0 0 0 0 rgb(var(--accent) / 0.35);
+      0 6px 18px -6px rgb(var(--accent-fill) / 0.55),
+      0 0 0 0 rgb(var(--accent-fill) / 0.35);
   }
   50% {
     box-shadow:
-      0 6px 18px -6px rgb(var(--accent) / 0.5),
-      0 0 0 6px rgb(var(--accent) / 0);
+      0 6px 18px -6px rgb(var(--accent-fill) / 0.55),
+      0 0 0 6px rgb(var(--accent-fill) / 0);
   }
 }
 

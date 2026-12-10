@@ -235,7 +235,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={() => onNavigate('curriculo')}
-                className="btn-soft shrink-0 min-h-0 px-3 py-2 text-xs"
+                className="btn-primary shrink-0 min-h-0 px-3 py-2 text-xs"
               >
                 Analisar
               </button>

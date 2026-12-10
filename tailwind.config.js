@@ -15,6 +15,8 @@ export default {
         accent: 'rgb(var(--accent) / <alpha-value>)',
         'accent-strong': 'rgb(var(--accent-strong) / <alpha-value>)',
         'accent-soft': 'rgb(var(--accent-soft) / <alpha-value>)',
+        'accent-fill': 'rgb(var(--accent-fill) / <alpha-value>)',
+        'accent-fill-strong': 'rgb(var(--accent-fill-strong) / <alpha-value>)',
         cyan: 'rgb(var(--cyan) / <alpha-value>)',
         'cyan-soft': 'rgb(var(--cyan-soft) / <alpha-value>)',
         success: 'rgb(var(--success) / <alpha-value>)',

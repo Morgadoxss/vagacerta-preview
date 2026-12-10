@@ -13,8 +13,10 @@
  * - Tipografia 100% sans de sistema: tailwind `display`/`sans` sem
  *   Space Grotesk nem Plus Jakarta Sans, e sem link de Google Fonts
  *   no index.html.
- * - Tokens da paleta moderna: claro branco/#f8fafc com índigo #4f46e5
- *   e azul #2563eb; escuro slate limpo #0f172a/#1e293b/#334155.
+ * - Tokens da paleta moderna: claro branco/#f8fafc com índigo-700 #4338ca
+ *   e azul-700 #1d4ed8; escuro slate limpo #0f172a/#1e293b/#334155 com
+ *   acento de texto índigo-400 #818cf8. Botões usam o preenchimento
+ *   profundo (--accent-fill), não o acento de texto.
  * - A pílula ativa da lateral e o selo de alertas usam o acento
  *   índigo/azul, e o anel do tour usa índigo.
  * - O estado verde de "Nova conta" do login continua existindo
@@ -104,16 +106,16 @@ check(
 
 // 4. Tokens da paleta moderna.
 check('Tokens claros: fundo #f8fafc', /--bg:\s*248 250 252/.test(css), '--bg: 248 250 252');
-check('Tokens claros: acento índigo #4f46e5', /--accent:\s*79 70 229/.test(css), '--accent: 79 70 229');
-check('Tokens claros: acento forte azul #2563eb', /--accent-strong:\s*37 99 235/.test(css), '--accent-strong: 37 99 235');
+check('Tokens claros: acento índigo-700 #4338ca', /--accent:\s*67 56 202/.test(css), '--accent: 67 56 202');
+check('Tokens claros: acento forte azul-700 #1d4ed8', /--accent-strong:\s*29 78 216/.test(css), '--accent-strong: 29 78 216');
 check('Tokens claros: borda fina #e5e7eb', /--line:\s*229 231 235/.test(css), '--line: 229 231 235');
 check('Tokens escuros: fundo slate #0f172a', /\.dark\s*\{[^}]*--bg:\s*15 23 42/s.test(css), '.dark --bg: 15 23 42');
 check('Tokens escuros: cartão slate #1e293b', /\.dark\s*\{[^}]*--card:\s*30 41 59/s.test(css), '.dark --card: 30 41 59');
 check('Tokens escuros: borda slate #334155', /\.dark\s*\{[^}]*--line:\s*51 65 85/s.test(css), '.dark --line: 51 65 85');
 check(
-  'Tokens escuros: acento índigo claro',
-  /\.dark\s*\{[^}]*--accent:\s*99 102 241/s.test(css),
-  '.dark --accent: 99 102 241',
+  'Tokens escuros: acento índigo-400 #818cf8 (texto legível sobre slate)',
+  /\.dark\s*\{[^}]*--accent:\s*129 140 248/s.test(css),
+  '.dark --accent: 129 140 248',
 );
 
 // 5. Navegação e tour no acento índigo/azul.

@@ -154,7 +154,7 @@ export function GlobalSearch({ open, items, onClose }: GlobalSearchProps) {
                   <span
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-field ${
                       isActive
-                        ? 'bg-accent text-on-accent'
+                        ? 'bg-accent-fill text-on-accent'
                         : 'bg-track/70 text-accent-strong'
                     }`}
                   >

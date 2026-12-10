@@ -113,7 +113,7 @@ export function LoginIntro() {
         <ol className="mt-3 space-y-3">
           {STEPS.map((step, i) => (
             <li key={step.title} className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-display text-sm font-bold text-on-accent">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-fill font-display text-sm font-bold text-on-accent">
                 {i + 1}
               </span>
               <div className="min-w-0 pt-0.5">
@@ -152,7 +152,7 @@ export function LoginIntro() {
           Assim fica o resultado
         </h3>
         <div className="relative mt-4">
-          <span className="absolute -top-2.5 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-on-accent shadow-[0_4px_12px_-2px_rgb(var(--accent)/0.6)]">
+          <span className="absolute -top-2.5 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-accent-fill px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-on-accent shadow-[0_4px_12px_-2px_rgb(var(--accent-fill)/0.6)]">
             <Sparkles className="h-3 w-3" />
             Exemplo
           </span>

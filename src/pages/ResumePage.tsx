@@ -110,7 +110,7 @@ function LengthSelector({
             aria-pressed={value === option.id}
             className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               value === option.id
-                ? 'bg-accent text-white'
+                ? 'bg-accent-fill text-white'
                 : 'text-muted hover:text-ink'
             }`}
           >
@@ -178,7 +178,7 @@ function FormatSelector({
             aria-pressed={value === option.id}
             className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               value === option.id
-                ? 'bg-accent text-white'
+                ? 'bg-accent-fill text-white'
                 : 'text-muted hover:text-ink'
             }`}
           >

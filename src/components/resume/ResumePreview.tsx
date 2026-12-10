@@ -4233,7 +4233,7 @@ export function ResumePreview({
                   onClick={() => setGroupFilter(tab.id)}
                   className={`rounded-pill px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
                     groupFilter === tab.id
-                      ? 'bg-accent text-white'
+                      ? 'bg-accent-fill text-white'
                       : 'bg-surface-soft text-muted hover:text-ink'
                   }`}
                 >
