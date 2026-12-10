@@ -16,8 +16,17 @@ export const A4_WIDTH_MM = 210;
 export const A4_HEIGHT_MM = 297;
 /** Pixels CSS por milímetro (96 dpi). */
 export const PX_PER_MM = 96 / 25.4;
-/** Escala da rasterização: 2x para o texto ficar nítido no PDF. */
-export const RENDER_SCALE = 2;
+/** Escala da rasterização: 1.5x (144 dpi) — o texto continua nítido
+ * na tela e na impressão, e o arquivo fica leve. A escala 2x anterior
+ * (192 dpi) não deixava o texto visivelmente mais nítido, mas
+ * quadruplicava os pixels da página. */
+export const RENDER_SCALE = 1.5;
+/** Qualidade do JPEG embutido no PDF (0–1): 0.85 mantém o texto
+ * nítido e as faixas de cor lisas, com ~150–200 KB por página.
+ * PNG era o problema: o jsPDF embute PNG como pixels crus (uma
+ * página A4 em 2x virava ~10 MB no PDF). JPEG é embutido como está
+ * (DCTDecode), então o PDF pesa quase o mesmo que o JPEG. */
+export const JPEG_QUALITY = 0.85;
 /** Janela de busca por uma linha branca perto do limite da página, em px do canvas. */
 export const CUT_SEARCH_WINDOW_PX = 120;
 

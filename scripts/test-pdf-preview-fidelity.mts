@@ -20,7 +20,10 @@
  * texto não é selecionável na imagem). Para não perder a busca/cópia
  * do texto, o PDF ganha uma camada de texto invisível com as mesmas
  * palavras nas mesmas posições (melhor esforço — o download nunca
- * falha por causa dela).
+ * falha por causa dela). A imagem é JPEG q0.85 em escala 1.5x
+ * (~150–200 KB por página): PNG em 2x virava ~10 MB no PDF porque
+ * o jsPDF embute PNG como pixels crus (foi o caso do currículo de
+ * 5 MB) — seção 8 testa o tamanho.
  *
  * O teste verifica, sem navegador:
  *  1. A folha é A4 de verdade (CSS + scaler).
@@ -57,6 +60,8 @@ import {
   type PdfTextItemLike,
 } from '../src/utils/pdfReadingOrder.ts';
 import {
+  JPEG_QUALITY,
+  RENDER_SCALE,
   computePageSlices,
   findPageCut,
   pageHeightCanvasPx,
@@ -447,14 +452,73 @@ check(
   ),
 );
 check(
-  'altura de uma página A4 no canvas (297mm em escala 2x) é 2245 px',
-  pageHeightCanvasPx() === 2245,
+  'altura de uma página A4 no canvas (297mm em escala 1.5x) é 1684 px',
+  pageHeightCanvasPx() === 1684,
   `altura: ${pageHeightCanvasPx()}`,
 );
 check(
   'nome do arquivo: "João Pedro" vira "joao-pedro"',
   slugifyFileName('João Pedro', 'curriculo') === 'joao-pedro',
   slugifyFileName('João Pedro', 'curriculo'),
+);
+
+console.log('\n== 8. PDF leve: JPEG em 1.5x, não PNG em 2x ==');
+// Regressão do currículo de 5 MB: o jsPDF embute PNG como pixels
+// crus — uma página A4 em 2x virava ~10 MB no PDF. JPEG é embutido
+// como está (DCTDecode), então o PDF pesa quase o mesmo que o JPEG.
+const pagesSrc = read('src/utils/resumePdfPages.ts');
+check(
+  'escala de rasterização é 1.5x (144 dpi, nítido e leve)',
+  RENDER_SCALE === 1.5,
+  `escala: ${RENDER_SCALE}`,
+);
+check(
+  'qualidade do JPEG é 0.85',
+  JPEG_QUALITY === 0.85,
+  `qualidade: ${JPEG_QUALITY}`,
+);
+check(
+  'download embute a fatia como JPEG com a qualidade definida',
+  downloadSrc.includes("toDataURL('image/jpeg', JPEG_QUALITY)") &&
+    downloadSrc.includes("'JPEG'"),
+);
+check(
+  'download NÃO embute PNG (o caminho que inflava o PDF)',
+  !downloadSrc.includes("toDataURL('image/png')") &&
+    !downloadSrc.includes("'PNG'"),
+  'ainda há referência a PNG no download',
+);
+// Tamanho real: uma página A4 inteira na codificação de produção
+// (1.5x, JPEG q0.85) embutida com o jsPDF do projeto. O fixture é
+// uma página sintética com a mesma densidade de tinta do currículo
+// do João Pedro (texto real com antialiasing, faixa em gradiente,
+// sombra) — o que importa aqui é o custo de embutir do jsPDF, que
+// é o que explodia com PNG. O fixture vai em base64 (.b64) porque
+// o push por snapshot só aceita arquivos UTF-8, não binário.
+const fixturePath = resolve(HERE, 'fixtures/resume-page-1.5x-q85.jpg.b64');
+const fixture = Buffer.from(readFileSync(fixturePath, 'utf8').trim(), 'base64');
+const fixtureKb = Math.round(fixture.length / 1024);
+check(
+  `fixture da página (1.5x, JPEG q0.85) tem ${fixtureKb} KB`,
+  fixture.length > 50_000 && fixture.length < 300_000,
+  `${fixtureKb} KB`,
+);
+const { jsPDF } = await import('jspdf');
+const sizeDoc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+sizeDoc.addImage(
+  `data:image/jpeg;base64,${fixture.toString('base64')}`,
+  'JPEG',
+  0,
+  0,
+  210,
+  297,
+);
+const sizeBytes = (sizeDoc.output('arraybuffer') as ArrayBuffer).byteLength;
+const sizeKb = Math.round(sizeBytes / 1024);
+check(
+  `PDF de 1 página com a codificação de produção pesa ${sizeKb} KB (< 512 KB)`,
+  sizeBytes < 512_000,
+  `${sizeKb} KB`,
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

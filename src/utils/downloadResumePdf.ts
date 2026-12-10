@@ -16,6 +16,12 @@
  * helvetica). A camada é "melhor esforço": se ela falhar, o download
  * continua só com a imagem, nunca falha por causa dela.
  *
+ * Tamanho: a imagem é JPEG (qualidade 0.85) em escala 1.5x — cerca
+ * de 150–200 KB por página, leve para enviar em vagas. PNG não serve
+ * aqui: o jsPDF embute PNG como pixels crus e uma página A4 em 2x
+ * virava ~10 MB no PDF (foi o caso do currículo de 5 MB). A escala
+ * 1.5x (144 dpi) mantém o texto nítido na tela e na impressão.
+ *
  * Paginação: cada página é cortada numa linha branca perto do limite
  * de 297 mm (ver resumePdfPages.ts), para não partir uma linha de
  * texto no meio.
@@ -26,6 +32,7 @@ import { slugifyFileName } from './pdfExport';
 import {
   A4_HEIGHT_MM,
   A4_WIDTH_MM,
+  JPEG_QUALITY,
   PX_PER_MM,
   RENDER_SCALE,
   computePageSlices,
@@ -221,8 +228,8 @@ export async function downloadResumePdfFromPaper(
       const heightMm =
         (slice.end - slice.start) / RENDER_SCALE / PX_PER_MM;
       doc.addImage(
-        sliceCanvas.toDataURL('image/png'),
-        'PNG',
+        sliceCanvas.toDataURL('image/jpeg', JPEG_QUALITY),
+        'JPEG',
         0,
         0,
         A4_WIDTH_MM,
