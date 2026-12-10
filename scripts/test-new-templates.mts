@@ -20,12 +20,13 @@
  *  3. Cada modelo novo tem branch própria de prévia em
  *     ResumePreview.tsx e miniatura própria — nenhum cai no genérico
  *     (as branches ficam antes do fallback).
- *  4. Fidelidade prévia x PDF: o download imprime o próprio papel da
- *     prévia (printResumePaper), sem caminho jsPDF por modelo — o
- *     helper é agnóstico ao modelo (copia #printable-document), então
- *     todo modelo com branch de prévia sai no PDF igual à tela. O
- *     teste confirma que os dois pontos de download usam esse caminho
- *     compartilhado e que não existe desenho jsPDF de currículo.
+ *  4. Fidelidade prévia x PDF: o download baixa direto rasterizando
+ *     o próprio papel da prévia (downloadResumePdfFromPaper), sem
+ *     caminho jsPDF por modelo — o helper é agnóstico ao modelo
+ *     (rasteriza #printable-document), então todo modelo com branch de
+ *     prévia sai no PDF igual à tela. O teste confirma que os dois
+ *     pontos de download usam esse caminho compartilhado e que não
+ *     existe desenho jsPDF de currículo.
  *  5. Recomendação automática (recommendStyleForJob): os novos modelos
  *     são sugeridos para os cargos certos, sem quebrar as
  *     recomendações existentes (primeiro emprego, aprendiz, design,
@@ -80,7 +81,7 @@ const previewSrc = readFileSync(
   'utf8',
 );
 const printSrc = readFileSync(
-  resolve(ROOT, 'src/utils/printResume.ts'),
+  resolve(ROOT, 'src/utils/downloadResumePdf.ts'),
   'utf8',
 );
 const pdfExportSrc = readFileSync(
@@ -173,26 +174,28 @@ for (const tpl of NEW_TEMPLATES) {
 // --- 4. Fidelidade prévia x PDF (caminho compartilhado) ---
 console.log('\n== 4. Fidelidade prévia x PDF ==');
 check(
-  'printResumePaper copia o papel da prévia (#printable-document)',
-  printSrc.includes("paper.outerHTML") && printSrc.includes('#printable-document'),
+  'downloadResumePdfFromPaper rasteriza o papel da prévia (#printable-document)',
+  printSrc.includes('export async function downloadResumePdfFromPaper') &&
+    printSrc.includes("import html2canvas from 'html2canvas'") &&
+    !printSrc.includes('.print()'),
 );
 check(
-  'printResumePaper é agnóstico ao modelo (nenhum id de modelo no helper)',
+  'downloadResumePdfFromPaper é agnóstico ao modelo (nenhum id de modelo no helper)',
   !NEW_TEMPLATES.some((t) => printSrc.includes(`'${t.id}'`)),
 );
 check(
-  'prévia baixa pelo print do papel (handleDownloadPdf usa printResumePaper)',
-  previewSrc.includes('printResumePaper(paper,'),
+  'prévia baixa direto pelo papel (handleDownloadPdf usa downloadResumePdfFromPaper)',
+  previewSrc.includes('downloadResumePdfFromPaper('),
 );
 check(
-  'modal de e-mail baixa pelo mesmo print do papel',
-  modalSrc.includes('printResumePaper('),
+  'modal de e-mail baixa direto pelo mesmo papel',
+  modalSrc.includes('downloadResumePdfFromPaper('),
 );
 check(
   'não existe desenho jsPDF de currículo (só a carta, em pdfExport.ts)',
   !/export function (downloadResumePdf|buildResumePdfDoc)/.test(pdfExportSrc) &&
-    !previewSrc.includes('downloadResumePdf') &&
-    !modalSrc.includes('downloadResumePdf'),
+    !previewSrc.includes('downloadResumePdf(') &&
+    !modalSrc.includes('downloadResumePdf('),
 );
 
 // --- 5. Recomendação automática ---

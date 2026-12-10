@@ -47,7 +47,7 @@ import {
   joinTopicsAsText,
   type TextFormat,
 } from '@shared/textFormat';
-import { printResumePaper } from '../../utils/printResume';
+import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf';
 
 interface ResumePreviewProps {
   contact: ContactInfo;
@@ -830,10 +830,10 @@ export function ResumePreview({
     }
   };
 
-  // O download imprime o próprio papel da prévia (printResumePaper):
-  // o PDF baixado é o mesmo HTML da tela, em todos os modelos — não um
-  // segundo desenho. A validação de nome/contato é a mesma que o download
-  // antigo fazia.
+  // O download baixa o PDF direto (downloadResumePdfFromPaper): o
+  // papel da prévia é rasterizado e o arquivo cai em Downloads, sem
+  // janela de impressão. A validação de nome/contato é a mesma que o
+  // download antigo fazia.
   const handleDownloadPdf = async () => {
     if (!contact.fullName.trim()) {
       onNotify?.('error', 'Adicione seu nome completo antes de baixar o PDF.');
@@ -849,14 +849,17 @@ export function ResumePreview({
     const paper =
       paperBoxRef.current?.querySelector<HTMLElement>('#printable-document');
     if (!paper) {
-      onNotify?.('error', 'Não foi possível abrir a impressão. Tente de novo.');
+      onNotify?.('error', 'Não foi possível gerar o PDF. Tente de novo.');
       return;
     }
     try {
-      await printResumePaper(paper, fileNameBase || contact.fullName || 'curriculo');
+      const fileName = await downloadResumePdfFromPaper(
+        paper,
+        fileNameBase || contact.fullName || 'curriculo',
+      );
       onNotify?.(
-        'info',
-        'Na janela que abrir, escolha "Salvar como PDF" para baixar o currículo igual à prévia.',
+        'success',
+        `PDF "${fileName}" salvo! Confira na pasta Downloads.`,
       );
     } catch (err) {
       onNotify?.(
@@ -3459,7 +3462,7 @@ export function ResumePreview({
               Currículo pronto · {activeMeta.name}
             </div>
             <div className="text-[11px] text-muted">
-              O PDF sai igual à prévia — escolha “Salvar como PDF”
+              O PDF sai igual à prévia e baixa direto para Downloads
             </div>
           </div>
           <button

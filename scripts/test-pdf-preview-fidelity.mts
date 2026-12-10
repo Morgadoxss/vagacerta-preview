@@ -1,28 +1,41 @@
 /**
- * Fidelidade prévia x PDF (WYSIWYG): o PDF baixado é a própria prévia
- * impressa — o mesmo HTML, não um segundo desenho. Por isso não há
- * como a prévia e o PDF divergirem: mesmo layout, mesmo cabeçalho,
- * mesmas cores, mesma ordem e mesmo formato, nos 29 modelos.
+ * Fidelidade prévia x PDF: o PDF baixado é a própria prévia — o papel
+ * A4 da tela é rasterizado (html2canvas) e embutido no PDF (jsPDF),
+ * fatiado em páginas A4. Por isso não há como a prévia e o PDF
+ * divergirem: mesmo layout, mesmo cabeçalho, mesmas cores, mesma
+ * ordem e mesmo formato, nos 29 modelos. E o download é DIRETO: ao
+ * clicar em "Baixar PDF" o arquivo cai em Downloads, sem abrir a
+ * janela de impressão do navegador (o caminho antigo de impressão foi
+ * desativado a pedido do usuário).
  *
  * Regressão do caso do João Pedro (modelo Compacto Pro): antes o PDF
  * era desenhado à mão com jsPDF e saía diferente da tela — coluna
  * estreita, letras menores, faixa de fundo no cabeçalho que a prévia
  * não mostrava, quebras diferentes. O caminho jsPDF do currículo foi
- * removido; o download agora imprime o papel da prévia
- * (src/utils/printResume.ts) e a prévia mostra a folha A4 de verdade.
+ * removido; o download agora rasteriza o papel da prévia
+ * (src/utils/downloadResumePdf.ts) e a prévia mostra a folha A4 de
+ * verdade.
+ *
+ * Trade-off registrado: o conteúdo visual vira imagem no PDF (o
+ * texto não é selecionável na imagem). Para não perder a busca/cópia
+ * do texto, o PDF ganha uma camada de texto invisível com as mesmas
+ * palavras nas mesmas posições (melhor esforço — o download nunca
+ * falha por causa dela).
  *
  * O teste verifica, sem navegador:
- *  1. A folha é A4 de verdade (CSS + helper de impressão + scaler).
+ *  1. A folha é A4 de verdade (CSS + scaler).
  *  2. O papel não muda com a largura da tela (nenhum sm: no papel).
- *  3. O download usa a impressão do papel nos dois pontos de download
- *     (prévia e modal de e-mail); o caminho jsPDF do currículo não
- *     existe mais (a carta continua em jsPDF — ela não tem papel).
+ *  3. O download é direto (rasterização do papel, sem print());
+ *     o caminho jsPDF do currículo não existe mais (a carta continua
+ *     em jsPDF — ela não tem papel).
  *  4. Cada um dos 29 modelos tem branch própria na prévia e cai no
- *     mesmo caminho de impressão; um modelo de cada grupo é verificado
+ *     mesmo caminho de download; um modelo de cada grupo é verificado
  *     em detalhe (2 Colunas, Destaque, Modernos, Clássicos + Compacto).
  *  5. O conteúdo do João Pedro é o mesmo que a prévia renderiza:
  *     ordem, marcadores •, travessões –, contatos empilhados, sem o
  *     fragmento de subtítulo de importação antiga.
+ *  6. A paginação corta em linha branca (não parte texto no meio) e
+ *     o nome do arquivo sai certo.
  *
  * Uso: npx tsx scripts/test-pdf-preview-fidelity.mts
  */
@@ -43,6 +56,12 @@ import {
   orderPdfItemsForReading,
   type PdfTextItemLike,
 } from '../src/utils/pdfReadingOrder.ts';
+import {
+  computePageSlices,
+  findPageCut,
+  pageHeightCanvasPx,
+} from '../src/utils/resumePdfPages.ts';
+import { slugifyFileName } from '../src/utils/pdfExport.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -68,6 +87,7 @@ function read(rel: string): string {
 }
 
 const indexCss = read('src/index.css');
+const downloadSrc = read('src/utils/downloadResumePdf.ts');
 const printResumeSrc = read('src/utils/printResume.ts');
 const previewSrc = read('src/components/resume/ResumePreview.tsx');
 const modalSrc = read('src/components/jobs/EmailApplyModal.tsx');
@@ -82,7 +102,7 @@ const paperSrc =
     ? previewSrc.slice(paperStart, paperEnd)
     : '';
 
-console.log('\n== 1. A folha é A4 de verdade (CSS + impressão + escala) ==');
+console.log('\n== 1. A folha é A4 de verdade (CSS + escala) ==');
 check(
   'CSS: papel com largura 210mm',
   /#printable-document\s*\{[^}]*width:\s*210mm/.test(indexCss),
@@ -96,19 +116,27 @@ check(
   /@page\s*\{[^}]*size:\s*A4[^}]*margin:\s*0/.test(indexCss),
 );
 check(
-  'CSS: na impressão a escala da tela é desfeita',
-  indexCss.includes('.paper-scale-box') &&
-    /\.paper-scale-box\s*\{[^}]*transform:\s*none/.test(indexCss),
+  'download rasteriza o próprio papel da prévia (html2canvas + jsPDF)',
+  downloadSrc.includes('export async function downloadResumePdfFromPaper') &&
+    downloadSrc.includes("import html2canvas from 'html2canvas'") &&
+    downloadSrc.includes("import { jsPDF } from 'jspdf'") &&
+    downloadSrc.includes('clonePaperOffscreen'),
 );
 check(
-  'helper de impressão existe e imprime o próprio papel da prévia',
-  printResumeSrc.includes('export async function printResumePaper') &&
-    printResumeSrc.includes('paper.outerHTML'),
+  'download NÃO abre janela de impressão (nenhum print() no caminho)',
+  !downloadSrc.includes('.print()') &&
+    !downloadSrc.includes('window.print') &&
+    !previewSrc.includes('printResumePaper') &&
+    !modalSrc.includes('printResumePaper'),
 );
 check(
-  'helper de impressão usa @page A4 margem 0 e cores exatas',
-  printResumeSrc.includes('@page{size:A4;margin:0}') &&
-    printResumeSrc.includes('print-color-adjust:exact'),
+  'download baixa direto com doc.save (vai para Downloads)',
+  downloadSrc.includes('doc.save(fileName)'),
+);
+check(
+  'download inclui camada de texto invisível (texto buscável/copiável)',
+  downloadSrc.includes("renderingMode: 'invisible'") &&
+    downloadSrc.includes('collectTextLines'),
 );
 check(
   'prévia reduz a folha de 210mm para caber na coluna (escala medida)',
@@ -133,31 +161,41 @@ check(
   previewSrc.includes('key={applyNonce}'),
 );
 
-console.log('\n== 3. O download é a impressão do papel (jsPDF do currículo removido) ==');
+console.log('\n== 3. O download é direto (rasterização do papel, sem impressão) ==');
 check(
-  'prévia baixa o PDF imprimindo o papel',
-  previewSrc.includes("import { printResumePaper } from '../../utils/printResume'") &&
-    previewSrc.includes('await printResumePaper(paper,'),
+  'prévia baixa o PDF direto do papel',
+  previewSrc.includes("import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf'") &&
+    previewSrc.includes('await downloadResumePdfFromPaper('),
 );
 check(
-  'modal de e-mail baixa o PDF imprimindo o papel escondido da prévia',
-  modalSrc.includes("import { printResumePaper } from '../../utils/printResume'") &&
+  'modal de e-mail baixa o PDF direto do papel escondido da prévia',
+  modalSrc.includes("import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf'") &&
     modalSrc.includes('printPaperHostRef') &&
     modalSrc.includes('<ResumePreview'),
 );
 check(
-  'nenhum downloadResumePdf / buildResumePdfDoc restante no código (só menção no comentário explicando a remoção)',
-  !previewSrc.includes('downloadResumePdf') &&
-    !modalSrc.includes('downloadResumePdf') &&
+  'o desenho jsPDF antigo do currículo não existe mais (só menção no comentário explicando a remoção)',
+  !previewSrc.includes('downloadResumePdf(') &&
+    !modalSrc.includes('downloadResumePdf(') &&
     !/export function (downloadResumePdf|buildResumePdfDoc)/.test(pdfExportSrc),
+);
+check(
+  'o caminho antigo de impressão está desativado (stub, sem printResumePaper)',
+  printResumeSrc.includes('DESATIVADO') &&
+    !printResumeSrc.includes('export async function printResumePaper'),
 );
 check(
   'a carta de apresentação continua em jsPDF (download direto, sem papel)',
   pdfExportSrc.includes('export function downloadCoverLetterPdf'),
 );
 check(
-  'a barra "Baixar PDF" explica que é só escolher "Salvar como PDF"',
-  previewSrc.includes('O PDF sai igual à prévia'),
+  'a barra "Baixar PDF" diz que baixa direto, igual à prévia',
+  previewSrc.includes('O PDF sai igual à prévia e baixa direto'),
+);
+check(
+  'o toast de sucesso fala em pasta Downloads, não em janela de impressão',
+  previewSrc.includes('salvo! Confira na pasta Downloads') &&
+    !previewSrc.includes('Na janela que abrir'),
 );
 
 console.log('\n== 4. Todos os 29 modelos passam pelo mesmo papel A4 ==');
@@ -357,6 +395,66 @@ const cleanMarkdown = resumeToMarkdown(cleanContact, content);
 check(
   'título declarado aparece',
   cleanMarkdown.includes('Assistente Administrativo'),
+);
+
+console.log('\n== 7. Paginação corta em linha branca; nome do arquivo certo ==');
+// Linha branca = 0 tinta; linha com texto = >0. Página de 100 px.
+const pageH = 100;
+const inkGap = new Array(250).fill(5);
+for (let i = 90; i <= 96; i++) inkGap[i] = 0; // faixa branca perto do limite 100
+check(
+  'findPageCut: corta na linha branca mais perto do limite (96, não 100)',
+  findPageCut(inkGap, 100, 20) === 96,
+  `corte: ${findPageCut(inkGap, 100, 20)}`,
+);
+const inkFull = new Array(250).fill(5);
+check(
+  'findPageCut: sem linha branca, corta no próprio limite',
+  findPageCut(inkFull, 100, 20) === 100,
+);
+const slicesGap = computePageSlices(250, pageH, inkGap, 20);
+check(
+  'computePageSlices: 3 páginas cobrindo tudo sem buraco nem sobreposição',
+  slicesGap.length === 3 &&
+    slicesGap[0].start === 0 &&
+    slicesGap.every((s, i) => i === 0 || s.start === slicesGap[i - 1].end) &&
+    slicesGap[slicesGap.length - 1].end === 250,
+  JSON.stringify(slicesGap),
+);
+check(
+  'computePageSlices: o primeiro corte cai na faixa branca (96)',
+  slicesGap[0].end === 96,
+  `primeiro corte: ${slicesGap[0].end}`,
+);
+const slicesShort = computePageSlices(80, pageH, new Array(80).fill(5), 20);
+check(
+  'computePageSlices: currículo curto (1 página) vira uma fatia só',
+  slicesShort.length === 1 && slicesShort[0].start === 0 && slicesShort[0].end === 80,
+);
+const slicesFull = computePageSlices(250, pageH, inkFull, 20);
+check(
+  'computePageSlices: sem nenhuma linha branca, fatia no limite e progride',
+  slicesFull.length === 3 &&
+    slicesFull[0].end === 100 &&
+    slicesFull[1].end === 200 &&
+    slicesFull[2].end === 250,
+  JSON.stringify(slicesFull),
+);
+check(
+  'computePageSlices: nenhuma fatia vazia nem loop em conteúdo longo sem brancos',
+  computePageSlices(1000, pageH, new Array(1000).fill(5), 20).every(
+    (s) => s.end > s.start,
+  ),
+);
+check(
+  'altura de uma página A4 no canvas (297mm em escala 2x) é 2245 px',
+  pageHeightCanvasPx() === 2245,
+  `altura: ${pageHeightCanvasPx()}`,
+);
+check(
+  'nome do arquivo: "João Pedro" vira "joao-pedro"',
+  slugifyFileName('João Pedro', 'curriculo') === 'joao-pedro',
+  slugifyFileName('João Pedro', 'curriculo'),
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

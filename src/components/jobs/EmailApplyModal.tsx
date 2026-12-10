@@ -20,7 +20,7 @@ import {
   isValidEmail,
 } from '@shared/emailApply';
 import { clientGenerateLetter } from '../../services/clientEngine';
-import { printResumePaper } from '../../utils/printResume';
+import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf';
 import { ResumePreview } from '../resume/ResumePreview';
 
 interface EmailApplyModalProps {
@@ -55,9 +55,10 @@ export function EmailApplyModal({
   const [prepareError, setPrepareError] = useState('');
   const [mailtoOpened, setMailtoOpened] = useState(false);
   const startedRef = useRef(false);
-  // Papel escondido da prévia: o PDF deste modal sai do mesmo HTML da
-  // prévia (printResumePaper), não do desenho jsPDF antigo. O papel
-  // fica fora da tela, mas montado — sem ele não há o que imprimir.
+  // Papel escondido da prévia: o PDF deste modal sai do mesmo papel
+  // da prévia (downloadResumePdfFromPaper), não do desenho jsPDF
+  // antigo. O papel fica fora da tela, mas montado — sem ele não há
+  // o que rasterizar.
   const printPaperHostRef = useRef<HTMLDivElement>(null);
 
   const content = adaptedResume?.tailoredContent ?? resume.content;
@@ -109,23 +110,23 @@ export function EmailApplyModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // "Baixar PDF" imprime o próprio papel da prévia (printResumePaper):
-  // o PDF baixado é o mesmo HTML da tela, igual ao da página Currículo.
+  // "Baixar PDF" baixa o arquivo direto (downloadResumePdfFromPaper):
+  // o PDF baixado é o mesmo papel da prévia, igual ao da página Currículo.
   const handleDownloadPdf = async () => {
     const paper =
       printPaperHostRef.current?.querySelector<HTMLElement>('#printable-document');
     if (!paper) {
-      onNotify('error', 'Não foi possível abrir a impressão. Tente de novo.');
+      onNotify('error', 'Não foi possível gerar o PDF. Tente de novo.');
       return;
     }
     try {
-      await printResumePaper(
+      await downloadResumePdfFromPaper(
         paper,
         adaptedResume ? `curriculo-${job.title}` : 'curriculo',
       );
       onNotify(
         'success',
-        'Na janela que abrir, escolha "Salvar como PDF" e anexe-o no e-mail antes de enviar.',
+        'PDF salvo na pasta Downloads! Anexe-o no e-mail antes de enviar.',
       );
     } catch (err) {
       onNotify(
