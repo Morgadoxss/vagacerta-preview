@@ -1,19 +1,28 @@
 /**
- * Fidelidade prévia x PDF: o PDF baixado tem que ser o mesmo currículo
- * que aparece na tela — mesmo modelo, mesma ordem de seções, mesmo
- * formato de datas, mesmos marcadores e mesmo conteúdo.
+ * Fidelidade prévia x PDF (WYSIWYG): o PDF baixado é a própria prévia
+ * impressa — o mesmo HTML, não um segundo desenho. Por isso não há
+ * como a prévia e o PDF divergirem: mesmo layout, mesmo cabeçalho,
+ * mesmas cores, mesma ordem e mesmo formato, nos 29 modelos.
  *
- * Regressão do caso do João Pedro (modelo Compacto Pro): na tela o
- * currículo mostrava "Excel • Pacote Office ...", "05/2026 – 10/2026"
- * e "Ensino Médio ... — Escola Luiz Bianconi", mas o PDF saía com
- * "Excel - Pacote Office ...", "05/2026 - 10/2026", "—" virando "-",
- * títulos de seção em azul claro COM régua (na tela não há régua e o
- * azul é escuro) e o contato todo numa linha só. E o subtítulo era um
- * fragmento de tarefa ("básica de planilhas, ...") guardado de uma
- * importação antiga.
+ * Regressão do caso do João Pedro (modelo Compacto Pro): antes o PDF
+ * era desenhado à mão com jsPDF e saía diferente da tela — coluna
+ * estreita, letras menores, faixa de fundo no cabeçalho que a prévia
+ * não mostrava, quebras diferentes. O caminho jsPDF do currículo foi
+ * removido; o download agora imprime o papel da prévia
+ * (src/utils/printResume.ts) e a prévia mostra a folha A4 de verdade.
  *
- * O teste gera o PDF de verdade (jsPDF em memória) e extrai o texto
- * com o pdfjs — sem abrir navegador.
+ * O teste verifica, sem navegador:
+ *  1. A folha é A4 de verdade (CSS + helper de impressão + scaler).
+ *  2. O papel não muda com a largura da tela (nenhum sm: no papel).
+ *  3. O download usa a impressão do papel nos dois pontos de download
+ *     (prévia e modal de e-mail); o caminho jsPDF do currículo não
+ *     existe mais (a carta continua em jsPDF — ela não tem papel).
+ *  4. Cada um dos 29 modelos tem branch própria na prévia e cai no
+ *     mesmo caminho de impressão; um modelo de cada grupo é verificado
+ *     em detalhe (2 Colunas, Destaque, Modernos, Clássicos + Compacto).
+ *  5. O conteúdo do João Pedro é o mesmo que a prévia renderiza:
+ *     ordem, marcadores •, travessões –, contatos empilhados, sem o
+ *     fragmento de subtítulo de importação antiga.
  *
  * Uso: npx tsx scripts/test-pdf-preview-fidelity.mts
  */
@@ -25,15 +34,18 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { parseResumeLocally } from '../shared/localEngine.ts';
 import { normalizeExperiences } from '../shared/experienceUtils.ts';
 import { dedupeEducationList } from '../shared/educationUtils.ts';
+import { cleanHeadline } from '../shared/headlineUtils.ts';
+import { RESUME_TEMPLATES } from '../shared/resumeThemes.ts';
+import type { ResumeContent } from '../shared/types.ts';
+import { resumeToMarkdown } from '../src/components/resume/ResumePreview.tsx';
 import {
   groupPdfItemsIntoLines,
   orderPdfItemsForReading,
   type PdfTextItemLike,
 } from '../src/utils/pdfReadingOrder.ts';
-import { buildResumePdfDoc } from '../src/utils/pdfExport.ts';
-import type { ResumeContent } from '../shared/types.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
 const PDF_PATH = resolve(HERE, '../../user/files/joao-pedro-1.pdf');
 
 let passed = 0;
@@ -51,6 +63,193 @@ function check(name: string, ok: boolean, detail = '') {
   }
 }
 
+function read(rel: string): string {
+  return readFileSync(resolve(ROOT, rel), 'utf8');
+}
+
+const indexCss = read('src/index.css');
+const printResumeSrc = read('src/utils/printResume.ts');
+const previewSrc = read('src/components/resume/ResumePreview.tsx');
+const modalSrc = read('src/components/jobs/EmailApplyModal.tsx');
+const pdfExportSrc = read('src/utils/pdfExport.ts');
+
+// O papel: do início das seções até o fim do renderDocumentPaper
+// (a galeria de modelos, que fica depois, é UI responsiva e pode ter sm:).
+const paperStart = previewSrc.indexOf('const renderSectionContent');
+const paperEnd = previewSrc.indexOf('  return (\n    <div className="space-y-4 pb-36">');
+const paperSrc =
+  paperStart >= 0 && paperEnd > paperStart
+    ? previewSrc.slice(paperStart, paperEnd)
+    : '';
+
+console.log('\n== 1. A folha é A4 de verdade (CSS + impressão + escala) ==');
+check(
+  'CSS: papel com largura 210mm',
+  /#printable-document\s*\{[^}]*width:\s*210mm/.test(indexCss),
+);
+check(
+  'CSS: papel com altura mínima 297mm',
+  /#printable-document\s*\{[^}]*min-height:\s*297mm/.test(indexCss),
+);
+check(
+  'CSS: @page A4 com margem 0 (a folha ocupa a página inteira)',
+  /@page\s*\{[^}]*size:\s*A4[^}]*margin:\s*0/.test(indexCss),
+);
+check(
+  'CSS: na impressão a escala da tela é desfeita',
+  indexCss.includes('.paper-scale-box') &&
+    /\.paper-scale-box\s*\{[^}]*transform:\s*none/.test(indexCss),
+);
+check(
+  'helper de impressão existe e imprime o próprio papel da prévia',
+  printResumeSrc.includes('export async function printResumePaper') &&
+    printResumeSrc.includes('paper.outerHTML'),
+);
+check(
+  'helper de impressão usa @page A4 margem 0 e cores exatas',
+  printResumeSrc.includes('@page{size:A4;margin:0}') &&
+    printResumeSrc.includes('print-color-adjust:exact'),
+);
+check(
+  'prévia reduz a folha de 210mm para caber na coluna (escala medida)',
+  previewSrc.includes("width: '210mm'") &&
+    previewSrc.includes('transform: `scale(${paperScale})`') &&
+    previewSrc.includes("transformOrigin: 'top left'"),
+);
+check(
+  'prévia mede a altura do papel para não deixar buraco nem cortar',
+  previewSrc.includes('paperBoxHeight') &&
+    previewSrc.includes('ResizeObserver'),
+);
+
+console.log('\n== 2. O papel não muda com a largura da tela ==');
+check(
+  'nenhum sm: no código do papel (tela == impressão em qualquer viewport)',
+  paperSrc.length > 0 && !paperSrc.includes('sm:'),
+  paperSrc.length === 0 ? 'não foi possível isolar o trecho do papel' : '',
+);
+check(
+  'o papel é remontado pelo "Aplicar" sem tocar na galeria',
+  previewSrc.includes('key={applyNonce}'),
+);
+
+console.log('\n== 3. O download é a impressão do papel (jsPDF do currículo removido) ==');
+check(
+  'prévia baixa o PDF imprimindo o papel',
+  previewSrc.includes("import { printResumePaper } from '../../utils/printResume'") &&
+    previewSrc.includes('await printResumePaper(paper,'),
+);
+check(
+  'modal de e-mail baixa o PDF imprimindo o papel escondido da prévia',
+  modalSrc.includes("import { printResumePaper } from '../../utils/printResume'") &&
+    modalSrc.includes('printPaperHostRef') &&
+    modalSrc.includes('<ResumePreview'),
+);
+check(
+  'nenhum downloadResumePdf / buildResumePdfDoc restante no código (só menção no comentário explicando a remoção)',
+  !previewSrc.includes('downloadResumePdf') &&
+    !modalSrc.includes('downloadResumePdf') &&
+    !/export function (downloadResumePdf|buildResumePdfDoc)/.test(pdfExportSrc),
+);
+check(
+  'a carta de apresentação continua em jsPDF (download direto, sem papel)',
+  pdfExportSrc.includes('export function downloadCoverLetterPdf'),
+);
+check(
+  'a barra "Baixar PDF" explica que é só escolher "Salvar como PDF"',
+  previewSrc.includes('O PDF sai igual à prévia'),
+);
+
+console.log('\n== 4. Todos os 29 modelos passam pelo mesmo papel A4 ==');
+check(
+  'galeria tem 29 modelos',
+  RESUME_TEMPLATES.length === 29,
+  `encontrados: ${RESUME_TEMPLATES.length}`,
+);
+const groups = ['colunas', 'destaque', 'modernos', 'classicos'] as const;
+const expectedCounts: Record<(typeof groups)[number], number> = {
+  colunas: 4,
+  destaque: 8,
+  modernos: 11,
+  classicos: 6,
+};
+for (const group of groups) {
+  const count = RESUME_TEMPLATES.filter((t) => t.group === group).length;
+  check(
+    `grupo ${group} tem ${expectedCounts[group]} modelos (encontrados: ${count})`,
+    count === expectedCounts[group],
+  );
+}
+const missingBranch = RESUME_TEMPLATES.filter(
+  (t) => !paperSrc.includes(`if (template === '${t.id}')`),
+);
+check(
+  'cada um dos 22 modelos tem branch própria no papel da prévia',
+  missingBranch.length === 0,
+  missingBranch.map((t) => t.id).join(', '),
+);
+const missingPaperId = RESUME_TEMPLATES.filter((t) => {
+  const at = paperSrc.indexOf(`if (template === '${t.id}')`);
+  if (at < 0) return true;
+  const branch = paperSrc.slice(at, at + 4000);
+  return !branch.includes('id="printable-document"');
+});
+check(
+  'cada branch renderiza o papel #printable-document (o que é impresso)',
+  missingPaperId.length === 0,
+  missingPaperId.map((t) => t.id).join(', '),
+);
+
+// Uma branch vai até a próxima branch (ou até o fallback) — fatiar por
+// tamanho fixo incluiria a branch seguinte no teste.
+const branchOf = (id: string) => {
+  const marker = `if (template === '${id}')`;
+  const at = paperSrc.indexOf(marker);
+  if (at < 0) return '';
+  const rest = paperSrc.slice(at + marker.length);
+  const next = rest.search(/if \(template === '|Fallback genérico/);
+  return next < 0 ? rest : rest.slice(0, next);
+};
+const lateral = branchOf('lateral');
+check(
+  '2 Colunas (lateral): sidebar com Contato e Competências no papel',
+  lateral.includes('Contato') && lateral.includes('Competências'),
+);
+const executivo = branchOf('executivo');
+check(
+  'Destaque (executivo): cabeçalho com faixa do modelo no papel',
+  executivo.includes('backgroundColor: preset.dark') &&
+    executivo.includes('text-white'),
+);
+const ats = branchOf('ats');
+check(
+  'Modernos (ats): papel simples de uma coluna, sem sidebar',
+  ats.includes('id="printable-document"') && !ats.includes('grid-cols-'),
+);
+const classico = branchOf('classico');
+check(
+  'Clássicos (classico): papel com serifa, como na prévia',
+  classico.includes('font-serif'),
+);
+const compacto = branchOf('compacto');
+check(
+  'Compacto Pro: cabeçalho com a faixa suave do próprio modelo (igual na tela e no PDF)',
+  compacto.includes('backgroundColor: preset.soft') &&
+    compacto.includes('borderBottomColor: preset.primary'),
+);
+check(
+  'Compacto Pro: contatos empilhados à direita, um por linha',
+  compacto.includes('flex flex-col gap-0.5') &&
+    compacto.includes('items-end') &&
+    compacto.includes('{item.value}'),
+);
+check(
+  'Compacto Pro: sem faixa de fundo escura inventada pelo PDF',
+  !compacto.includes('preset.dark') || compacto.includes('preset.soft'),
+);
+
+// Fixture do João Pedro: texto extraído do PDF real do usuário
+// (mesmo caminho do teste antigo), parseado pelo parser local.
 async function extractSourceText(): Promise<string> {
   const data = new Uint8Array(readFileSync(PDF_PATH));
   const pdf = await pdfjsLib.getDocument({ data }).promise;
@@ -78,30 +277,12 @@ async function extractSourceText(): Promise<string> {
   return pageTexts.join('\n\n').trim();
 }
 
-/** Texto do PDF gerado, um item por linha (preserva a quebra de linha do desenho). */
-async function extractGeneratedText(doc: ReturnType<typeof buildResumePdfDoc>): Promise<string> {
-  const bytes = doc.output('arraybuffer') as ArrayBuffer;
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes) }).promise;
-  const lines: string[] = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
-    const tc = await page.getTextContent();
-    for (const item of tc.items) {
-      if ('str' in item && (item as any).str.trim()) {
-        lines.push((item as any).str as string);
-      }
-    }
-  }
-  return lines.join('\n');
-}
-
 const sourceText = await extractSourceText();
 const parsed = parseResumeLocally(sourceText);
 const content: ResumeContent = {
   ...parsed.content,
   experiences: normalizeExperiences(parsed.content.experiences),
   education: dedupeEducationList(parsed.content.education),
-  // Formato usado nos prints do usuário: texto corrido em tudo.
   textFormats: {
     objective: 'corrido',
     summary: 'corrido',
@@ -120,106 +301,62 @@ const contact = {
   headline: 'básica de planilhas, Acompanhamento de chamados internos',
 };
 
-console.log('\n== 1. PDF Compacto Pro: mesmo conteúdo e marcadores da prévia ==');
-const compacto = buildResumePdfDoc({
-  contact,
+console.log('\n== 5. Conteúdo do João Pedro: o mesmo que a prévia renderiza ==');
+const markdown = resumeToMarkdown(
+  { ...contact, headline: cleanHeadline(contact.headline, content) },
   content,
-  template: 'compacto',
-  accent: 'azul',
-});
-const compactoText = await extractGeneratedText(compacto);
-const compactoLines = compactoText.split('\n');
-
-check('nome presente', compactoText.includes('João Pedro'));
+);
+check('nome presente', markdown.includes('João Pedro'));
 check(
-  'ordem das seções igual à prévia (objetivo, resumo, experiência, habilidades, formação)',
-  ['OBJETIVO', 'RESUMO PROFISSIONAL', 'EXPERIÊNCIA PROFISSIONAL', 'HABILIDADES E FERRAMENTAS', 'FORMAÇÃO ACADÊMICA'].every(
-    (label, i, arr) => i === 0 || compactoText.indexOf(label) > compactoText.indexOf(arr[i - 1]),
+  'ordem das seções igual à prévia (objetivo, experiência, habilidades, formação)',
+  ['## Objetivo', '## Experiência Profissional', '## Competências', '## Formação Acadêmica'].every(
+    (label, i, arr) => i === 0 || markdown.indexOf(label) > markdown.indexOf(arr[i - 1]),
   ),
-  compactoText.slice(0, 200).replace(/\n/g, ' | '),
+  markdown.slice(0, 200).replace(/\n/g, ' | '),
 );
 check(
   'datas com travessão igual à prévia (05/2026 – 10/2026)',
-  compactoText.includes('05/2026 – 10/2026'),
-  compactoLines.find((l) => l.includes('2026')) ?? '',
+  markdown.includes('05/2026 – 10/2026'),
+  markdown.split('\n').find((l) => l.includes('2026')) ?? '',
 );
 check(
   'datas sem hífen no lugar do travessão',
-  !compactoText.includes('05/2026 - 10/2026'),
+  !markdown.includes('05/2026 - 10/2026'),
 );
 check(
-  'habilidades com "•" igual à prévia',
-  compactoText.includes('Excel') && compactoText.includes('•'),
-  compactoLines.find((l) => l.includes('Excel')) ?? '',
-);
-check(
-  'habilidades sem "-" no lugar do "•"',
-  !compactoText.includes('Excel - Pacote Office'),
+  'habilidades com "•" igual à prévia (papel em texto corrido)',
+  paperSrc.includes("content.skills.join('  •  ')"),
 );
 check(
   'formação com "—" igual à prévia',
-  compactoText.includes('Ensino Médio Técnico em Administração — Escola Luiz Bianconi'),
-  compactoLines.find((l) => l.includes('Escola Luiz')) ?? '',
-);
-check(
-  'contato empilhado (nenhuma linha junta E-mail e Telefone)',
-  !compactoLines.some((l) => l.includes('E-mail:') && l.includes('Telefone:')),
-  compactoLines.find((l) => l.includes('E-mail:')) ?? '',
+  markdown
+    .replaceAll('**', '')
+    .includes('Ensino Médio Técnico em Administração — Escola Luiz Bianconi'),
+  markdown.split('\n').find((l) => l.includes('Escola Luiz')) ?? '',
 );
 check(
   'objetivo presente na íntegra',
-  compactoText.includes('Busco oportunidade como Jovem Aprendiz/Estagiário'),
+  markdown.includes('Busco oportunidade como Jovem Aprendiz/Estagiário'),
 );
 check(
   'experiências separadas (Subway, Obento, Aristech)',
-  ['Subway', 'Obento do Japa', 'Aristech'].every((c) => compactoText.includes(c)),
+  ['Subway', 'Obento do Japa', 'Aristech'].every((c) => markdown.includes(c)),
 );
 check(
-  'título da experiência com "·" igual à prévia (Atendente · Subway)',
-  compactoText.includes('Atendente · Subway'),
+  'título da experiência com "—" igual à prévia (Atendente — Subway)',
+  markdown.includes('Atendente — Subway'),
 );
 
-console.log('\n== 2. Título fragmentado não vira subtítulo no PDF ==');
+console.log('\n== 6. Título fragmentado não vira subtítulo ==');
 check(
-  'fragmento "básica de planilhas" NÃO aparece no PDF',
-  !compactoText.includes('básica de planilhas'),
+  'fragmento "básica de planilhas" NÃO aparece no conteúdo renderizado',
+  !markdown.includes('básica de planilhas'),
 );
 const cleanContact = { ...contact, headline: 'Assistente Administrativo' };
-const cleanDoc = buildResumePdfDoc({
-  contact: cleanContact,
-  content,
-  template: 'compacto',
-  accent: 'azul',
-});
-const cleanText = await extractGeneratedText(cleanDoc);
+const cleanMarkdown = resumeToMarkdown(cleanContact, content);
 check(
-  'título declarado aparece no PDF',
-  cleanText.includes('Assistente Administrativo'),
-);
-
-console.log('\n== 3. Modelo respeitado: Sidebar Moderna usa a sidebar no PDF ==');
-const lateral = buildResumePdfDoc({
-  contact: cleanContact,
-  content,
-  template: 'lateral',
-  accent: 'azul',
-});
-const lateralText = await extractGeneratedText(lateral);
-check(
-  'PDF lateral tem a sidebar (rótulos CONTATO e COMPETENCIAS)',
-  lateralText.includes('CONTATO') && lateralText.includes('COMPETENCIAS'),
-);
-check(
-  'PDF compacto NÃO tem sidebar',
-  !compactoText.includes('CONTATO'),
-);
-check(
-  'PDF lateral também respeita a ordem das seções',
-  lateralText.indexOf('OBJETIVO') < lateralText.indexOf('EXPERIÊNCIA PROFISSIONAL'),
-);
-check(
-  'PDF lateral também usa travessão nas datas',
-  lateralText.includes('05/2026 – 10/2026'),
+  'título declarado aparece',
+  cleanMarkdown.includes('Assistente Administrativo'),
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

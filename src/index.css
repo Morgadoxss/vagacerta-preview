@@ -409,11 +409,25 @@
   }
 }
 
-/* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro) */
+/* O papel do currículo é uma folha A4 de verdade (210 × 297 mm) em
+   todos os 22 modelos — na tela e no PDF baixado é o mesmo documento.
+   Na tela ele é reduzido para caber na coluna (o componente ResumePreview
+   aplica a escala); na impressão o @page tem margem 0 e a folha ocupa a
+   página inteira, sem encolher. Não mude estas medidas sem alinhar a
+   impressão em src/utils/printResume.ts. */
+#printable-document {
+  width: 210mm;
+  min-height: 297mm;
+}
+
+/* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro).
+   O download do PDF usa um iframe só com o papel (printResume.ts), então
+   estas regras valem para o Ctrl+P da página: a folha sai em tamanho real,
+   sem margens extras do navegador. */
 @media print {
   @page {
     size: A4;
-    margin: 12mm;
+    margin: 0;
   }
 
   html,
@@ -430,13 +444,25 @@
     display: none !important;
   }
 
+  /* A escala da folha na tela não vale na impressão: a folha sai em
+     tamanho real, sem encolher. */
+  .paper-scale-viewport {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .paper-scale-box {
+    transform: none !important;
+  }
+
   #printable-document {
     display: block !important;
-    width: 100% !important;
+    width: 210mm !important;
+    min-height: 297mm !important;
     max-width: none !important;
     margin: 0 !important;
-    padding: 0 !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     background: #ffffff !important;
     color: #0f172a !important;

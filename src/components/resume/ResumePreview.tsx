@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import {
   Briefcase,
   Check,
@@ -30,7 +30,11 @@ import {
   SectionKey,
   TemplateId,
 } from '@shared/types';
-import { buildLabeledContactItems } from '@shared/contactUtils';
+import {
+  buildLabeledContactItems,
+  isValidEmail,
+  phoneDigits,
+} from '@shared/contactUtils';
 import { cleanHeadline } from '@shared/headlineUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
@@ -43,7 +47,7 @@ import {
   joinTopicsAsText,
   type TextFormat,
 } from '@shared/textFormat';
-import { downloadResumePdf } from '../../utils/pdfExport';
+import { printResumePaper } from '../../utils/printResume';
 
 interface ResumePreviewProps {
   contact: ContactInfo;
@@ -608,6 +612,144 @@ function TemplateThumbnail({
           </div>
         </div>
       )}
+
+      {id === 'essencial' && (
+        <div className="flex h-full flex-col items-center gap-1 px-1 pt-0.5">
+          <div className="h-1.5 w-1/2 rounded bg-slate-800" />
+          <div className="h-0.5 w-1/4 rounded" style={{ backgroundColor: preset.primary }} />
+          <div className="w-full space-y-1 pt-0.5">
+            <div className="mx-auto h-1 w-1/4 rounded bg-slate-400" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-11/12 rounded bg-slate-200" />
+            <div className="mx-auto h-1 w-1/4 rounded bg-slate-400" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'viva' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="h-1.5 w-full rounded-sm"
+            style={{
+              background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
+            }}
+          />
+          <div className="flex-1 space-y-1 px-0.5">
+            <div className="h-1.5 w-2/3 rounded" style={{ backgroundColor: preset.dark }} />
+            <div className="flex gap-1">
+              <div className="h-1.5 w-6 rounded-full" style={{ backgroundColor: preset.soft }} />
+              <div className="h-1.5 w-6 rounded-full" style={{ backgroundColor: preset.soft }} />
+            </div>
+            <div className="h-2.5 w-full rounded-sm" style={{ backgroundColor: preset.soft }} />
+            <div className="h-1 w-4/5 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'sobrio' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="rounded-sm px-1.5 py-1 text-center"
+            style={{ backgroundColor: preset.dark }}
+          >
+            <div className="mx-auto h-1.5 w-1/2 rounded bg-white" />
+          </div>
+          <div className="h-px w-full" style={{ backgroundColor: preset.secondary }} />
+          <div className="space-y-1 px-0.5">
+            <div className="h-1 w-1/4 rounded bg-slate-500" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-11/12 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'foco' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div
+            className="grid flex-1 grid-cols-2 gap-1 rounded-sm border p-1"
+            style={{ backgroundColor: preset.soft, borderColor: preset.border }}
+          >
+            <div className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-3/4 rounded bg-slate-400" />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-2/3 rounded bg-slate-400" />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-3/4 rounded bg-slate-400" />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-1/2 rounded bg-slate-400" />
+            </div>
+          </div>
+          <div className="h-1 w-4/5 rounded bg-slate-200" />
+        </div>
+      )}
+
+      {id === 'jornada' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div className="flex flex-1 gap-1.5">
+            <div
+              className="w-6 shrink-0 space-y-1 border-r-2 pr-1.5 text-right"
+              style={{ borderRightColor: preset.border }}
+            >
+              <div className="ml-auto h-1 w-4 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="ml-auto h-1 w-3 rounded bg-slate-300" />
+              <div className="ml-auto h-1 w-4 rounded" style={{ backgroundColor: preset.primary }} />
+            </div>
+            <div className="flex-1 space-y-1 pt-0.5">
+              <div className="h-1 w-3/4 rounded bg-slate-600" />
+              <div className="h-1 w-full rounded bg-slate-200" />
+              <div className="h-1 w-2/3 rounded bg-slate-600" />
+              <div className="h-1 w-5/6 rounded bg-slate-200" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {id === 'cartao' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-1"
+            style={{
+              background: `linear-gradient(120deg, ${preset.dark} 0%, ${preset.primary} 100%)`,
+            }}
+          >
+            <div className="h-3.5 w-3.5 shrink-0 rounded-full bg-white/30 ring-1 ring-white/50" />
+            <div className="flex-1 space-y-0.5">
+              <div className="h-1.5 w-2/3 rounded bg-white" />
+              <div className="h-1 w-1/2 rounded bg-white/60" />
+            </div>
+          </div>
+          <div className="space-y-1 px-0.5">
+            <div className="h-1 w-1/3 rounded bg-slate-500" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-4/5 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'atspro' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1 w-full bg-slate-900" />
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1.5 w-3/4 rounded bg-slate-900" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="border-b border-slate-300 pb-1">
+              <div className="h-1 w-1/4 rounded bg-slate-900" />
+            </div>
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -627,8 +769,30 @@ export function ResumePreview({
   applyNonce = 0,
 }: ResumePreviewProps) {
   const [copied, setCopied] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [groupFilter, setGroupFilter] = useState<TemplateGroupFilter>('todos');
+  // Folha A4: o papel tem 210 mm de largura e é reduzido para caber na
+  // coluna — o que aparece na tela é o documento em tamanho real, igual
+  // ao PDF baixado. A escala é medida (a coluna muda com a janela e com
+  // a aba aberta) e a altura do embrulho acompanha a escala, para não
+  // deixar buraco nem cortar o papel.
+  const paperViewportRef = useRef<HTMLDivElement>(null);
+  const paperBoxRef = useRef<HTMLDivElement>(null);
+  const [paperScale, setPaperScale] = useState(1);
+  const [paperBoxHeight, setPaperBoxHeight] = useState(0);
+  useLayoutEffect(() => {
+    const viewport = paperViewportRef.current;
+    const box = paperBoxRef.current;
+    if (!viewport || !box) return;
+    const update = () => {
+      setPaperScale(Math.min(1, viewport.clientWidth / box.offsetWidth));
+      setPaperBoxHeight(box.offsetHeight);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [template, applyNonce]);
   const showExperiences = content.includeExperiences !== false;
 
   // Título guardado de importação antiga pode ser fragmento de tarefa
@@ -666,27 +830,39 @@ export function ResumePreview({
     }
   };
 
-  const handleDownloadPdf = () => {
-    setDownloading(true);
-    try {
-      const savedName = downloadResumePdf({
-        contact,
-        content,
-        template: activeMeta.id,
-        accent: preset.id,
-        fileNameBase,
-      });
+  // O download imprime o próprio papel da prévia (printResumePaper):
+  // o PDF baixado é o mesmo HTML da tela, em todos os modelos — não um
+  // segundo desenho. A validação de nome/contato é a mesma que o download
+  // antigo fazia.
+  const handleDownloadPdf = async () => {
+    if (!contact.fullName.trim()) {
+      onNotify?.('error', 'Adicione seu nome completo antes de baixar o PDF.');
+      return;
+    }
+    if (!isValidEmail(contact.email) && phoneDigits(contact.phone).length < 10) {
       onNotify?.(
-        'success',
-        `PDF "${savedName}" salvo! Confira o arquivo na pasta Downloads do seu celular ou computador.`,
+        'error',
+        'Adicione um e-mail válido ou um telefone antes de baixar o PDF.',
+      );
+      return;
+    }
+    const paper =
+      paperBoxRef.current?.querySelector<HTMLElement>('#printable-document');
+    if (!paper) {
+      onNotify?.('error', 'Não foi possível abrir a impressão. Tente de novo.');
+      return;
+    }
+    try {
+      await printResumePaper(paper, fileNameBase || contact.fullName || 'curriculo');
+      onNotify?.(
+        'info',
+        'Na janela que abrir, escolha "Salvar como PDF" para baixar o currículo igual à prévia.',
       );
     } catch (err) {
       onNotify?.(
         'error',
         err instanceof Error ? err.message : 'Não foi possível gerar o arquivo PDF.',
       );
-    } finally {
-      setDownloading(false);
     }
   };
 
@@ -732,7 +908,7 @@ export function ResumePreview({
           text={content.objective}
           format={textFormatOf('objective')}
           className={`leading-relaxed text-slate-700 ${
-            variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px] sm:text-[13px]'
+            variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
           }`}
         />
       );
@@ -745,7 +921,7 @@ export function ResumePreview({
           text={content.summary}
           format={textFormatOf('summary')}
           className={`leading-relaxed text-slate-700 ${
-            variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px] sm:text-[13px]'
+            variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
           }`}
         />
       );
@@ -779,7 +955,7 @@ export function ResumePreview({
       if (variant === 'timeline') {
         return (
           <div
-            className="relative space-y-4 border-l-2 pl-4 sm:pl-5"
+            className="relative space-y-4 border-l-2 pl-5"
             style={{ borderColor: preset.border }}
           >
             {experiences.map((exp, idx) => {
@@ -789,7 +965,7 @@ export function ResumePreview({
               return (
                 <article key={exp.id} className="relative">
                   <span
-                    className="absolute -left-[23px] top-1.5 h-3 w-3 rounded-full border-2 border-white shadow-sm sm:-left-[27px]"
+                    className="absolute top-1.5 h-3 w-3 rounded-full border-2 border-white shadow-sm -left-[27px]"
                     style={{
                       backgroundColor: idx === 0 ? preset.primary : preset.secondary,
                     }}
@@ -857,7 +1033,7 @@ export function ResumePreview({
                 }
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                  <div className="text-[13px] sm:text-[13.5px]">
+                  <div className="text-[13.5px]">
                     <span className="font-bold text-slate-900">
                       {exp.role || 'Cargo'}
                     </span>
@@ -885,7 +1061,7 @@ export function ResumePreview({
                   (textFormatOf('experiences') === 'corrido' ? (
                     <p
                       className={`mt-1.5 leading-relaxed text-slate-700 ${
-                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12px] sm:text-[12.5px]'
+                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px]'
                       }`}
                     >
                       {joinTopicsAsText(exp.bullets.filter(Boolean))}
@@ -893,7 +1069,7 @@ export function ResumePreview({
                   ) : (
                     <ul
                       className={`mt-1.5 space-y-1 leading-relaxed text-slate-700 ${
-                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12px] sm:text-[12.5px]'
+                        variant === 'compacto' ? 'text-[11.5px]' : 'text-[12.5px]'
                       }`}
                     >
                       {exp.bullets.filter(Boolean).map((b, idx) => (
@@ -1110,7 +1286,7 @@ export function ResumePreview({
                   ? 'text-[10.5px]'
                   : headingVariant === 'minimal'
                   ? 'text-[10.5px] text-slate-500'
-                  : 'text-[11px] sm:text-[11.5px]'
+                  : 'text-[11.5px]'
               }`}
               style={
                 headingVariant === 'minimal'
@@ -1139,7 +1315,7 @@ export function ResumePreview({
         >
           {/* Sidebar esquerda */}
           <aside
-            className="flex flex-col gap-5 p-4 text-white sm:p-6"
+            className="flex flex-col gap-5 text-white p-6"
             style={{
               background: `linear-gradient(180deg, ${preset.dark} 0%, ${preset.primary} 100%)`,
             }}
@@ -1149,11 +1325,11 @@ export function ResumePreview({
                 {getInitials(contact.fullName)}
               </div>
               <div>
-                <h1 className="text-base font-bold leading-tight text-white sm:text-lg">
+                <h1 className="font-bold leading-tight text-white text-lg">
                   {displayName}
                 </h1>
                 {contact.headline && (
-                  <p className="mt-1 text-[11px] font-medium leading-snug text-white/85 sm:text-xs">
+                  <p className="mt-1 font-medium leading-snug text-white/85 text-xs">
                     {contact.headline}
                   </p>
                 )}
@@ -1165,7 +1341,7 @@ export function ResumePreview({
                 <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/70">
                   Contato
                 </h3>
-                <ul className="space-y-1.5 text-[10.5px] leading-snug text-white/90 sm:text-[11.5px]">
+                <ul className="space-y-1.5 leading-snug text-white/90 text-[11.5px]">
                   {contactEntries.map((item, idx) => {
                     const Icon = item.icon;
                     return (
@@ -1188,7 +1364,7 @@ export function ResumePreview({
                   {content.skills.map((skill) => (
                     <span
                       key={skill}
-                      className="rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white ring-1 ring-white/20 sm:text-[11px]"
+                      className="rounded-md bg-white/15 px-2 py-0.5 font-medium text-white ring-1 ring-white/20 text-[11px]"
                     >
                       {skill}
                     </span>
@@ -1202,7 +1378,7 @@ export function ResumePreview({
                 <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/70">
                   Idiomas
                 </h3>
-                <ul className="space-y-1.5 text-[10.5px] text-white/90 sm:text-[11.5px]">
+                <ul className="space-y-1.5 text-white/90 text-[11.5px]">
                   {content.languages.map((lang) => (
                     <li key={lang.id} className="flex justify-between gap-1">
                       <span className="font-semibold text-white">{lang.name}</span>
@@ -1215,7 +1391,7 @@ export function ResumePreview({
           </aside>
 
           {/* Corpo principal */}
-          <div className="space-y-5 p-4 sm:p-7">
+          <div className="space-y-5 p-7">
             {renderOrderedSections(mainKeys, 'bar', 'default')}
           </div>
         </div>
@@ -1234,17 +1410,17 @@ export function ResumePreview({
         >
           <div className="h-2 w-full" style={{ backgroundColor: preset.primary }} />
           <div className="grid grid-cols-[64%_36%]">
-            <div className="space-y-5 p-4 sm:p-7">
+            <div className="space-y-5 p-7">
               <header>
                 <h1
-                  className="text-xl font-bold tracking-tight sm:text-2xl"
+                  className="font-bold tracking-tight text-2xl"
                   style={{ color: preset.dark }}
                 >
                   {displayName}
                 </h1>
                 {contact.headline && (
                   <p
-                    className="mt-0.5 text-xs font-semibold sm:text-sm"
+                    className="mt-0.5 font-semibold text-sm"
                     style={{ color: preset.primary }}
                   >
                     {contact.headline}
@@ -1254,7 +1430,7 @@ export function ResumePreview({
 
               {content.summary.trim() && (
                 <div
-                  className="rounded-lg border-l-4 p-3.5 text-[12px] leading-relaxed text-slate-700 sm:text-[12.5px]"
+                  className="rounded-lg border-l-4 p-3.5 leading-relaxed text-slate-700 text-[12.5px]"
                   style={{
                     backgroundColor: preset.soft,
                     borderLeftColor: preset.secondary,
@@ -1263,7 +1439,7 @@ export function ResumePreview({
                   <FormattedText
                     text={content.summary}
                     format={textFormatOf('summary')}
-                    className="text-[12px] leading-relaxed text-slate-700 sm:text-[12.5px]"
+                    className="leading-relaxed text-slate-700 text-[12.5px]"
                   />
                 </div>
               )}
@@ -1272,7 +1448,7 @@ export function ResumePreview({
             </div>
 
             <aside
-              className="flex flex-col gap-5 border-l p-4 sm:p-6"
+              className="flex flex-col gap-5 border-l p-6"
               style={{
                 backgroundColor: preset.soft,
                 borderLeftColor: preset.border,
@@ -1286,7 +1462,7 @@ export function ResumePreview({
                   >
                     Contato
                   </h3>
-                  <ul className="space-y-2 text-[10.5px] text-slate-700 sm:text-[11.5px]">
+                  <ul className="space-y-2 text-slate-700 text-[11.5px]">
                     {contactEntries.map((item, idx) => {
                       const Icon = item.icon;
                       return (
@@ -1362,17 +1538,17 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <header
-            className="border-b-4 px-6 py-6 text-white sm:px-9 sm:py-7"
+            className="border-b-4 text-white px-9 py-7"
             style={{
               backgroundColor: preset.dark,
               borderBottomColor: preset.secondary,
             }}
           >
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            <h1 className="font-bold tracking-tight text-2xl">
               {displayName}
             </h1>
             {contact.headline && (
-              <p className="mt-1 text-xs font-medium text-white/80 sm:text-sm">
+              <p className="mt-1 font-medium text-white/80 text-sm">
                 {contact.headline}
               </p>
             )}
@@ -1391,7 +1567,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="space-y-5 p-6 sm:p-9">
+          <div className="space-y-5 p-9">
             {renderOrderedSections(content.sectionOrder, 'double', 'default')}
           </div>
         </div>
@@ -1406,18 +1582,18 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <header
-            className="px-6 py-6 text-white sm:px-9 sm:py-7"
+            className="text-white px-9 py-7"
             style={{
               background: `linear-gradient(125deg, ${preset.dark} 0%, ${preset.primary} 62%, ${preset.secondary} 100%)`,
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+                <h1 className="font-bold tracking-tight text-2xl">
                   {displayName}
                 </h1>
                 {contact.headline && (
-                  <p className="mt-1 text-xs font-medium text-white/85 sm:text-sm">
+                  <p className="mt-1 font-medium text-white/85 text-sm">
                     {contact.headline}
                   </p>
                 )}
@@ -1445,7 +1621,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="space-y-5 p-6 sm:p-9">
+          <div className="space-y-5 p-9">
             {renderOrderedSections(content.sectionOrder, 'futurista', 'futurista')}
           </div>
         </div>
@@ -1465,17 +1641,17 @@ export function ResumePreview({
               background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
             }}
           />
-          <div className="p-6 sm:p-9">
+          <div className="p-9">
             <header className="mb-6 border-b border-slate-200 pb-4">
               <h1
-                className="text-xl font-bold tracking-tight sm:text-2xl"
+                className="font-bold tracking-tight text-2xl"
                 style={{ color: preset.dark }}
               >
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  className="mt-0.5 font-semibold text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -1519,14 +1695,14 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <div className="h-2.5 w-full" style={{ backgroundColor: preset.primary }} />
-          <div className="p-6 sm:p-9">
+          <div className="p-9">
             <header className="mb-6 border-b border-slate-200 pb-5">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">
+              <h1 className="font-bold tracking-tight text-slate-900 text-[26px]">
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-1 text-xs font-bold uppercase tracking-wider sm:text-sm"
+                  className="mt-1 font-bold uppercase tracking-wider text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -1550,7 +1726,7 @@ export function ResumePreview({
                 return (
                   <div
                     key={key}
-                    className="grid grid-cols-1 gap-2 border-b border-slate-100 pb-4 last:border-b-0 sm:grid-cols-[26%_74%] sm:gap-5"
+                    className="grid border-b border-slate-100 pb-4 last:border-b-0 grid-cols-[26%_74%] gap-5"
                   >
                     <h3
                       className="pt-0.5 text-[10.5px] font-bold uppercase tracking-widest"
@@ -1573,10 +1749,10 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="rounded-xl border border-slate-200 bg-white p-6 font-serif text-slate-900 shadow-lg sm:p-10"
+          className="rounded-xl border border-slate-200 bg-white font-serif text-slate-900 shadow-lg p-10"
         >
           <header className="mb-6 text-center">
-            <h1 className="text-2xl font-bold tracking-wide text-slate-900 sm:text-[26px]">
+            <h1 className="font-bold tracking-wide text-slate-900 text-[26px]">
               {displayName}
             </h1>
             {contact.headline && (
@@ -1613,14 +1789,14 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <header
-            className="flex flex-col justify-between gap-2 border-b-2 px-5 py-4 sm:flex-row sm:items-center sm:px-7"
+            className="flex justify-between gap-2 border-b-2 py-4 flex-row items-center px-7"
             style={{
               backgroundColor: preset.soft,
               borderBottomColor: preset.primary,
             }}
           >
             <div>
-              <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
+              <h1 className="font-bold text-slate-900 text-xl">
                 {displayName}
               </h1>
               {contact.headline && (
@@ -1633,7 +1809,7 @@ export function ResumePreview({
               )}
             </div>
             {contactEntries.length > 0 && (
-              <div className="flex flex-col items-start gap-0.5 text-[10.5px] text-slate-600 sm:items-end">
+              <div className="flex flex-col gap-0.5 text-[10.5px] text-slate-600 items-end">
                 {contactEntries.map((item, idx) => (
                   <span key={idx} className="break-all">
                     {item.value}
@@ -1643,7 +1819,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="space-y-3.5 p-5 sm:p-7">
+          <div className="space-y-3.5 p-7">
             {renderOrderedSections(content.sectionOrder, 'compacto', 'compacto')}
           </div>
         </div>
@@ -1655,10 +1831,10 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="rounded-xl border border-slate-200 bg-white p-7 text-slate-900 shadow-lg sm:p-11"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-11"
         >
           <header className="mb-7">
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[26px]">
+            <h1 className="font-semibold tracking-tight text-slate-900 text-[26px]">
               {displayName}
             </h1>
             {contact.headline && (
@@ -1686,11 +1862,11 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-300 bg-white text-slate-900 shadow-lg"
         >
           <header
-            className="px-6 py-5 text-white sm:px-8"
+            className="py-5 text-white px-8"
             style={{ backgroundColor: preset.dark }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h1 className="text-xl font-bold uppercase tracking-wide sm:text-2xl">
+              <h1 className="font-bold uppercase tracking-wide text-2xl">
                 {displayName}
               </h1>
               {contact.headline && (
@@ -1703,7 +1879,7 @@ export function ResumePreview({
               )}
             </div>
             {contactEntries.length > 0 && (
-              <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-white/15 pt-2.5 text-[11px] text-white/90 sm:grid-cols-2">
+              <div className="mt-3 grid gap-1.5 border-t border-white/15 pt-2.5 text-[11px] text-white/90 grid-cols-2">
                 {contactEntries.map((item, idx) => {
                   const Icon = item.icon;
                   return (
@@ -1717,7 +1893,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="space-y-4 p-5 sm:p-8">
+          <div className="space-y-4 p-8">
             {content.summary.trim() && (
               <div
                 className="rounded-md border border-slate-200 border-l-4 bg-slate-50 px-4 py-3 text-[12.5px] leading-relaxed text-slate-700"
@@ -1770,7 +1946,7 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="space-y-3.5 rounded-xl border border-slate-200 bg-slate-100/80 p-4 text-slate-900 shadow-lg sm:p-6"
+          className="space-y-3.5 rounded-xl border border-slate-200 bg-slate-100/80 text-slate-900 shadow-lg p-6"
         >
           <header
             className="rounded-xl p-5 text-white shadow-xs"
@@ -1778,11 +1954,11 @@ export function ResumePreview({
               background: `linear-gradient(135deg, ${preset.primary}, ${preset.dark})`,
             }}
           >
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            <h1 className="font-bold tracking-tight text-2xl">
               {displayName}
             </h1>
             {contact.headline && (
-              <p className="mt-1 text-xs font-medium text-white/85 sm:text-sm">
+              <p className="mt-1 font-medium text-white/85 text-sm">
                 {contact.headline}
               </p>
             )}
@@ -1845,17 +2021,17 @@ export function ResumePreview({
           id="printable-document"
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
-          <header className="grid grid-cols-1 sm:grid-cols-[62%_38%]">
+          <header className="grid grid-cols-[62%_38%]">
             <div
-              className="p-6 text-white sm:p-7"
+              className="text-white p-7"
               style={{ backgroundColor: preset.dark }}
             >
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+              <h1 className="font-bold tracking-tight text-2xl">
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-1 text-xs font-semibold sm:text-sm"
+                  className="mt-1 font-semibold text-sm"
                   style={{ color: preset.border }}
                 >
                   {contact.headline}
@@ -1863,7 +2039,7 @@ export function ResumePreview({
               )}
             </div>
             <div
-              className="flex flex-col justify-center gap-1.5 border-t p-5 text-[11px] text-slate-700 sm:border-l sm:border-t-0"
+              className="flex flex-col justify-center gap-1.5 p-5 text-[11px] text-slate-700 border-l border-t-0"
               style={{
                 backgroundColor: preset.soft,
                 borderColor: preset.border,
@@ -1884,8 +2060,8 @@ export function ResumePreview({
             </div>
           </header>
 
-          <div className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-[38%_62%] sm:p-8">
-            <div className="space-y-5 border-b border-slate-200 pb-4 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-5">
+          <div className="grid gap-5 grid-cols-[38%_62%] p-8">
+            <div className="space-y-5 border-slate-200 border-b-0 border-r pb-0 pr-5">
               {renderOrderedSections(sideKeys, 'bar', 'default')}
             </div>
             <div className="space-y-5">
@@ -1904,7 +2080,7 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg sm:p-9"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
         >
           <header className="mb-5 text-center">
             {contact.headline && (
@@ -1919,7 +2095,7 @@ export function ResumePreview({
                 {contact.headline}
               </span>
             )}
-            <h1 className="mt-2 font-serif text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="mt-2 font-serif font-bold tracking-tight text-slate-900 text-3xl">
               {displayName}
             </h1>
             {contactEntries.length > 0 && (
@@ -1931,7 +2107,7 @@ export function ResumePreview({
 
           {(content.summary.trim() || content.skills.length > 0) && (
             <div
-              className="mb-5 grid grid-cols-1 gap-4 border-y py-4 sm:grid-cols-[58%_42%]"
+              className="mb-5 grid gap-4 border-y py-4 grid-cols-[58%_42%]"
               style={{ borderColor: preset.border }}
             >
               <div>
@@ -1971,7 +2147,7 @@ export function ResumePreview({
         >
           <div className="h-1.5 w-full" style={{ backgroundColor: preset.primary }} />
           <div className="h-0.5 w-full" style={{ backgroundColor: preset.secondary }} />
-          <div className="p-6 sm:p-9">
+          <div className="p-9">
             <header className="mb-6 border-b border-slate-200 pb-4">
               <h1 className="font-serif text-2xl font-bold text-slate-900">
                 {displayName}
@@ -2028,18 +2204,18 @@ export function ResumePreview({
           id="printable-document"
           className="flex overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
-          <div className="flex w-3 shrink-0 flex-col sm:w-4">
+          <div className="flex shrink-0 flex-col w-4">
             <div className="flex-1" style={{ backgroundColor: preset.primary }} />
             <div className="flex-1" style={{ backgroundColor: preset.secondary }} />
           </div>
-          <div className="min-w-0 flex-1 p-6 sm:p-8">
+          <div className="min-w-0 flex-1 p-8">
             <header className="mb-6 border-b border-slate-200 pb-4">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              <h1 className="font-bold tracking-tight text-slate-900 text-2xl">
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  className="mt-0.5 font-semibold text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -2084,14 +2260,14 @@ export function ResumePreview({
               background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
             }}
           />
-          <div className="p-6 sm:p-9">
+          <div className="p-9">
             <header className="mb-5">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              <h1 className="font-bold tracking-tight text-slate-900 text-2xl">
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  className="mt-0.5 font-semibold text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -2172,10 +2348,10 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg sm:p-9"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
         >
           <header className="mb-6">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-[22px]">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[22px]">
               {displayName}
             </h1>
             {contact.headline && (
@@ -2212,10 +2388,10 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <header
-            className="border-b-2 px-6 py-6 text-center sm:px-9 sm:py-7"
+            className="border-b-2 text-center px-9 py-7"
             style={{ borderBottomColor: preset.primary }}
           >
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[28px]">
               {displayName}
             </h1>
             {contact.headline && (
@@ -2233,7 +2409,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="grid grid-cols-1 gap-6 p-6 sm:grid-cols-2 sm:p-8">
+          <div className="grid gap-6 grid-cols-2 p-8">
             <div className="space-y-5">
               {renderOrderedSections(leftKeys, 'underline', 'default')}
             </div>
@@ -2260,17 +2436,17 @@ export function ResumePreview({
               background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
             }}
           />
-          <div className="p-6 sm:p-9">
+          <div className="p-9">
             <header className="mb-6 border-b border-slate-200 pb-4">
               <h1
-                className="text-xl font-bold tracking-tight sm:text-2xl"
+                className="font-bold tracking-tight text-2xl"
                 style={{ color: preset.dark }}
               >
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  className="mt-0.5 font-semibold text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -2309,7 +2485,7 @@ export function ResumePreview({
                       style={{ backgroundColor: preset.primary }}
                     />
                     <h3
-                      className="text-[11px] font-bold uppercase tracking-wider sm:text-[11.5px]"
+                      className="font-bold uppercase tracking-wider text-[11.5px]"
                       style={{ color: preset.darkText }}
                     >
                       {SECTION_LABELS.experiences}
@@ -2350,7 +2526,7 @@ export function ResumePreview({
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                <div className="text-[13px] sm:text-[13.5px]">
+                                <div className="text-[13.5px]">
                                   <span className="font-bold text-slate-900">
                                     {exp.role || 'Cargo'}
                                   </span>
@@ -2407,14 +2583,14 @@ export function ResumePreview({
       return (
         <div
           id="printable-document"
-          className="rounded-xl border border-slate-200 bg-white p-6 font-serif text-slate-900 shadow-lg sm:p-10"
+          className="rounded-xl border border-slate-200 bg-white font-serif text-slate-900 shadow-lg p-10"
         >
           <header className="mb-6">
-            <h1 className="text-2xl font-bold tracking-wide text-slate-900 sm:text-[26px]">
+            <h1 className="font-bold tracking-wide text-slate-900 text-[26px]">
               {displayName}
             </h1>
             {contact.headline && (
-              <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 sm:text-xs">
+              <p className="mt-1 font-semibold uppercase tracking-[0.18em] text-slate-500 text-xs">
                 {contact.headline}
               </p>
             )}
@@ -2441,17 +2617,17 @@ export function ResumePreview({
           className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100/70 text-slate-900 shadow-lg"
         >
           <header
-            className="border-b-4 px-6 py-6 text-white sm:px-9 sm:py-7"
+            className="border-b-4 text-white px-9 py-7"
             style={{
               backgroundColor: preset.dark,
               borderBottomColor: preset.secondary,
             }}
           >
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            <h1 className="font-bold tracking-tight text-2xl">
               {displayName}
             </h1>
             {contact.headline && (
-              <p className="mt-1 text-xs font-medium text-white/80 sm:text-sm">
+              <p className="mt-1 font-medium text-white/80 text-sm">
                 {contact.headline}
               </p>
             )}
@@ -2470,7 +2646,7 @@ export function ResumePreview({
             )}
           </header>
 
-          <div className="space-y-3.5 p-4 sm:p-6">
+          <div className="space-y-3.5 p-6">
             {content.sectionOrder.map((key) => {
               const body = renderSectionContent(key, { variant: 'default' });
               if (!body) return null;
@@ -2508,19 +2684,19 @@ export function ResumePreview({
           className="flex overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
         >
           <div
-            className="w-1.5 shrink-0 sm:w-2"
+            className="shrink-0 w-2"
             style={{
               background: `linear-gradient(180deg, ${preset.primary}, ${preset.secondary})`,
             }}
           />
-          <div className="min-w-0 flex-1 p-6 sm:p-9">
+          <div className="min-w-0 flex-1 p-9">
             <header className="mb-6">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              <h1 className="font-bold tracking-tight text-slate-900 text-2xl">
                 {displayName}
               </h1>
               {contact.headline && (
                 <p
-                  className="mt-0.5 text-xs font-semibold sm:text-sm"
+                  className="mt-0.5 font-semibold text-sm"
                   style={{ color: preset.primary }}
                 >
                   {contact.headline}
@@ -2556,22 +2732,478 @@ export function ResumePreview({
       );
     }
 
+    // 23. ESSENCIAL PURO ('essencial' — nome centralizado, títulos em
+    // caixa alta com filetes laterais, quase nenhuma cor)
+    if (template === 'essencial') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6 text-center">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[26px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-sm font-medium text-slate-600">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] text-slate-500">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+            <div
+              className="mx-auto mt-4 h-px w-24"
+              style={{ backgroundColor: preset.primary }}
+            />
+          </header>
+
+          <div className="space-y-5">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, {});
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <div className="mb-2 flex items-center gap-3">
+                    <span className="h-px flex-1 bg-slate-200" />
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                      {SECTION_LABELS[key]}
+                    </h3>
+                    <span className="h-px flex-1 bg-slate-200" />
+                  </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 24. VIVA CRIATIVO ('viva' — barra em degradê, pílulas de contato
+    // e resumo em destaque com cor contida)
+    if (template === 'viva') {
+      const mainKeys = content.sectionOrder.filter((k) => k !== 'summary');
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="h-2.5 w-full"
+            style={{
+              background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})`,
+            }}
+          />
+          <div className="p-9">
+            <header className="mb-6">
+              <h1 className="font-bold tracking-tight text-slate-900 text-[26px]">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-1 text-sm font-semibold"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                  {contactEntries.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium break-all"
+                        style={{
+                          backgroundColor: preset.soft,
+                          color: preset.darkText,
+                        }}
+                      >
+                        <Icon className="h-3 w-3 shrink-0" />
+                        {item.value}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </header>
+
+            {content.summary.trim() && (
+              <div
+                className="mb-5 rounded-lg border-l-4 p-3.5 leading-relaxed text-slate-700 text-[12.5px]"
+                style={{
+                  backgroundColor: preset.soft,
+                  borderLeftColor: preset.secondary,
+                }}
+              >
+                <FormattedText
+                  text={content.summary}
+                  format={textFormatOf('summary')}
+                  className="leading-relaxed text-slate-700 text-[12.5px]"
+                />
+              </div>
+            )}
+
+            <div className="space-y-5">
+              {renderOrderedSections(mainKeys, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 25. SÓBRIO EXECUTIVO ('sobrio' — faixa escura com nome serifado
+    // centralizado e regra dupla)
+    if (template === 'sobrio') {
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <header
+            className="px-9 py-8 text-center"
+            style={{ backgroundColor: preset.dark }}
+          >
+            <h1 className="font-serif font-bold tracking-tight text-white text-[26px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 font-serif text-sm italic text-white/80">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-3 text-[11.5px] text-white/75">
+                {contactEntries.map((c) => c.value).join('   |   ')}
+              </p>
+            )}
+          </header>
+          <div
+            className="h-0.5 w-full"
+            style={{ backgroundColor: preset.secondary }}
+          />
+          <div className="space-y-5 p-9">
+            {renderOrderedSections(content.sectionOrder, 'double', 'classico')}
+          </div>
+        </div>
+      );
+    }
+
+    // 26. FOCO EM HABILIDADES ('foco' — painel de competências em grade
+    // de duas colunas logo após o cabeçalho)
+    if (template === 'foco') {
+      const restKeys = content.sectionOrder.filter((k) => k !== 'skills');
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-5">
+            <h1 className="font-bold tracking-tight text-slate-900 text-2xl">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p
+                className="mt-0.5 font-semibold text-sm"
+                style={{ color: preset.primary }}
+              >
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] text-slate-600">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+            <div className="mt-3 border-b border-slate-200" />
+          </header>
+
+          {content.skills.length > 0 && (
+            <div
+              className="mb-5 rounded-lg border p-4"
+              style={{
+                backgroundColor: preset.soft,
+                borderColor: preset.border,
+              }}
+            >
+              <h3
+                className="mb-2.5 text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: preset.darkText }}
+              >
+                Principais competências
+              </h3>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                {content.skills.map((skill) => (
+                  <span
+                    key={skill}
+                    className="flex items-center gap-2 text-[12px] font-medium text-slate-700"
+                  >
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: preset.primary }}
+                    />
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-5">
+            {renderOrderedSections(restKeys, 'bar', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 27. JORNADA PROFISSIONAL ('jornada' — experiências em duas
+    // colunas: data à esquerda com filete, cargo e tarefas à direita)
+    if (template === 'jornada') {
+      const restKeys = content.sectionOrder.filter((k) => k !== 'experiences');
+      const experiences = normalizeExperiences(content.experiences);
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="h-1.5 w-full"
+            style={{ backgroundColor: preset.primary }}
+          />
+          <div className="p-9">
+            <header className="mb-6 border-b border-slate-200 pb-4">
+              <h1
+                className="font-bold tracking-tight text-2xl"
+                style={{ color: preset.dark }}
+              >
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-0.5 font-semibold text-sm"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <p className="mt-2 text-[11.5px] text-slate-600">
+                  {contactEntries.map((c) => c.value).join('  ·  ')}
+                </p>
+              )}
+            </header>
+
+            <div className="space-y-5">
+              {renderOrderedSections(restKeys, 'bar', 'default')}
+
+              {showExperiences && (
+                <section>
+                  <div className="mb-3 flex items-center gap-2">
+                    <span
+                      className="h-3.5 w-1 rounded-full"
+                      style={{ backgroundColor: preset.primary }}
+                    />
+                    <h3
+                      className="font-bold uppercase tracking-wider text-[11.5px]"
+                      style={{ color: preset.darkText }}
+                    >
+                      {SECTION_LABELS.experiences}
+                    </h3>
+                  </div>
+                  {experiences.length === 0 ? (
+                    <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-[11.5px] text-slate-600">
+                      <span>
+                        Nenhuma experiência em empresas adicionada. Clique em
+                        &apos;+ Adicionar empresa&apos; para incluir seu
+                        histórico ou desative esta seção no botão acima.
+                      </span>
+                      {onGoToEditExperiences && (
+                        <button
+                          type="button"
+                          onClick={onGoToEditExperiences}
+                          className="font-semibold underline"
+                          style={{ color: preset.primary }}
+                        >
+                          + Adicionar empresa
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <ol className="space-y-4">
+                      {experiences.map((exp) => (
+                        <li key={exp.id} className="flex gap-4">
+                          <div
+                            className="w-[76px] shrink-0 border-r-2 pr-3 text-right"
+                            style={{ borderRightColor: preset.border }}
+                          >
+                            <div
+                              className="text-[11px] font-bold leading-tight"
+                              style={{ color: preset.darkText }}
+                            >
+                              {exp.startDate || '—'}
+                            </div>
+                            <div className="text-[10.5px] leading-tight text-slate-500">
+                              {exp.current ? 'Atual' : exp.endDate || ''}
+                            </div>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13.5px]">
+                              <span className="font-bold text-slate-900">
+                                {exp.role || 'Cargo'}
+                              </span>
+                              {exp.company && (
+                                <span
+                                  className="font-semibold"
+                                  style={{ color: preset.darkText }}
+                                >
+                                  {' · '}
+                                  {exp.company}
+                                </span>
+                              )}
+                              {exp.location && (
+                                <span className="text-slate-500">
+                                  {' · '}
+                                  {exp.location}
+                                </span>
+                              )}
+                            </div>
+                            {exp.bullets.filter(Boolean).length > 0 &&
+                              (textFormatOf('experiences') === 'corrido' ? (
+                                <p className="mt-1.5 text-[12px] leading-relaxed text-slate-700">
+                                  {joinTopicsAsText(exp.bullets.filter(Boolean))}
+                                </p>
+                              ) : (
+                                <ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-slate-700">
+                                  {exp.bullets.filter(Boolean).map((b, bIdx) => (
+                                    <li key={bIdx} className="flex items-start gap-2">
+                                      <span
+                                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                                        style={{ backgroundColor: preset.primary }}
+                                      />
+                                      <span>{b}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ))}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 28. CARTÃO PESSOAL ('cartao' — cabeçalho em cartão com degradê,
+    // iniciais em destaque e contatos)
+    if (template === 'cartao') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <div
+            className="mb-6 flex items-center gap-4 rounded-2xl p-5 text-white"
+            style={{
+              background: `linear-gradient(120deg, ${preset.dark} 0%, ${preset.primary} 100%)`,
+            }}
+          >
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/15 text-lg font-bold ring-2 ring-white/30">
+              {getInitials(contact.fullName)}
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-bold leading-tight text-white text-[22px]">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p className="mt-0.5 font-medium text-white/85 text-[13px]">
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/80">
+                  {contactEntries.map((c) => c.value).join('  ·  ')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {renderOrderedSections(content.sectionOrder, 'underline', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 29. ATS PRO ('atspro' — só preto e cinza, nome em caixa alta e
+    // títulos com filete, máxima leitura por sistemas ATS)
+    if (template === 'atspro') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <div className="mb-1 h-[3px] w-full bg-slate-900" />
+          <header className="mb-6 pt-4">
+            <h1 className="font-bold uppercase tracking-wide text-slate-900 text-[22px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-0.5 text-[13px] font-medium text-slate-700">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600">
+                {contactEntries.map((c) => c.value).join('   |   ')}
+              </p>
+            )}
+          </header>
+
+          <div className="space-y-5">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, {});
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <div className="mb-2 border-b border-slate-300 pb-1">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-900">
+                      {SECTION_LABELS[key]}
+                    </h3>
+                  </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
     // Fallback genérico (não deve ocorrer: TemplateId é um union fechado)
     return (
       <div
         id="printable-document"
-        className="rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg sm:p-9"
+        className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
       >
         <header
           className="mb-6 border-l-4 pl-4"
           style={{ borderLeftColor: preset.primary }}
         >
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+          <h1 className="font-bold tracking-tight text-slate-900 text-2xl">
             {displayName}
           </h1>
           {contact.headline && (
             <p
-              className="mt-0.5 text-xs font-semibold sm:text-sm"
+              className="mt-0.5 font-semibold text-sm"
               style={{ color: preset.primary }}
             >
               {contact.headline}
@@ -2790,9 +3422,27 @@ export function ResumePreview({
 
       {/* Folha A4 renderizada — remontada a cada "Aplicar" (key), com os
           valores atuais. display:contents não cria caixa: não muda o
-          layout nem a impressão. */}
-      <div key={applyNonce} className="contents">
-        {renderDocumentPaper()}
+          layout nem a impressão. O embrulho reduz a folha de 210 mm para
+          caber na coluna (escala medida) — na tela e no PDF é a mesma
+          folha. Na impressão o CSS desfaz a escala (ver index.css). */}
+      <div
+        ref={paperViewportRef}
+        className="paper-scale-viewport w-full overflow-hidden"
+        style={{ height: paperBoxHeight ? paperBoxHeight * paperScale : undefined }}
+      >
+        <div
+          ref={paperBoxRef}
+          className="paper-scale-box"
+          style={{
+            width: '210mm',
+            transform: `scale(${paperScale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <div key={applyNonce} className="contents">
+            {renderDocumentPaper()}
+          </div>
+        </div>
       </div>
 
       {/* Barra fixa de download (único botão de baixar o PDF). Ela flutua
@@ -2809,18 +3459,17 @@ export function ResumePreview({
               Currículo pronto · {activeMeta.name}
             </div>
             <div className="text-[11px] text-muted">
-              O PDF vai para a pasta Downloads
+              O PDF sai igual à prévia — escolha “Salvar como PDF”
             </div>
           </div>
           <button
             type="button"
             id="btn-baixar-pdf"
             onClick={handleDownloadPdf}
-            disabled={downloading}
             className="btn-primary shrink-0 px-4 py-2.5 text-sm"
           >
             <Download className="h-4 w-4" />
-            {downloading ? 'Gerando...' : 'Baixar PDF'}
+            Baixar PDF
           </button>
         </div>
       </div>

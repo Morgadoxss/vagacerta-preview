@@ -20,7 +20,8 @@ import {
   isValidEmail,
 } from '@shared/emailApply';
 import { clientGenerateLetter } from '../../services/clientEngine';
-import { downloadResumePdf } from '../../utils/pdfExport';
+import { printResumePaper } from '../../utils/printResume';
+import { ResumePreview } from '../resume/ResumePreview';
 
 interface EmailApplyModalProps {
   job: ExternalJob;
@@ -54,6 +55,10 @@ export function EmailApplyModal({
   const [prepareError, setPrepareError] = useState('');
   const [mailtoOpened, setMailtoOpened] = useState(false);
   const startedRef = useRef(false);
+  // Papel escondido da prévia: o PDF deste modal sai do mesmo HTML da
+  // prévia (printResumePaper), não do desenho jsPDF antigo. O papel
+  // fica fora da tela, mas montado — sem ele não há o que imprimir.
+  const printPaperHostRef = useRef<HTMLDivElement>(null);
 
   const content = adaptedResume?.tailoredContent ?? resume.content;
   const pdfLabel = adaptedResume
@@ -104,18 +109,24 @@ export function EmailApplyModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleDownloadPdf = () => {
+  // "Baixar PDF" imprime o próprio papel da prévia (printResumePaper):
+  // o PDF baixado é o mesmo HTML da tela, igual ao da página Currículo.
+  const handleDownloadPdf = async () => {
+    const paper =
+      printPaperHostRef.current?.querySelector<HTMLElement>('#printable-document');
+    if (!paper) {
+      onNotify('error', 'Não foi possível abrir a impressão. Tente de novo.');
+      return;
+    }
     try {
-      const fileName = downloadResumePdf({
-        contact: resume.contact,
-        content,
-        template: adaptedResume?.template ?? resume.template,
-        accent: adaptedResume?.accent ?? resume.accent,
-        fileNameBase: adaptedResume
-          ? `curriculo-${job.title}`
-          : 'curriculo',
-      });
-      onNotify('success', `PDF baixado (${fileName}). Anexe-o no e-mail antes de enviar.`);
+      await printResumePaper(
+        paper,
+        adaptedResume ? `curriculo-${job.title}` : 'curriculo',
+      );
+      onNotify(
+        'success',
+        'Na janela que abrir, escolha "Salvar como PDF" e anexe-o no e-mail antes de enviar.',
+      );
     } catch (err) {
       onNotify(
         'error',
@@ -290,6 +301,33 @@ export function EmailApplyModal({
             )}
           </div>
         )}
+      </div>
+      {/* Papel A4 escondido: o PDF deste modal é impresso dele (o mesmo
+          HTML da prévia da página Currículo). Fica fora da tela e sem
+          altura — só existe para a impressão. visibility:hidden esconde
+          também a barra fixa "Baixar PDF" da prévia (elemento fixed
+          ignora o deslocamento do ancestral). */}
+      <div
+        ref={printPaperHostRef}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: '-10000px',
+          top: 0,
+          width: '210mm',
+          height: 0,
+          overflow: 'hidden',
+          visibility: 'hidden',
+          pointerEvents: 'none',
+        }}
+      >
+        <ResumePreview
+          contact={resume.contact}
+          content={content}
+          template={adaptedResume?.template ?? resume.template}
+          accent={adaptedResume?.accent ?? resume.accent}
+          onChangeTemplate={() => {}}
+        />
       </div>
     </div>
   );
