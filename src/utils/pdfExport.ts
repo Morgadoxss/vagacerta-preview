@@ -29,20 +29,28 @@ import {
   joinTopicsAsText,
   type TextFormat,
 } from '@shared/textFormat';
+import { cleanHeadline } from '@shared/headlineUtils';
+
+/** Hex "#RRGGBB" do preset -> tupla RGB do jsPDF. */
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = (hex || '').replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+  if (Number.isNaN(n)) return [15, 23, 42];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 /**
- * Normalizes non-WinAnsi Unicode characters before writing into built-in jsPDF fonts
- * (keeping Portuguese accented characters intact).
+ * Normalizes text before writing into built-in jsPDF fonts. Os
+ * caracteres WinAnsi são preservados — "•", "·", "–", "—" e aspas
+ * curvas existem na fonte e são os mesmos da prévia (antes eles
+ * viravam "-" e o PDF saía com separadores diferentes da tela).
  */
 function sanitizePdfText(text: string): string {
   return (text || '')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2022|\u00B7|\u25B8/g, '-')
     .replace(/\u2192/g, '->')
+    .replace(/\u25B8/g, '-')
     .replace(/\u00A0/g, ' ')
-    .replace(/[^\x20-\xFF\n\r\t]/g, '')
+    .replace(/[^\x20-\xFF\n\r\t\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u00B7]/g, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
 }
@@ -70,7 +78,8 @@ function formattedPdfLines(
       width - 4,
     ) as string[];
     wrapped.forEach((line, i) => {
-      lines.push(i === 0 ? `- ${line}` : `  ${line}`);
+      // Mesmo marcador da prévia ("•"), não "-".
+      lines.push(i === 0 ? `• ${line}` : `  ${line}`);
     });
   }
   return lines;
@@ -156,15 +165,13 @@ function drawSectionHeaderSingle(
   }
 
   if (tpl === 'futurista') {
+    // Prévia 'futurista': losango + título, SEM régua abaixo.
     doc.setFillColor(...preset.secondaryRgb);
     doc.rect(x, y - 2.6, 2, 2, 'F');
     doc.setFont(fontFamily, 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(...preset.primaryRgb);
     doc.text(label, x + 4, y);
-    doc.setDrawColor(...preset.borderRgb);
-    doc.setLineWidth(0.35);
-    doc.line(x, y + 1.6, x + width, y + 1.6);
     return y + 5.5;
   }
 
@@ -190,14 +197,24 @@ function drawSectionHeaderSingle(
     return y + 5.5;
   }
 
+  if (tpl === 'compacto') {
+    // Prévia 'compacto': título pequeno em darkText, SEM régua abaixo
+    // (o PDF desenhava a régua e usava o azul primário, mais claro).
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...hexToRgb(preset.darkText));
+    doc.text(label, x, y);
+    return y + 4.8;
+  }
+
   doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(tpl === 'compacto' ? 9.5 : 10.5);
+  doc.setFontSize(10.5);
   doc.setTextColor(...preset.primaryRgb);
   doc.text(label, x, y);
   doc.setDrawColor(...(tpl === 'executivo' ? preset.primaryRgb : preset.borderRgb));
   doc.setLineWidth(tpl === 'executivo' ? 0.5 : 0.35);
   doc.line(x, y + 1.6, x + width, y + 1.6);
-  return y + (tpl === 'compacto' ? 4.8 : 5.5);
+  return y + 5.5;
 }
 
 function drawSkillChips(
@@ -292,7 +309,8 @@ function renderSidebarResumePdf(
   };
 
   const fullName = sanitizePdfText(contact.fullName || '');
-  const headline = sanitizePdfText(contact.headline || '');
+  // Título fragmentado de importação antiga não vira subtítulo.
+  const headline = sanitizePdfText(cleanHeadline(contact.headline, content) || '');
   // Contato rotulado ("E-mail: ...", "Telefone: (11) ...") e válido:
   // e-mail sem @ não entra e o telefone sai formatado.
   const contactItems = buildLabeledContactItems(contact).map((item) =>
@@ -443,7 +461,7 @@ function renderSidebarResumePdf(
         const period = sanitizePdfText(
           [exp.startDate, exp.current ? 'Atual' : exp.endDate]
             .filter(Boolean)
-            .join(' - '),
+            .join(' – '),
         );
         const loc = sanitizePdfText(exp.location);
         const meta = [period, loc].filter(Boolean).join(' · ');
@@ -452,7 +470,7 @@ function renderSidebarResumePdf(
         doc.setFontSize(10);
         doc.setTextColor(...SLATE_DARK);
         const roleLines = doc.splitTextToSize(
-          company ? `${role} - ${company}` : role,
+          company ? `${role} · ${company}` : role,
           mainW,
         ) as string[];
         doc.text(roleLines, mainX, cursor.y);
@@ -699,39 +717,30 @@ function renderSidebarResumePdf(
   }
 }
 
-export function downloadResumePdf({
+/**
+ * Monta o documento PDF do currículo (jsPDF) com o modelo selecionado
+ * — a mesma fonte de dados da prévia (mesmo template, mesma ordem de
+ * seções, mesmos marcadores). Exportada para testes: o teste gera o
+ * PDF em memória e confere o texto extraído.
+ */
+export function buildResumePdfDoc({
   contact,
   content,
   template,
   accent = 'azul',
-  fileNameBase,
 }: {
   contact: ContactInfo;
   content: ResumeContent;
   template: TemplateId;
   accent?: AccentPresetId;
-  fileNameBase?: string;
-}): string {
-  // Sem nome e sem contato, não há currículo para baixar: bloqueia em
-  // vez de gerar um PDF com nome falso ("Seu Nome Completo") ou sem
-  // nenhum meio de contato.
-  if (!contact.fullName.trim()) {
-    throw new Error('Adicione seu nome completo antes de baixar o PDF.');
-  }
-  if (!isValidEmail(contact.email) && phoneDigits(contact.phone).length < 10) {
-    throw new Error(
-      'Adicione um e-mail válido ou um telefone antes de baixar o PDF.',
-    );
-  }
+}): jsPDF {
   const resolvedTpl = getTemplateMeta(template).id;
   const preset = getAccentPreset(accent);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
   if (resolvedTpl === 'lateral' || resolvedTpl === 'criativo') {
     renderSidebarResumePdf(doc, contact, content, resolvedTpl, preset);
-    const filename = `${slugifyFileName(fileNameBase || contact.fullName || 'curriculo')}.pdf`;
-    doc.save(filename);
-    return filename;
+    return doc;
   }
 
   const pageWidth = 210;
@@ -771,7 +780,8 @@ export function downloadResumePdf({
   };
 
   const fullName = sanitizePdfText(contact.fullName || '');
-  const headline = sanitizePdfText(contact.headline || '');
+  // Título fragmentado de importação antiga não vira subtítulo.
+  const headline = sanitizePdfText(cleanHeadline(contact.headline, content) || '');
   // Contato rotulado ("E-mail: ...", "Telefone: (11) ...") e válido:
   // e-mail sem @ não entra e o telefone sai formatado.
   const contactItems = buildLabeledContactItems(contact).map((item) =>
@@ -889,38 +899,43 @@ export function downloadResumePdf({
     }
     cursor.y += 4;
   } else if (resolvedTpl === 'compacto') {
-    const contactRight = contactItems.slice(0, 3).join(' · ');
+    // Prévia 'compacto': nome + título à esquerda, contato empilhado
+    // (um item por linha, à direita) — o PDF juntava tudo numa linha
+    // só com " · " e o e-mail ficava cortado/ilegível.
+    const headlineLines = headline
+      ? (doc.splitTextToSize(headline, contentWidth - 8) as string[])
+      : [];
+    const nameBottom = 18.5 + (headlineLines.length > 0 ? 6 + (headlineLines.length - 1) * 4.5 : 0);
+    const contactBottom =
+      contactItems.length > 0 ? 18.5 + (contactItems.length - 1) * 4 : 0;
+    const headerH = Math.max(30, Math.max(nameBottom, contactBottom) + 5.5);
     doc.setFillColor(...preset.softRgb);
-    doc.rect(marginX, 11, contentWidth, 19, 'F');
+    doc.rect(marginX, 11, contentWidth, headerH - 11, 'F');
     doc.setDrawColor(...preset.primaryRgb);
     doc.setLineWidth(0.7);
-    doc.line(marginX, 30, marginX + contentWidth, 30);
+    doc.line(marginX, headerH, marginX + contentWidth, headerH);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
     doc.setTextColor(...SLATE_DARK);
     doc.text(fullName, marginX + 4, 18.5);
-    if (headline) {
+    if (headlineLines.length > 0) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
-      doc.setTextColor(...preset.primaryRgb);
-      doc.text(headline, marginX + 4, 24.5);
+      doc.setTextColor(...hexToRgb(preset.darkText));
+      doc.text(headlineLines, marginX + 4, 24.5);
     }
-    if (contactRight) {
+    if (contactItems.length > 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(...SLATE_BODY);
-      doc.text(contactRight, marginX + contentWidth - 4, 18.5, { align: 'right' });
-    }
-    if (contactItems.slice(3).length > 0) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(...SLATE_MUTED);
-      doc.text(contactItems.slice(3).join(' · '), marginX + contentWidth - 4, 24.5, {
-        align: 'right',
+      contactItems.forEach((ci, i) => {
+        doc.text(ci, marginX + contentWidth - 4, 18.5 + i * 4, {
+          align: 'right',
+        });
       });
     }
-    cursor.y = 36;
+    cursor.y = headerH + 6;
   } else if (resolvedTpl === 'faixa') {
     const cLines = contactItems.slice(0, 5);
     const headerH = Math.max(30, 12 + cLines.length * 4.5);
@@ -1366,7 +1381,7 @@ export function downloadResumePdf({
         const period = sanitizePdfText(
           [exp.startDate, exp.current ? 'Atual' : exp.endDate]
             .filter(Boolean)
-            .join(' - '),
+            .join(' – '),
         );
         const rightText = sanitizePdfText(
           [period, exp.location].filter(Boolean).join(' · '),
@@ -1633,6 +1648,34 @@ export function downloadResumePdf({
     }
   }
 
+  return doc;
+}
+
+export function downloadResumePdf({
+  contact,
+  content,
+  template,
+  accent = 'azul',
+  fileNameBase,
+}: {
+  contact: ContactInfo;
+  content: ResumeContent;
+  template: TemplateId;
+  accent?: AccentPresetId;
+  fileNameBase?: string;
+}): string {
+  // Sem nome e sem contato, não há currículo para baixar: bloqueia em
+  // vez de gerar um PDF com nome falso ("Seu Nome Completo") ou sem
+  // nenhum meio de contato.
+  if (!contact.fullName.trim()) {
+    throw new Error('Adicione seu nome completo antes de baixar o PDF.');
+  }
+  if (!isValidEmail(contact.email) && phoneDigits(contact.phone).length < 10) {
+    throw new Error(
+      'Adicione um e-mail válido ou um telefone antes de baixar o PDF.',
+    );
+  }
+  const doc = buildResumePdfDoc({ contact, content, template, accent });
   const filename = `${slugifyFileName(fileNameBase || contact.fullName || 'curriculo')}.pdf`;
   doc.save(filename);
   return filename;

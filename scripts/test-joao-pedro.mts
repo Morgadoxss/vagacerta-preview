@@ -137,6 +137,29 @@ check(
   parsed.contact.headline,
 );
 check(
+  'headline vazia: não há título declarado no cabeçalho (nada de outra seção vira título)',
+  parsed.contact.headline === '',
+  JSON.stringify(parsed.contact.headline),
+);
+// Título declarado no cabeçalho continua sendo headline; fragmento
+// de tarefa no corpo nunca vira título.
+const withTitle = parseResumeLocally(
+  'Maria Silva\nAssistente Administrativo\nmaria@email.com | (11) 99999-0000 | São Paulo, SP\nRESUMO PROFISSIONAL\nProfissional organizada.',
+);
+check(
+  'título declarado no cabeçalho vira headline',
+  withTitle.contact.headline === 'Assistente Administrativo',
+  JSON.stringify(withTitle.contact.headline),
+);
+const withFragment = parseResumeLocally(
+  'João Pedro\n- Busco oportunidade como Jovem Aprendiz/Estagiário\njoao@email.com | (11) 99999-0000 | Suzano, SP\nRESUMO PROFISSIONAL\nAcostumado a trabalhar em equipe.\nEXPERIÊNCIA PROFISSIONAL\nAtendente · Subway Mai/2026 - Out/2026\nAtendimento a clientes, Operação de caixa, Controle e análise básica de planilhas e Acompanhamento de chamados internos.',
+);
+check(
+  'fragmento de tarefa no corpo não vira headline',
+  withFragment.contact.headline === '',
+  JSON.stringify(withFragment.contact.headline),
+);
+check(
   'resumo mantém o typo do usuário ("lindando") sem alteração',
   parsed.content.summary.includes('lindando'),
   parsed.content.summary,

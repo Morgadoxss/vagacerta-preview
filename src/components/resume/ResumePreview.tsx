@@ -31,6 +31,7 @@ import {
   TemplateId,
 } from '@shared/types';
 import { buildLabeledContactItems } from '@shared/contactUtils';
+import { cleanHeadline } from '@shared/headlineUtils';
 import { dedupeEducationList } from '@shared/educationUtils';
 import { normalizeExperiences } from '@shared/experienceUtils';
 import {
@@ -612,7 +613,7 @@ function TemplateThumbnail({
 }
 
 export function ResumePreview({
-  contact,
+  contact: rawContact,
   content,
   template,
   accent = 'azul',
@@ -629,6 +630,15 @@ export function ResumePreview({
   const [downloading, setDownloading] = useState(false);
   const [groupFilter, setGroupFilter] = useState<TemplateGroupFilter>('todos');
   const showExperiences = content.includeExperiences !== false;
+
+  // Título guardado de importação antiga pode ser fragmento de tarefa
+  // ("básica de planilhas, ..."): ele não aparece como subtítulo em
+  // nenhum modelo — sem título declarado, fica sem subtítulo. Título
+  // declarado ou digitado pelo usuário passa intacto.
+  const contact = {
+    ...rawContact,
+    headline: cleanHeadline(rawContact.headline, content),
+  };
 
   const preset = getAccentPreset(accent);
   const activeMeta = getTemplateMeta(template);

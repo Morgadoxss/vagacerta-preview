@@ -883,18 +883,47 @@ export function parseResumeLocally(rawText: string): {
       ? toTitleCasePt(rawCandidateName)
       : rawCandidateName;
 
+  const sectionHeaders = {
+    contact: /^(?:contato|contatos|dados\s+pessoais|informa[çc][õo]es\s+de\s+contato|contact)\b/i,
+    // "Objetivo" é seção própria: o texto declarado pelo candidato nunca
+    // se mistura com o resumo e nunca é reescrito para outra área.
+    objective: /^(?:objetivo(?:\s+profissional)?|objective)\b/i,
+    summary: /^(?:resumo(?:\s+profissional)?|sobre(?:\s+mim)?|perfil(?:\s+profissional)?|summary|about)\b/i,
+    experiences: /^(?:experi[êe]ncias?(?:\s+(?:profissiona(?:l|is)|de\s+trabalho|anteriores?))?|hist[óo]rico(?:\s+(?:profissional|de\s+trabalho))?|atua[çc][ãa]o\s+profissional|atividades\s+profissionais|viv[êe]ncia\s+profissional|work\s+experience|experience)\b/i,
+    education: /^(?:forma[çc][ãa]o(?:\s+acad[êe]mica)?|educa[çc][ãa]o|escolaridade|education)\b/i,
+    skills: /^(?:habilidades(?:\s+e\s+(?:compet[êe]ncias|ferramentas))?|compet[êe]ncias(?:\s+t[ée]cnicas)?|conhecimentos|tecnologias|ferramentas|skills|tech\s+stack)\b/i,
+    languages: /^(?:idiomas|l[íi]nguas|languages)\b/i,
+    certifications: /^(?:projetos\s+e\s+certifica[çc][õo]es|cursos\s+e\s+certifica[çc][õo]es|certifica[çc][õo]es|cursos(?:\s+complementares)?|projetos|certifications|projects)\b/i,
+  };
+
   // Título/área: a primeira linha do cabeçalho que não é nome, contato,
   // cabeçalho de seção ("Histórico profissional") nem período. Em
   // "Empresa - Cargo", fica só o cargo. Linhas de objetivo ("Busco
   // oportunidade como...") nunca são headline — são o objetivo. Linhas
   // terminadas com ponto são frases (resumo/tópicos), não título, e
   // listas corridas de habilidades também não são título.
+  // O título vive NO CABEÇALHO: só valem as linhas antes do primeiro
+  // cabeçalho de seção. Sem título declarado no cabeçalho, não há
+  // headline — nunca se promove pedaço de outra seção (tópico de
+  // experiência, lista de habilidades) a título. E título começa com
+  // maiúscula: fragmento começando em minúscula ("básica de
+  // planilhas, ...") nunca é título.
+  const firstSectionIdx = lines.findIndex((line) => {
+    const clean = line.replace(/[:\-–]+$/, '').trim();
+    return (
+      isGenericHeading(line) ||
+      Object.values(sectionHeaders).some((re) => re.test(clean))
+    );
+  });
+  const headerLines =
+    firstSectionIdx === -1 ? lines : lines.slice(0, firstSectionIdx);
   const rawSecondCandidateHeadline =
-    lines.find(
+    headerLines.find(
       (line) =>
         line !== rawCandidateName &&
         line.length >= 5 &&
         line.length <= 80 &&
+        /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(line) &&
         !isMetadataOrContactLine(line) &&
         !isGenericHeading(line) &&
         !isPersonalDataLine(line) &&
@@ -912,19 +941,6 @@ export function parseResumeLocally(rawText: string): {
   const secondCandidateHeadline = rawSecondCandidateHeadline
     ? extractRoleFromHeaderLine(stripBulletMarker(rawSecondCandidateHeadline))
     : '';
-
-  const sectionHeaders = {
-    contact: /^(?:contato|contatos|dados\s+pessoais|informa[çc][õo]es\s+de\s+contato|contact)\b/i,
-    // "Objetivo" é seção própria: o texto declarado pelo candidato nunca
-    // se mistura com o resumo e nunca é reescrito para outra área.
-    objective: /^(?:objetivo(?:\s+profissional)?|objective)\b/i,
-    summary: /^(?:resumo(?:\s+profissional)?|sobre(?:\s+mim)?|perfil(?:\s+profissional)?|summary|about)\b/i,
-    experiences: /^(?:experi[êe]ncias?(?:\s+(?:profissiona(?:l|is)|de\s+trabalho|anteriores?))?|hist[óo]rico(?:\s+(?:profissional|de\s+trabalho))?|atua[çc][ãa]o\s+profissional|atividades\s+profissionais|viv[êe]ncia\s+profissional|work\s+experience|experience)\b/i,
-    education: /^(?:forma[çc][ãa]o(?:\s+acad[êe]mica)?|educa[çc][ãa]o|escolaridade|education)\b/i,
-    skills: /^(?:habilidades(?:\s+e\s+(?:compet[êe]ncias|ferramentas))?|compet[êe]ncias(?:\s+t[ée]cnicas)?|conhecimentos|tecnologias|ferramentas|skills|tech\s+stack)\b/i,
-    languages: /^(?:idiomas|l[íi]nguas|languages)\b/i,
-    certifications: /^(?:projetos\s+e\s+certifica[çc][õo]es|cursos\s+e\s+certifica[çc][õo]es|certifica[çc][õo]es|cursos(?:\s+complementares)?|projetos|certifications|projects)\b/i,
-  };
 
   type Bucket = keyof typeof sectionHeaders | 'header';
   const buckets: Record<Bucket, string[]> = {
