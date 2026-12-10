@@ -22,24 +22,44 @@ import {
 } from './clientEngine';
 import { apiUrl, getStoredToken } from './auth';
 
-let backendAvailablePromise: Promise<boolean> | null = null;
+/**
+ * O /api/health é consultado uma única vez por carregamento da página.
+ * Antes, checkApiHealth() chamava isBackendAvailable() (que já busca o
+ * health) E depois buscava /api/health de novo com requestJson — a
+ * abertura do site batia duas vezes no mesmo endpoint. Agora o payload
+ * fica guardado numa única promise e todo mundo (checkApiHealth,
+ * hasServerAi, etc.) reutiliza a mesma resposta.
+ */
+interface HealthPayload {
+  ok?: boolean;
+  envKeyConfigured?: boolean;
+  googleConfigured?: boolean;
+  defaultModel?: string;
+  alertsEmailConfigured?: boolean;
+  alertsCheckConfigured?: boolean;
+}
 
-async function isBackendAvailable(): Promise<boolean> {
-  if (!backendAvailablePromise) {
-    backendAvailablePromise = fetch(apiUrl('/api/health'), {
+let healthPromise: Promise<HealthPayload | null> | null = null;
+
+function fetchHealth(): Promise<HealthPayload | null> {
+  if (!healthPromise) {
+    healthPromise = fetch(apiUrl('/api/health'), {
       method: 'GET',
       signal: AbortSignal.timeout(1800),
     })
       .then(async (res) => {
-        if (!res.ok) return false;
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-        } | null;
-        return Boolean(data?.ok);
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as HealthPayload | null;
+        return data && typeof data === 'object' ? data : null;
       })
-      .catch(() => false);
+      .catch(() => null);
   }
-  return backendAvailablePromise;
+  return healthPromise;
+}
+
+async function isBackendAvailable(): Promise<boolean> {
+  const health = await fetchHealth();
+  return Boolean(health?.ok);
 }
 
 function buildHeaders(aiSettings: AiSettings): HeadersInit {
@@ -79,21 +99,32 @@ async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
 export async function checkApiHealth(): Promise<{
   ok: boolean;
   envKeyConfigured: boolean;
+  googleConfigured: boolean;
   defaultModel: string;
   alertsEmailConfigured?: boolean;
   alertsCheckConfigured?: boolean;
 }> {
-  const hasBackend = await isBackendAvailable();
-  if (!hasBackend) {
+  // Reutiliza a única consulta ao /api/health feita na abertura (ver
+  // fetchHealth acima) — não busca o endpoint de novo.
+  const health = await fetchHealth();
+  if (!health) {
     return {
       ok: true,
       envKeyConfigured: false,
+      googleConfigured: false,
       defaultModel: 'gemini-4-hydrogen',
       alertsEmailConfigured: false,
       alertsCheckConfigured: false,
     };
   }
-  return requestJson('/api/health', { method: 'GET' });
+  return {
+    ok: Boolean(health.ok),
+    envKeyConfigured: Boolean(health.envKeyConfigured),
+    googleConfigured: Boolean(health.googleConfigured),
+    defaultModel: health.defaultModel ?? 'gemini-4-hydrogen',
+    alertsEmailConfigured: Boolean(health.alertsEmailConfigured),
+    alertsCheckConfigured: Boolean(health.alertsCheckConfigured),
+  };
 }
 
 export async function testGeminiConnection(aiSettings: AiSettings): Promise<{

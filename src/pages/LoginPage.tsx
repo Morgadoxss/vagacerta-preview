@@ -17,13 +17,21 @@ import {
   supabaseSendCode,
   supabaseVerifyCode,
 } from '../services/supabase';
-import { fetchGoogleConfig } from '../services/jobsData';
+import { LegalModal, type LegalDocId } from '../components/ui/LegalModal';
+import { LoginIntro } from '../components/ui/LoginIntro';
 
 type Mode = 'login' | 'register' | 'forgot' | 'code' | 'reset';
 
 interface LoginPageProps {
   backendAvailable: boolean;
   googleError?: string | null;
+  /**
+   * Se o login com Google está configurado no servidor. Vem da única
+   * consulta ao /api/health feita na abertura (App) — a tela de login
+   * não busca /api/auth/google/config separada: o health já traz esse
+   * dado (ver src/services/api.ts). null = ainda consultando.
+   */
+  googleConfigured?: boolean | null;
   onAuthenticated: (user: AuthUserClient, token: string) => void;
   onEnterLocalMode: () => void;
 }
@@ -89,6 +97,7 @@ function ModeHeader({
 export function LoginPage({
   backendAvailable,
   googleError,
+  googleConfigured = null,
   onAuthenticated,
   onEnterLocalMode,
 }: LoginPageProps) {
@@ -107,8 +116,9 @@ export function LoginPage({
   // deixar o usuário olhando para um botão parado.
   const [slowRequest, setSlowRequest] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
-  // null = ainda consultando o servidor; false = Google não configurado.
-  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
+  // Documento legal aberto no rodapé (null = nenhum): Termos de Uso ou
+  // Política de Privacidade, com conteúdo de verdade (ver LegalModal).
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   // Quem envia/verifica o código desta tentativa: 'supabase' (código do
   // Supabase Auth, vale 1 hora) ou 'custom' (código do app, vale 10 min).
   // Vem da resposta do servidor a cada login/reenvio/redefinição.
@@ -130,21 +140,6 @@ export function LoginPage({
   const codeValid = code.length >= 6 && code.length <= codeMaxLength;
   const codeLabel =
     authProvider === 'supabase' ? 'Código do e-mail' : 'Código de 6 dígitos';
-
-  useEffect(() => {
-    if (!backendAvailable) return;
-    let cancelled = false;
-    fetchGoogleConfig()
-      .then((r) => {
-        if (!cancelled) setGoogleConfigured(r.configured);
-      })
-      .catch(() => {
-        if (!cancelled) setGoogleConfigured(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [backendAvailable]);
 
   useEffect(() => {
     if (googleError) setError(googleError);
@@ -319,8 +314,12 @@ export function LoginPage({
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-ink">
-      <div className="w-full max-w-md space-y-5">
+    <div className="min-h-screen bg-bg px-4 py-10 text-ink">
+      <div className="mx-auto flex w-full max-w-5xl flex-col items-center gap-10 lg:flex-row lg:items-start lg:justify-center lg:gap-12">
+        {/* Coluna do login: primeiro no celular (o botão de entrar fica
+            visível sem rolar) e à direita no desktop, fixa enquanto a
+            apresentação rola. Quem já tem conta entra a 1 toque. */}
+        <div className="order-1 w-full max-w-md space-y-5 lg:order-2 lg:sticky lg:top-10">
         <div className="text-center">
           <img
             src={logoUrl}
@@ -338,7 +337,7 @@ export function LoginPage({
 
         <section
           key={mode}
-          className={`auth-mode-in editorial-card space-y-4 p-6 ${
+          className={`auth-mode-in editorial-card space-y-4 overflow-hidden p-6 ${
             mode === 'register' ? 'border-2 border-success/60' : ''
           }`}
         >
@@ -461,7 +460,7 @@ export function LoginPage({
                 badgeClassName="bg-success-soft text-success-strong"
                 icon={<UserPlus className="h-5 w-5 text-success" />}
                 title="Criar sua conta"
-                description="Você ainda não tem conta — crie a sua em segundos. Um e-mail = uma conta. Sua senha fica guardada só como hash e seus dados nunca se misturam com os de outra pessoa."
+                description="Um e-mail = uma conta. Sua senha fica guardada só como hash e seus dados nunca se misturam com os de outra pessoa."
               />
               <button
                 type="button"
@@ -573,7 +572,7 @@ export function LoginPage({
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="text-xs font-medium text-accent hover:underline"
+                className="w-full text-center text-xs font-medium text-accent hover:underline"
               >
                 Voltar para o login
               </button>
@@ -709,7 +708,7 @@ export function LoginPage({
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="text-xs font-medium text-accent hover:underline"
+                className="w-full text-center text-xs font-medium text-accent hover:underline"
               >
                 Voltar para o login
               </button>
@@ -767,7 +766,34 @@ export function LoginPage({
           <Lock className="h-3 w-3" />
           Sua senha fica guardada só como hash. O código expira e só vale uma vez.
         </p>
+        <p className="text-center text-[11px] text-muted">
+          Ao criar uma conta, você concorda com os{' '}
+          <button
+            type="button"
+            onClick={() => setLegalDoc('termos')}
+            className="font-medium text-accent hover:underline"
+          >
+            Termos de Uso
+          </button>{' '}
+          e a{' '}
+          <button
+            type="button"
+            onClick={() => setLegalDoc('privacidade')}
+            className="font-medium text-accent hover:underline"
+          >
+            Política de Privacidade
+          </button>
+          .
+        </p>
+        </div>
+        {/* Apresentação: depois do login no celular e à esquerda no
+            desktop — quem não conhece o site entende o que ganha antes
+            de criar a conta, sem nenhuma barreira para quem já tem. */}
+        <div className="order-2 w-full max-w-xl lg:order-1 lg:pt-2">
+          <LoginIntro />
+        </div>
       </div>
+      <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
     </div>
   );
 }

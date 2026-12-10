@@ -93,10 +93,3 @@ export async function checkAllAlertsAdmin(
 ): Promise<AlertCheckResult> {
   return authedJson('/api/admin/alerts/check', token, { method: 'POST' });
 }
-
-// ---- Login com Google -----------------------------------------------------
-export async function fetchGoogleConfig(): Promise<{ configured: boolean }> {
-  const res = await fetch(apiUrl('/api/auth/google/config'));
-  const data = (await res.json().catch(() => ({}))) as { configured?: boolean };
-  return { configured: Boolean(data.configured) };
-}

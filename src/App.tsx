@@ -55,6 +55,7 @@ import { HomePage } from './pages/HomePage';
 import { JobsPage } from './pages/JobsPage';
 import { LettersPage } from './pages/LettersPage';
 import { LoginPage } from './pages/LoginPage';
+import { LegalModal, type LegalDocId } from './components/ui/LegalModal';
 import { ResumePage } from './pages/ResumePage';
 import { checkApiHealth, fetchExternalJobDetails } from './services/api';
 import { fetchServerUserData, saveServerUserData } from './services/auth';
@@ -138,6 +139,13 @@ export function App() {
   // Vaga cuja candidatura por e-mail está aberta (null = fechada).
   const [emailApplyJob, setEmailApplyJob] = useState<ExternalJob | null>(null);
   const [envKeyConfigured, setEnvKeyConfigured] = useState(false);
+  // Se o login com Google está configurado: vem da única consulta ao
+  // /api/health feita na abertura e é passado à tela de login — a
+  // LoginPage não busca /api/auth/google/config separada (o health já
+  // traz esse dado). null = ainda consultando.
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
+  // Documento legal aberto no rodapé (null = nenhum).
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   const [selectedAdaptedId, setSelectedAdaptedId] = useState<string | null>(null);
   const [letterPrefillAdaptedId, setLetterPrefillAdaptedId] = useState<string | null>(
     null,
@@ -166,9 +174,13 @@ export function App() {
 
   useEffect(() => {
     checkApiHealth()
-      .then((res) => setEnvKeyConfigured(Boolean(res.envKeyConfigured)))
+      .then((res) => {
+        setEnvKeyConfigured(Boolean(res.envKeyConfigured));
+        setGoogleConfigured(Boolean(res.googleConfigured));
+      })
       .catch(() => {
         // servidor pode ainda estar iniciando
+        setGoogleConfigured(false);
       });
   }, []);
 
@@ -747,6 +759,7 @@ export function App() {
       <LoginPage
         backendAvailable={auth.backendAvailable}
         googleError={auth.googleError}
+        googleConfigured={googleConfigured}
         onAuthenticated={(user, token) => auth.signIn(user, token)}
         onEnterLocalMode={auth.enterLocalMode}
       />
@@ -1021,6 +1034,20 @@ export function App() {
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
+              onClick={() => setLegalDoc('termos')}
+              className="hover:text-ink"
+            >
+              Termos de Uso
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('privacidade')}
+              className="hover:text-ink"
+            >
+              Política de Privacidade
+            </button>
+            <button
+              type="button"
               onClick={handleExportBackup}
               className="inline-flex items-center gap-1.5 hover:text-ink"
             >
@@ -1127,6 +1154,8 @@ export function App() {
       )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
 
       {/* Se a busca ou o tour quebrarem na renderização, eles somem com
           um aviso em toast — o app por trás continua visível e usável. */}
