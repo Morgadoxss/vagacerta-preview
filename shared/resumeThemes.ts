@@ -40,7 +40,14 @@ export type TemplateLayoutKind =
   | 'showcase-hero'
   | 'milestone-cards'
   | 'soft-editorial'
-  | 'dashboard-panels';
+  | 'dashboard-panels'
+  | 'centered-clean'
+  | 'vivid-topbar'
+  | 'boardroom-serif'
+  | 'skills-panel'
+  | 'journey-rail'
+  | 'identity-card'
+  | 'ats-table';
 
 export type TemplateGroupFilter =
   | 'todos'
@@ -381,6 +388,69 @@ export const RESUME_TEMPLATES: ResumeTemplateMeta[] = [
     layoutKind: 'dashboard-panels',
     recommendedFor: 'Gestão, Liderança, Operações e Cargos Executivos',
   },
+  {
+    id: 'essencial',
+    name: 'Essencial Puro',
+    category: 'Limpo & Direto',
+    group: 'classicos',
+    tagline: 'Nome centralizado, títulos em caixa alta com filetes laterais e quase nenhuma cor — só conteúdo.',
+    layoutKind: 'centered-clean',
+    recommendedFor: 'Pesquisa, Estratégia, Perfis Sêniores e Processos Rigorosos',
+  },
+  {
+    id: 'viva',
+    name: 'Viva Criativo',
+    category: 'Cor & Energia',
+    group: 'modernos',
+    tagline: 'Barra superior em degradê, pílulas de contato e resumo em destaque com cor contida.',
+    layoutKind: 'vivid-topbar',
+    recommendedFor: 'Design, Marketing, Conteúdo, Social Media e Comunicação',
+  },
+  {
+    id: 'sobrio',
+    name: 'Sóbrio Executivo',
+    category: 'Alta Gestão',
+    group: 'destaque',
+    tagline: 'Faixa escura com nome serifado centralizado e regra dupla — sobriedade de diretoria.',
+    layoutKind: 'boardroom-serif',
+    recommendedFor: 'Diretoria, Presidência, Conselho e Alta Gestão',
+  },
+  {
+    id: 'foco',
+    name: 'Foco em Habilidades',
+    category: 'Skills em Destaque',
+    group: 'modernos',
+    tagline: 'Painel de competências em grade de duas colunas logo após o cabeçalho, antes do histórico.',
+    layoutKind: 'skills-panel',
+    recommendedFor: 'Suporte Técnico, Help Desk, Operações e Perfis Técnicos',
+  },
+  {
+    id: 'jornada',
+    name: 'Jornada Profissional',
+    category: 'Linha do Tempo',
+    group: 'modernos',
+    tagline: 'Cada experiência com selo de data na trilha vertical, contando a evolução ano a ano.',
+    layoutKind: 'journey-rail',
+    recommendedFor: 'Carreiras Longas, Promoções Internas e Analistas Sêniores',
+  },
+  {
+    id: 'cartao',
+    name: 'Cartão Pessoal',
+    category: 'Identidade',
+    group: 'destaque',
+    tagline: 'Cabeçalho em cartão com degradê, iniciais em destaque e contatos — marca pessoal forte.',
+    layoutKind: 'identity-card',
+    recommendedFor: 'Freelancers, Autônomos, Consultores e Profissionais Liberais',
+  },
+  {
+    id: 'atspro',
+    name: 'ATS Pro',
+    category: 'ATS Avançado',
+    group: 'modernos',
+    tagline: 'Só preto e cinza, nome em caixa alta e títulos com filete — máxima leitura por sistemas ATS.',
+    layoutKind: 'ats-table',
+    recommendedFor: 'Portais ATS, Grandes Empresas e Triagens Automatizadas',
+  },
 ];
 
 export function getAccentPreset(id?: string): AccentPreset {
@@ -457,6 +527,20 @@ export function recommendStyleForJob(
     };
   }
 
+  // 2b. Ilustração, motion e direção de arte — criativo com cor contida
+  if (
+    /(\bilustra|\bmotion|\banima|\bdesigner grafico|\bdiretor de arte|\bdiagramador)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'viva',
+      accent: 'roxo',
+      reason:
+        'Viva Criativo em Violeta Criativo — cor contida e energia visual para portfólios criativos sem perder a leitura.',
+    };
+  }
+
   // 3. Design, UX/UI e criação visual
   if (/(\bdesign|\bux\b|\bui\b|\bproduto digital|\bbranding)/.test(titleNorm)) {
     return {
@@ -495,6 +579,20 @@ export function recommendStyleForJob(
     };
   }
 
+  // 5b. Suporte ao usuário, help desk e service desk — competências em primeiro plano
+  if (
+    /(\bhelp desk|\bservice desk|\btecnico de suporte|\bsuporte ao usuario|\bsuporte tecnico ao usuario)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'foco',
+      accent: 'azul',
+      reason:
+        'Foco em Habilidades em Azul Elétrico — painel de competências em destaque para mostrar o que você sabe resolver.',
+    };
+  }
+
   // 6. Jurídico, contabilidade, auditoria e finanças tradicionais
   if (
     /(\badvogad|\bjuridic|\bdireito\b|\bcompliance|\bcontabil|\bcontador|\bauditor|\bfiscal\b|\bcontroladoria|\beconomista|\btesouraria)/.test(
@@ -516,6 +614,20 @@ export function recommendStyleForJob(
       accent: 'marinho',
       reason:
         'Acadêmico Nobre em Marinho Executivo — organização formal que valoriza formação, cursos e base técnica.',
+    };
+  }
+
+  // 7b. Presidência e alta direção — sobriedade de diretoria
+  if (
+    /(\bpresidente\b|\bceo\b|\bcfo\b|\bcto\b|\bdiretor executivo\b|\bdiretor geral\b|\bchief\b)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'sobrio',
+      accent: 'marinho',
+      reason:
+        'Sóbrio Executivo em Marinho Executivo — faixa escura e tipografia serifada para transmitir autoridade e credibilidade.',
     };
   }
 
@@ -556,6 +668,30 @@ export function recommendStyleForJob(
       accent: 'esmeralda',
       reason:
         'Linha do Tempo em Verde Esmeralda para valorizar a evolução da sua jornada profissional.',
+    };
+  }
+
+  // 10b. Analistas e especialistas sêniores — jornada de carreira em
+  // destaque. Fica ANTES da regra 11: "consultor sênior" cairia no
+  // genérico de consultoria/engenharia se a 11 viesse primeiro.
+  if (/(\banalista senior|\bespecialista senior|\bconsultor senior)/.test(titleNorm)) {
+    return {
+      template: 'jornada',
+      accent: 'grafite',
+      reason:
+        'Jornada Profissional em Grafite Cobalto — cada experiência com seu selo de data, contando a evolução da sua carreira.',
+    };
+  }
+
+  // 10c. Freelancers, autônomos e consultores independentes — marca
+  // pessoal. Também antes da regra 11, pelo mesmo motivo: "consultor
+  // independente" é identidade de freela, não consultoria de projetos.
+  if (/(\bfreelancer|\bfreela\b|\bautonomo|\bconsultor independente|\bmei\b)/.test(titleNorm)) {
+    return {
+      template: 'cartao',
+      accent: 'terracota',
+      reason:
+        'Cartão Pessoal em Terracota Moderna — cabeçalho em cartão de identidade para vender a sua marca pessoal.',
     };
   }
 

@@ -20,7 +20,14 @@ export type TemplateId =
   | 'vitrine'
   | 'trilha'
   | 'sereno'
-  | 'painel';
+  | 'painel'
+  | 'essencial'
+  | 'viva'
+  | 'sobrio'
+  | 'foco'
+  | 'jornada'
+  | 'cartao'
+  | 'atspro';
 
 export type AccentPresetId =
   | 'azul'
