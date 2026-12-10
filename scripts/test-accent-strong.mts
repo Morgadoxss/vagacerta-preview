@@ -22,6 +22,10 @@
  * - Nenhum texto branco sobre `bg-accent` restante: os selos com texto
  *   branco usam `bg-accent-fill` (no escuro o acento de texto é claro
  *   demais para fundo de selo).
+ * - Os botões de IA do editor manual ("Melhorar com IA" no Objetivo e
+ *   no Resumo, "Expandir com meus dados" e "Melhorar conquistas") são
+ *   primários — não `btn-soft`, que continuava apagado no escuro
+ *   (fundo índigo-800 chapado, sem sombra) e parecia desabilitado.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -165,6 +169,59 @@ check(
   whiteOnAccent.length === 0,
   whiteOnAccent.join('; ') || 'nenhuma ocorrência de bg-accent com texto branco',
 );
+
+// 8. Botões de IA do editor manual são primários (não btn-soft).
+//    Motivo: o .btn-soft continuava apagado no escuro — fundo índigo-800
+//    chapado, sem sombra — e o "Melhorar com IA" parecia desabilitado,
+//    mesmo habilitado. Os botões grandes de IA ("Gerar currículo com
+//    IA", "Gerar carta com IA", "Analisar currículo") já eram primários;
+//    só os pequenos do editor manual tinham ficado para trás.
+const resumePage = read('src/pages/ResumePage.tsx');
+const buttonBlocks = [...resumePage.matchAll(/<button[\s\S]*?<\/button>/g)].map((m) => m[0]);
+const aiLabels = ['Melhorar com IA', 'Expandir com meus dados', 'Melhorar conquistas'];
+for (const label of aiLabels) {
+  const blocks = buttonBlocks.filter((b) => b.includes(label));
+  check(
+    `IA: botão "${label}" existe no editor manual`,
+    blocks.length >= 1,
+    `${blocks.length} ocorrência(s)`,
+  );
+  for (const b of blocks) {
+    check(
+      `IA: "${label}" usa btn-primary (não btn-soft)`,
+      /btn-primary/.test(b) && !/btn-soft/.test(b),
+      'className btn-primary',
+    );
+  }
+}
+// Nenhum botão de IA em nenhum arquivo usa btn-soft.
+const aiSoftButtons: string[] = [];
+for (const f of srcFiles) {
+  const src = fs.readFileSync(f, 'utf8');
+  const rel = path.relative(ROOT, f);
+  for (const m of src.matchAll(/<button[\s\S]*?<\/button>/g)) {
+    const b = m[0];
+    if (aiLabels.some((l) => b.includes(l)) && /btn-soft/.test(b)) {
+      aiSoftButtons.push(`${rel}: ${aiLabels.find((l) => b.includes(l))}`);
+    }
+  }
+}
+check(
+  'IA: nenhum botão de IA usa btn-soft em todo o src',
+  aiSoftButtons.length === 0,
+  aiSoftButtons.join('; ') || 'nenhum',
+);
+// Os botões "Melhorar" seguem com disabled ligado ao improvingKey, e o
+// estilo de desabilitado já é cinza chapado (seção 5) — habilitado e
+// desabilitado são inconfundíveis.
+for (const label of ['Melhorar com IA', 'Melhorar conquistas']) {
+  const blocks = buttonBlocks.filter((b) => b.includes(label));
+  check(
+    `IA: "${label}" tem disabled ligado ao improvingKey`,
+    blocks.length > 0 && blocks.every((b) => /disabled=\{improvingKey ===/.test(b)),
+    'disabled={improvingKey === ...}',
+  );
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passaram.`);

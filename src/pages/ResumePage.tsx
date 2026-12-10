@@ -1011,7 +1011,7 @@ export function ResumePage({
                 type="button"
                 onClick={handleImproveObjective}
                 disabled={improvingKey === 'objective'}
-                className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                className="btn-primary min-h-0 px-3 py-1.5 text-xs"
               >
                 {improvingKey === 'objective' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1084,7 +1084,7 @@ export function ResumePage({
                     <button
                       type="button"
                       onClick={handleExpandSummary}
-                      className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                      className="btn-primary min-h-0 px-3 py-1.5 text-xs"
                       title="Ver o que o resumo pode ganhar com fatos do seu currículo — só aplica se você confirmar"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1095,7 +1095,7 @@ export function ResumePage({
                   type="button"
                   onClick={handleImproveSummary}
                   disabled={improvingKey === 'summary'}
-                  className="btn-soft min-h-0 px-3 py-1.5 text-xs"
+                  className="btn-primary min-h-0 px-3 py-1.5 text-xs"
                 >
                   {improvingKey === 'summary' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1232,7 +1232,7 @@ export function ResumePage({
                         type="button"
                         onClick={() => handleImproveBullets(exp.id)}
                         disabled={improvingKey === exp.id}
-                        className="btn-soft min-h-0 px-2.5 py-1 text-xs"
+                        className="btn-primary min-h-0 px-2.5 py-1 text-xs"
                       >
                         {improvingKey === exp.id ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
