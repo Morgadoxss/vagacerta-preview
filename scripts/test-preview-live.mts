@@ -287,8 +287,10 @@ check(
   app.includes('isSampleResume(state.resume) ? EMPTY_RESUME : state.resume'),
 );
 check(
-  'carregamento inicial continua tratando exemplo como vazio',
-  useAppState.includes('isSampleResume(parsedResume)'),
+  'carregamento inicial continua tratando exemplo como vazio — e migra o exemplo legado em vez de descartar o conteúdo de demonstração',
+  useAppState.includes('isSampleResume(effectiveResume)') &&
+    useAppState.includes('isLegacySampleResume(parsedResume)') &&
+    useAppState.includes('migrateLegacySampleResume(parsedResume)'),
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

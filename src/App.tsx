@@ -35,7 +35,9 @@ import { OnboardingTour } from './components/ui/OnboardingTour';
 import { normalizeExperiences } from '@shared/experienceUtils';
 import type { ServerSaveStatus } from '@shared/saveStatus';
 import {
+  isLegacySampleResume,
   isSampleResume,
+  migrateLegacySampleResume,
   withoutSampleApplications,
 } from '@shared/sampleUtils';
 import { EMPTY_RESUME } from './data/samples';
@@ -200,10 +202,20 @@ export function App() {
         // O currículo de exemplo guardado no servidor NÃO
         // é dado do usuário: trata como vazio e o substitui pelo que está
         // no navegador (já sem exemplo) — assim ele some da conta.
+        // O exemplo LEGADO (identidade antiga, guardado antes de
+        // 2026-12-10) é neutralizado na carga: vira o exemplo genérico
+        // atual e, se o navegador não tem currículo de verdade, é
+        // carregado assim (com o conteúdo de demonstração) em vez de
+        // sumir — o nome antigo nunca aparece.
+        const serverResumeRaw = serverData.resume as never;
+        const serverLegacyMigrated =
+          serverResumeRaw && isLegacySampleResume(serverResumeRaw)
+            ? migrateLegacySampleResume(serverResumeRaw)
+            : null;
         const serverResumeIsSample = isSampleResume(
-          serverData.resume as never,
+          (serverLegacyMigrated ?? serverResumeRaw) as never,
         );
-        const serverResume = serverData.resume as {
+        const serverResume = (serverLegacyMigrated ?? serverResumeRaw) as {
           contact?: { fullName?: string };
           content?: { summary?: string; experiences?: unknown[] };
         };
@@ -215,20 +227,27 @@ export function App() {
               (Array.isArray(serverResume?.content?.experiences) &&
                 serverResume.content.experiences.length > 0),
           );
-        if (serverHasContent) {
+        // Conteúdo real no navegador: quando o servidor só tem o
+        // exemplo legado e o navegador tem o currículo de verdade, o
+        // de verdade vence — o exemplo nunca apaga o dado da pessoa.
+        const localHasContent =
+          !isSampleResume(state.resume) &&
+          Boolean(
+            state.resume.contact.fullName ||
+              state.resume.content.summary ||
+              state.resume.content.experiences.length > 0,
+          );
+        if (serverHasContent || (serverLegacyMigrated && !localHasContent)) {
           // Dados antigos guardados com empresas juntadas num item só
           // são repartidos ao carregar — o usuário não precisa
           // reimportar o PDF; o salvamento com debounce persiste a
           // versão separada no servidor.
           const loadedResume = {
-            ...serverData.resume,
+            ...(serverLegacyMigrated ?? serverResumeRaw),
             content: {
-              ...((serverData.resume.content ?? {}) as Record<
-                string,
-                unknown
-              >),
+              ...((serverResume.content ?? {}) as Record<string, unknown>),
               experiences: normalizeExperiences(
-                ((serverData.resume.content ?? {}) as Record<string, unknown>)
+                ((serverResume.content ?? {}) as Record<string, unknown>)
                   .experiences as never[] ?? [],
               ),
             },

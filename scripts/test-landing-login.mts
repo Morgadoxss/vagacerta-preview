@@ -93,10 +93,9 @@ async function part1Static(): Promise<void> {
       intro.includes('rounded-[20px]'),
   );
   check(
-    'nenhuma tela cita "Mariana": nem a landing, nem o exemplo, nem os banners, nem o toast',
+    'nenhuma tela cita "Mariana": nem a landing, nem o exemplo, nem os banners, nem o toast (os identificadores do exemplo legado vivem só em shared/sampleUtils.ts, como dados de detecção/migração — ver test-legacy-sample.mts)',
     !intro.includes('Mariana') &&
       !read('src/data/samples.ts').includes('Mariana') &&
-      !read('shared/sampleUtils.ts').includes('Mariana') &&
       !read('src/pages/HomePage.tsx').includes('Mariana') &&
       !read('src/pages/ResumePage.tsx').includes('Mariana') &&
       !read('src/App.tsx').includes('Mariana') &&

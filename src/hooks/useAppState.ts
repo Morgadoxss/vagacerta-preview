@@ -13,8 +13,10 @@ import {
 } from '@shared/types';
 import { getAccentPreset, getTemplateMeta } from '@shared/resumeThemes';
 import {
+  isLegacySampleResume,
   isSampleApplication,
   isSampleResume,
+  migrateLegacySampleResume,
 } from '@shared/sampleUtils';
 import {
   EMPTY_RESUME,
@@ -78,34 +80,45 @@ function loadInitialState(storageKey: string): PersistedState {
     // PDF dela para substituir. O exemplo continua disponível pelo botão
     // "Testar com exemplo pronto", só não persiste como se fosse dela.
     const parsedResume = parsed.resume as ResumeDocument | undefined;
-    const resume: ResumeDocument = parsedResume && isSampleResume(parsedResume)
-      ? EMPTY_RESUME
-      : parsed.resume
-        ? {
-          ...EMPTY_RESUME,
-          ...parsed.resume,
-          // Migração: currículos salvos antes do campo Objetivo ganham
-          // o campo vazio e a seção no topo da ordem, sem perder nada.
-          content: {
-            ...EMPTY_RESUME.content,
-            ...(parsed.resume.content ?? {}),
-            objective:
-              typeof parsed.resume.content?.objective === 'string'
-                ? parsed.resume.content.objective
-                : '',
-            sectionOrder: (() => {
-              const order = Array.isArray(parsed.resume.content?.sectionOrder)
-                ? [...parsed.resume.content.sectionOrder]
-                : [...DEFAULT_SECTION_ORDER];
-              return order.includes('objective')
-                ? order
-                : ['objective', ...order];
-            })(),
-          },
-          template: getTemplateMeta(parsed.resume.template).id,
-          accent: getAccentPreset(parsed.resume.accent).id,
-        }
-      : EMPTY_RESUME;
+    // Migração do exemplo legado: quem carregou o exemplo antigo
+    // antes de 2026-12-10 ainda tem o dado guardado com a identidade
+    // antiga. Ele é neutralizado na carga (vira o exemplo genérico
+    // atual, "Seu nome") e continua sendo exemplo — o conteúdo de
+    // demonstração é preservado e o nome antigo nunca aparece.
+    const legacyMigratedResume =
+      parsedResume && isLegacySampleResume(parsedResume)
+        ? migrateLegacySampleResume(parsedResume)
+        : null;
+    const effectiveResume = legacyMigratedResume ?? parsedResume;
+    const resume: ResumeDocument =
+      effectiveResume && !legacyMigratedResume && isSampleResume(effectiveResume)
+        ? EMPTY_RESUME
+        : effectiveResume
+          ? {
+            ...EMPTY_RESUME,
+            ...effectiveResume,
+            // Migração: currículos salvos antes do campo Objetivo ganham
+            // o campo vazio e a seção no topo da ordem, sem perder nada.
+            content: {
+              ...EMPTY_RESUME.content,
+              ...(effectiveResume.content ?? {}),
+              objective:
+                typeof effectiveResume.content?.objective === 'string'
+                  ? effectiveResume.content.objective
+                  : '',
+              sectionOrder: (() => {
+                const order = Array.isArray(effectiveResume.content?.sectionOrder)
+                  ? [...effectiveResume.content.sectionOrder]
+                  : [...DEFAULT_SECTION_ORDER];
+                return order.includes('objective')
+                  ? order
+                  : ['objective', ...order];
+              })(),
+            },
+            template: getTemplateMeta(effectiveResume.template).id,
+            accent: getAccentPreset(effectiveResume.accent).id,
+          }
+          : EMPTY_RESUME;
     const savedModel = parsed.aiSettings?.model as string | undefined;
     const normalizedModel: GeminiModelId =
       savedModel === 'gemini-4-argon'
