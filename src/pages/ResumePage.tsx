@@ -29,6 +29,7 @@ import {
 } from '@shared/types';
 import { formatPhoneBr, isValidEmail, phoneDigits } from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
+import { AI_SLOW_HINT, formatElapsedSeconds } from '@shared/elapsedTime';
 import {
   formatSaveTime,
   isAnalysisStale,
@@ -51,6 +52,7 @@ import {
 } from '@shared/textFormat';
 import { ResumePreview } from '../components/resume/ResumePreview';
 import { SectionHelpButton } from '../components/ui/HelpModal';
+import { ElapsedTime, useElapsedTime } from '../components/ui/ElapsedTime';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { expandSectionWithFacts } from '@shared/localEngine';
 import { analyzeResume, improveResumeSection } from '../services/api';
@@ -215,6 +217,9 @@ export function ResumePage({
   const [rightTab, setRightTab] = useState<'analysis' | 'preview'>('analysis');
   const [skillInput, setSkillInput] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
+  // Tempo decorrido da análise: a IA pode levar até 2 minutos e a
+  // tela mostrava só "Analisando..." sem indicar que estava viva.
+  const analyzeElapsed = useElapsedTime(analyzing);
   const [improvingKey, setImprovingKey] = useState<string | null>(null);
   /** Prévia da expansão explícita do resumo ("Expandir com meus dados"). */
   const [expandPreview, setExpandPreview] = useState<{
@@ -272,6 +277,16 @@ export function ResumePage({
   };
 
   const { contact, content } = resume;
+
+  // Mesma regra de "tem currículo" do resto do site (useAppState):
+  // nome, resumo, experiências ou habilidades. Um currículo vazio
+  // não pode receber o aviso de "a IA já preencheu tudo".
+  const resumeHasContent = Boolean(
+    contact.fullName.trim() ||
+      content.summary.trim() ||
+      content.experiences.length > 0 ||
+      content.skills.length > 0,
+  );
 
   const updateContact = (field: keyof typeof contact, value: string) => {
     onUpdateResume((prev) => ({
@@ -754,19 +769,36 @@ export function ResumePage({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            Analisar currículo
+            Analisar currículo{' '}
+            <ElapsedTime active={analyzing} />
           </button>
         </div>
       </div>
 
-      <div className="no-print flex items-start gap-2.5 rounded-card border border-accent-border bg-accent-soft px-4 py-3 text-xs leading-relaxed text-accent-strong">
-        <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          <strong>Automático:</strong> a IA já preencheu tudo a partir do seu
-          PDF — você não precisa editar nada. A edição manual abaixo é só para
-          quem quiser mexer.
-        </p>
-      </div>
+      {/* Aviso honesto sobre o estado do currículo: com o currículo
+          vazio, dizer que "a IA já preencheu tudo" seria mentira — a
+          prévia mostra "Adicione seu nome" e "0 experiência(s)". O
+          aviso de preenchimento automático só aparece quando há de
+          fato um currículo carregado; vazio, o estado vazio é dito
+          com clareza. */}
+      {resumeHasContent ? (
+        <div className="no-print flex items-start gap-2.5 rounded-card border border-accent-border bg-accent-soft px-4 py-3 text-xs leading-relaxed text-accent-strong">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            <strong>Automático:</strong> a IA já preencheu tudo a partir do
+            seu PDF — você não precisa editar nada. A edição manual abaixo é
+            só para quem quiser mexer.
+          </p>
+        </div>
+      ) : (
+        <div className="no-print flex items-start gap-2.5 rounded-card border border-line bg-card px-4 py-3 text-xs leading-relaxed text-muted">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            <strong>Nenhum currículo carregado ainda</strong> — importe seu
+            PDF ou monte manualmente usando os botões acima.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Coluna Esquerda — Editor manual (opcional, recolhido por padrão) */}
@@ -986,7 +1018,8 @@ export function ResumePage({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                Melhorar com IA
+                Melhorar com IA{' '}
+                <ElapsedTime active={improvingKey === 'objective'} />
               </button>
             </div>
             <span className="mt-1 block text-[11px] text-muted">
@@ -1069,7 +1102,8 @@ export function ResumePage({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  Melhorar com IA
+                  Melhorar com IA{' '}
+                  <ElapsedTime active={improvingKey === 'summary'} />
                 </button>
               </div>
             </div>
@@ -1205,7 +1239,8 @@ export function ResumePage({
                         ) : (
                           <Sparkles className="h-3 w-3" />
                         )}
-                        Melhorar conquistas
+                        Melhorar conquistas{' '}
+                        <ElapsedTime active={improvingKey === exp.id} />
                       </button>
                       <button
                         type="button"
@@ -1761,8 +1796,17 @@ export function ResumePage({
                     disabled={analyzing}
                     className="btn-primary mt-4"
                   >
-                    {analyzing ? 'Analisando...' : 'Calcular nota do currículo'}
+                    {analyzing
+                      ? `Analisando…${
+                          analyzeElapsed > 0
+                            ? ` · ${formatElapsedSeconds(analyzeElapsed)}`
+                            : ''
+                        }`
+                      : 'Calcular nota do currículo'}
                   </button>
+                  {analyzing && (
+                    <p className="mt-2 text-xs text-muted">{AI_SLOW_HINT}</p>
+                  )}
                 </div>
               ) : (
                 <>

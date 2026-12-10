@@ -15,12 +15,14 @@ import {
   DEFAULT_SECTION_ORDER,
   ResumeContent,
 } from '@shared/types';
+import { AI_SLOW_HINT } from '@shared/elapsedTime';
 import {
   mergeLinkedInIntoResume,
   type LinkedInMergeReport,
 } from '@shared/linkedinMerge';
 import { parseResumeText } from '../../services/api';
 import { extractTextFromPdfFile } from '../../utils/pdfExtract';
+import { ElapsedTime } from '../ui/ElapsedTime';
 
 type ImportTab = 'pdf' | 'paste' | 'linkedin';
 
@@ -430,10 +432,13 @@ export function ResumeImportModal({
                       ? `Lendo "${fileName}" e extraindo seus dados...`
                       : fileName
                         ? `Arquivo selecionado: ${fileName}`
-                        : 'Toque para selecionar seu currículo em PDF'}
+                        : 'Toque para selecionar seu currículo em PDF'}{' '}
+                    <ElapsedTime active={processing} />
                   </span>
                   <span className="mt-1 text-xs text-muted">
-                    Assim que você enviar, já vamos direto para escolher a vaga. (Máx. 10 MB)
+                    {processing
+                      ? AI_SLOW_HINT
+                      : 'Assim que você enviar, já vamos direto para escolher a vaga. (Máx. 10 MB)'}
                   </span>
                   <input
                     type="file"
@@ -463,6 +468,9 @@ export function ResumeImportModal({
                   placeholder="Cole aqui o texto completo do seu currículo..."
                   className="field-input resize-y font-sans text-xs leading-relaxed"
                 />
+                {processing && (
+                  <p className="mt-1.5 text-xs text-muted">{AI_SLOW_HINT}</p>
+                )}
               </div>
             )}
 
@@ -500,12 +508,13 @@ export function ResumeImportModal({
                       ? (mergingStage ?? `Lendo "${fileName}"...`)
                       : fileName
                         ? `Arquivo selecionado: ${fileName}`
-                        : 'Toque para enviar o PDF do seu perfil do LinkedIn'}
+                        : 'Toque para enviar o PDF do seu perfil do LinkedIn'}{' '}
+                    <ElapsedTime active={processing} />
                   </span>
                   <span className="mt-1 text-xs text-muted">
-                    A análise leva alguns segundos: cada empresa é
-                    identificada e comparada com o seu currículo antes de
-                    completar o que faltava. (Máx. 10 MB)
+                    {processing
+                      ? AI_SLOW_HINT
+                      : 'A análise leva alguns segundos: cada empresa é identificada e comparada com o seu currículo antes de completar o que faltava. (Máx. 10 MB)'}
                   </span>
                   <input
                     type="file"
@@ -544,7 +553,7 @@ export function ResumeImportModal({
                     {processing ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Lendo...
+                        Lendo... <ElapsedTime active={processing} />
                       </>
                     ) : (
                       <>

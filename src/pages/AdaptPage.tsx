@@ -24,6 +24,7 @@ import {
   ResumeDocument,
   TemplateId,
 } from '@shared/types';
+import { AI_SLOW_HINT } from '@shared/elapsedTime';
 import { recommendStyleForJob } from '@shared/resumeThemes';
 import {
   analyzeResumeCompanies,
@@ -34,6 +35,7 @@ import { ResumePreview } from '../components/resume/ResumePreview';
 import { InterviewTrainer } from '../components/interview/InterviewTrainer';
 import { EmailApplyModal } from '../components/jobs/EmailApplyModal';
 import { SectionHelpButton } from '../components/ui/HelpModal';
+import { ElapsedTime } from '../components/ui/ElapsedTime';
 import { ScoreRing } from '../components/ui/ScoreRing';
 import { SAMPLE_JOBS } from '../data/samples';
 import { adaptResumeForJob, fetchJobFromUrl } from '../services/api';
@@ -577,7 +579,8 @@ export function AdaptPage({
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                {adaptStage ?? 'Adaptando currículo...'}
+                {adaptStage ?? 'Adaptando currículo...'}{' '}
+                <ElapsedTime active={generating} />
               </>
             ) : (
               <>
@@ -588,9 +591,9 @@ export function AdaptPage({
           </button>
         </div>
         <p className="mt-3 text-center text-[11px] text-muted sm:text-right">
-          Automático: a IA adapta título, resumo e habilidades sozinha — sem
-          você editar nada. A análise leva alguns segundos: cada empresa é
-          identificada e conferida antes de entregar.
+          {generating
+            ? AI_SLOW_HINT
+            : 'Automático: a IA adapta título, resumo e habilidades sozinha — sem você editar nada. A análise leva alguns segundos: cada empresa é identificada e conferida antes de entregar.'}
         </p>
       </section>
 

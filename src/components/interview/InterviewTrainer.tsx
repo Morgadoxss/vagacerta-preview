@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AiSettings, ResumeContent } from '@shared/types';
+import { AI_SLOW_HINT } from '@shared/elapsedTime';
 import {
   interviewCategoryLabel,
   type InterviewFeedback,
@@ -24,6 +25,7 @@ import {
   clientEvaluateInterviewAnswer,
   clientGenerateInterviewPrep,
 } from '../../services/clientEngine';
+import { ElapsedTime } from '../ui/ElapsedTime';
 
 const PREP_STAGES = [
   'Lendo a vaga…',
@@ -171,11 +173,15 @@ export function InterviewTrainer({
           <div className="mt-8 flex flex-col items-center py-8 text-center">
             <Loader2 className="h-8 w-8 animate-spin text-accent" />
             <p className="mt-4 text-sm font-medium text-ink" aria-live="polite">
-              {prepError || PREP_STAGES[stageIdx]}
+              {prepError || PREP_STAGES[stageIdx]}{' '}
+              {!prepError && (
+                <ElapsedTime active={phase === 'preparing'} />
+              )}
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted">
-              O treino leva alguns segundos: cada pergunta é pensada para
-              essa vaga e para o seu currículo — sem pressa, para sair certo.
+              {prepError
+                ? 'Tente de novo abaixo — a sobrecarga do Google costuma passar em poucos minutos.'
+                : AI_SLOW_HINT}
             </p>
             {prepError && (
               <button
@@ -307,7 +313,8 @@ export function InterviewTrainer({
                 {evaluating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Avaliando sua resposta…
+                    Avaliando sua resposta…{' '}
+                    <ElapsedTime active={evaluating} />
                   </>
                 ) : (
                   <>

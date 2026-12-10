@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   Loader2,
   Mail,
   Send,
@@ -13,14 +14,19 @@ import type {
   ExternalJob,
   ResumeDocument,
 } from '@shared/types';
+import { AI_SLOW_HINT } from '@shared/elapsedTime';
 import {
   buildEmailSubject,
   buildMailtoLink,
   extractApplicationEmail,
+  extractApplicationEmailFromPage,
   isValidEmail,
+  type ApplicationEmailSource,
 } from '@shared/emailApply';
+import { fetchJobFromUrl } from '../../services/api';
 import { clientGenerateLetter } from '../../services/clientEngine';
 import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf';
+import { ElapsedTime } from '../ui/ElapsedTime';
 import { ResumePreview } from '../resume/ResumePreview';
 
 interface EmailApplyModalProps {
@@ -44,9 +50,18 @@ export function EmailApplyModal({
   onNotify,
 }: EmailApplyModalProps) {
   const userName = resume.contact.fullName.trim();
-  const [to, setTo] = useState(() =>
-    extractApplicationEmail(`${job.title}\n${job.description}`),
+  // E-mail de candidatura: primeiro da descrição da vaga; se não
+  // houver, o modal busca sozinho na página original da vaga (a URL
+  // do feed) antes de pedir ao usuário. Nunca é inventado.
+  const initialEmail = extractApplicationEmail(
+    `${job.title}\n${job.description}`,
   );
+  const [to, setTo] = useState(initialEmail);
+  const [emailSource, setEmailSource] =
+    useState<ApplicationEmailSource | null>(
+      initialEmail ? 'descricao' : null,
+    );
+  const [searchingPage, setSearchingPage] = useState(false);
   const [subject, setSubject] = useState(() =>
     buildEmailSubject(job.title, userName),
   );
@@ -104,6 +119,35 @@ export function EmailApplyModal({
         );
       } finally {
         setPreparing(false);
+      }
+    })();
+    // Só na abertura.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Busca do e-mail na página original da vaga: só roda quando a
+  // descrição não trouxe e-mail. Roda em paralelo com a carta, não
+  // bloqueia nada — se o portal bloquear a leitura ou não houver
+  // e-mail, o guia abaixo cobre o usuário em silêncio.
+  const pageSearchRef = useRef(false);
+  useEffect(() => {
+    if (pageSearchRef.current) return;
+    pageSearchRef.current = true;
+    if (initialEmail || !job.url.trim()) return;
+    setSearchingPage(true);
+    void (async () => {
+      try {
+        const { text } = await fetchJobFromUrl(job.url);
+        const found = extractApplicationEmailFromPage(text);
+        if (found) {
+          setTo(found);
+          setEmailSource('pagina');
+        }
+      } catch {
+        // Portal bloqueou, site estático ou vaga sem e-mail: o campo
+        // fica para o usuário, com o guia e o link da vaga.
+      } finally {
+        setSearchingPage(false);
       }
     })();
     // Só na abertura.
@@ -179,11 +223,12 @@ export function EmailApplyModal({
           <div className="mt-8 flex flex-col items-center py-8 text-center">
             <Loader2 className="h-8 w-8 animate-spin text-accent" />
             <p className="mt-4 text-sm font-medium text-ink" aria-live="polite">
-              Escrevendo sua carta para essa vaga…
+              Escrevendo sua carta para essa vaga…{' '}
+              <ElapsedTime active={preparing} />
             </p>
             <p className="mt-1 max-w-sm text-xs text-muted">
               A carta usa o seu currículo real e os requisitos da vaga — sem
-              inventar nada.
+              inventar nada. {AI_SLOW_HINT}
             </p>
           </div>
         ) : prepareError ? (
@@ -212,15 +257,53 @@ export function EmailApplyModal({
                 id="email-apply-to"
                 type="email"
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  // E-mail digitado pelo usuário: a origem automática
+                  // deixa de valer — o que vale é o que ele colou.
+                  setEmailSource(null);
+                }}
                 placeholder="Ex.: recrutamento@empresa.com.br"
                 className="field-input"
               />
-              <p className="mt-1 text-[11px] text-muted">
-                {extractApplicationEmail(`${job.title}\n${job.description}`)
-                  ? 'Encontramos esse e-mail na descrição da vaga — confira se está certo.'
-                  : 'A vaga não informa e-mail de candidatura: cole aqui o e-mail do recrutador (geralmente está no final da descrição ou no site da empresa).'}
-              </p>
+              {isValidEmail(to) && emailSource === 'descricao' && (
+                <p className="mt-1 text-[11px] text-muted">
+                  Encontramos esse e-mail na descrição da vaga — confira se
+                  está certo.
+                </p>
+              )}
+              {isValidEmail(to) && emailSource === 'pagina' && (
+                <p className="mt-1 text-[11px] text-muted">
+                  Encontramos esse e-mail na página da vaga — confira se
+                  está certo.
+                </p>
+              )}
+              {!isValidEmail(to) && searchingPage && (
+                <p className="mt-1 text-[11px] text-muted">
+                  Procurando o e-mail de candidatura na página da vaga…
+                </p>
+              )}
+              {!isValidEmail(to) && !searchingPage && (
+                <div className="mt-1.5 space-y-1.5">
+                  <p className="text-[11px] text-muted">
+                    A vaga não informa e-mail de candidatura aqui. Na página
+                    da vaga, procure por “e-mail”, “contato” ou
+                    “candidate-se” — ou cole o e-mail do recrutador no campo
+                    acima.
+                  </p>
+                  {job.url.trim() && (
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Abrir página da vaga
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>

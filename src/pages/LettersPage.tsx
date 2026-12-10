@@ -7,8 +7,10 @@ import {
   CoverLetter,
   JobInput,
 } from '@shared/types';
+import { AI_SLOW_HINT } from '@shared/elapsedTime';
 import { generateCoverLetter } from '../services/api';
 import { SectionHelpButton } from '../components/ui/HelpModal';
+import { ElapsedTime } from '../components/ui/ElapsedTime';
 import { downloadCoverLetterPdf } from '../utils/pdfExport';
 
 interface LettersPageProps {
@@ -273,7 +275,7 @@ export function LettersPage({
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Escrevendo carta...
+                Escrevendo carta... <ElapsedTime active={generating} />
               </>
             ) : (
               <>
@@ -282,6 +284,11 @@ export function LettersPage({
               </>
             )}
           </button>
+          {generating && (
+            <p className="mt-2 text-center text-[11px] text-muted">
+              {AI_SLOW_HINT}
+            </p>
+          )}
         </section>
 
         {/* Visualização e Edição */}
