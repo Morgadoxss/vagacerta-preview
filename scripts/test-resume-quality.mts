@@ -35,6 +35,7 @@ import {
   orderPdfItemsForReading,
   type PdfTextItemLike,
 } from '../src/utils/pdfReadingOrder.ts';
+import { normalizeBullets } from '../shared/experienceUtils.ts';
 import { EMPTY_RESUME } from '../src/data/samples.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -341,6 +342,83 @@ check(
   lines.indexOf('Nadir') < lines.findIndex((l) => l.includes('Organização de documentos')) &&
     lines.findIndex((l) => l.includes('Organização de documentos')) < lines.indexOf('Sniper'),
   lines.join(' / '),
+);
+
+console.log('\n== 9. Tópico partido no " e " volta a ser um só ==');
+// Regressão do print do Guilherme (2026-12-10): os dois últimos
+// tópicos do Nadir eram uma frase só partida — "verificação de
+// faturas e notas fiscais" e "e conferência documental de cargas"
+// (o segundo começa com "e" minúsculo e o primeiro não termina com
+// ponto). O artefato veio de uma reescrita do Gemini na importação;
+// a defesa é determinística: fragmento que começa com conjunção ou
+// preposição minúscula volta para o tópico anterior.
+check(
+  'caso do print: dois fragmentos viram um tópico só',
+  JSON.stringify(
+    normalizeBullets([
+      'verificação de faturas e notas fiscais',
+      'e conferência documental de cargas',
+    ]),
+  ) ===
+    JSON.stringify([
+      'Verificação de faturas e notas fiscais e conferência documental de cargas',
+    ]),
+  JSON.stringify(
+    normalizeBullets([
+      'verificação de faturas e notas fiscais',
+      'e conferência documental de cargas',
+    ]),
+  ),
+);
+check(
+  'lista separada por vírgula continua separando (não desfaz o certo)',
+  JSON.stringify(
+    normalizeBullets([
+      'Atendimento a clientes, operação de caixa, organização de loja',
+    ]),
+  ) ===
+    JSON.stringify([
+      'Atendimento a clientes',
+      'operação de caixa',
+      'organização de loja',
+    ]),
+);
+check(
+  'tópicos que começam com palavra de conteúdo não são juntados',
+  JSON.stringify(
+    normalizeBullets([
+      'Suporte técnico, instalação de software, manutenção de hardware',
+    ]),
+  ) ===
+    JSON.stringify([
+      'Suporte técnico',
+      'instalação de software',
+      'manutenção de hardware',
+    ]),
+);
+check(
+  'fragmentos encadeados voltam todos para o mesmo tópico',
+  JSON.stringify(
+    normalizeBullets([
+      'Elaboração de relatórios',
+      'e planilhas de controle',
+      'e suporte aos setores da empresa',
+    ]),
+  ) ===
+    JSON.stringify([
+      'Elaboração de relatórios e planilhas de controle e suporte aos setores da empresa',
+    ]),
+);
+check(
+  'fragmento sozinho no início (sem tópico anterior) fica como está',
+  JSON.stringify(normalizeBullets(['e conferência documental de cargas'])) ===
+    JSON.stringify(['e conferência documental de cargas']),
+);
+check(
+  'fragmento com "com" / "para" minúsculo também volta',
+  JSON.stringify(
+    normalizeBullets(['Gestão de estoque', 'com controle de entradas e saídas']),
+  ) === JSON.stringify(['Gestão de estoque com controle de entradas e saídas']),
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

@@ -24,7 +24,11 @@
  *
  * Paginação: cada página é cortada numa linha branca perto do limite
  * de 297 mm (ver resumePdfPages.ts), para não partir uma linha de
- * texto no meio.
+ * texto no meio — e o corte nunca atravessa um bloco atômico do
+ * currículo (entrada de experiência/formação ou título de seção com
+ * seu primeiro bloco): o bloco inteiro desce para a próxima página
+ * (ver resumePagination.ts). A prévia aplica a mesma regra no layout,
+ * então prévia e PDF concordam sobre onde cada página termina.
  */
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
@@ -38,6 +42,11 @@ import {
   computePageSlices,
   pageHeightCanvasPx,
 } from './resumePdfPages';
+import {
+  measureResumeBlockRanges,
+  paginateResumePaper,
+  rangesToCanvasPx,
+} from './resumePagination';
 
 function buildFileName(base: string): string {
   return `${slugifyFileName(base || 'curriculo', 'curriculo')}.pdf`;
@@ -198,9 +207,21 @@ export async function downloadResumePdfFromPaper(
   const fileName = buildFileName(fileNameBase);
   const { host, clone } = clonePaperOffscreen(paper);
   try {
+    // O clone herda o layout já paginado da prévia; repagina aqui
+    // também para o download não depender da passada da tela — e mede
+    // os blocos atômicos do clone para o fatiador nunca cortar dentro
+    // deles (rede de segurança da camada da prévia).
+    paginateResumePaper(clone);
+    const keepOut = rangesToCanvasPx(measureResumeBlockRanges(clone));
     const { canvas, rendered } = await renderPaperCanvas(clone);
     const ink = inkPerRowOf(canvas);
-    const slices = computePageSlices(canvas.height, pageHeightCanvasPx(), ink);
+    const slices = computePageSlices(
+      canvas.height,
+      pageHeightCanvasPx(),
+      ink,
+      undefined,
+      keepOut,
+    );
     const slicesCssPx = slices.map((s) => ({
       start: s.start / RENDER_SCALE,
       end: s.end / RENDER_SCALE,

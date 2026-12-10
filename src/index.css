@@ -420,6 +420,20 @@
   min-height: 297mm;
 }
 
+/* Quebra de página respeita a estrutura: nenhuma entrada é partida
+   ao meio e o título de seção nunca fica órfão no fim de uma página
+   sem o seu conteúdo (ver src/utils/resumePagination.ts — a prévia
+   empurra o bloco inteiro e o PDF nunca corta dentro dele). Vale na
+   impressão (Ctrl+P) e em qualquer renderização paginada; na tela
+   não muda nada. */
+#printable-document [data-resume-block] {
+  break-inside: avoid;
+}
+
+#printable-document h3 {
+  break-after: avoid;
+}
+
 /* Regras dedicadas de impressão em A4 (sempre fundo branco e texto escuro).
    O download do PDF usa um iframe só com o papel (printResume.ts), então
    estas regras valem para o Ctrl+P da página: a folha sai em tamanho real,

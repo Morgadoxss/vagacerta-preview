@@ -48,6 +48,7 @@ import {
   type TextFormat,
 } from '@shared/textFormat';
 import { downloadResumePdfFromPaper } from '../../utils/downloadResumePdf';
+import { paginateResumePaper } from '../../utils/resumePagination';
 
 interface ResumePreviewProps {
   contact: ContactInfo;
@@ -784,6 +785,13 @@ export function ResumePreview({
     const box = paperBoxRef.current;
     if (!viewport || !box) return;
     const update = () => {
+      // Paginação antes de medir: empurrar um bloco para a próxima
+      // página muda a altura do papel, e a altura do embrulho tem que
+      // acompanhar o papel já paginado. A passada é idempotente (limpa
+      // e recalcula), então o ResizeObserver não entra em loop: com o
+      // mesmo conteúdo ela aplica os mesmos valores e a altura não muda.
+      const paper = box.querySelector<HTMLElement>('#printable-document');
+      if (paper) paginateResumePaper(paper);
       setPaperScale(Math.min(1, viewport.clientWidth / box.offsetWidth));
       setPaperBoxHeight(box.offsetHeight);
     };
@@ -907,26 +915,30 @@ export function ResumePreview({
     if (key === 'objective') {
       if (!content.objective.trim()) return null;
       return (
-        <FormattedText
-          text={content.objective}
-          format={textFormatOf('objective')}
-          className={`leading-relaxed text-slate-700 ${
-            variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
-          }`}
-        />
+        <div data-resume-block>
+          <FormattedText
+            text={content.objective}
+            format={textFormatOf('objective')}
+            className={`leading-relaxed text-slate-700 ${
+              variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
+            }`}
+          />
+        </div>
       );
     }
 
     if (key === 'summary') {
       if (!content.summary.trim()) return null;
       return (
-        <FormattedText
-          text={content.summary}
-          format={textFormatOf('summary')}
-          className={`leading-relaxed text-slate-700 ${
-            variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
-          }`}
-        />
+        <div data-resume-block>
+          <FormattedText
+            text={content.summary}
+            format={textFormatOf('summary')}
+            className={`leading-relaxed text-slate-700 ${
+              variant === 'compacto' ? 'text-[11.5px]' : 'text-[13px]'
+            }`}
+          />
+        </div>
       );
     }
 
@@ -966,7 +978,7 @@ export function ResumePreview({
                 .filter(Boolean)
                 .join(' – ');
               return (
-                <article key={exp.id} className="relative">
+                <article key={exp.id} className="relative" data-resume-block>
                   <span
                     className="absolute top-1.5 h-3 w-3 rounded-full border-2 border-white shadow-sm -left-[27px]"
                     style={{
@@ -1029,6 +1041,7 @@ export function ResumePreview({
             return (
               <article
                 key={exp.id}
+                data-resume-block
                 className={
                   variant === 'futurista'
                     ? 'rounded-lg border border-slate-200/90 bg-slate-50/70 p-3'
@@ -1110,20 +1123,20 @@ export function ResumePreview({
       // mantém o comportamento do modelo (chips ou linha, conforme ele).
       if (textFormatOf('skills') === 'corrido') {
         return (
-          <p className="text-[12.5px] leading-relaxed text-slate-700">
+          <p data-resume-block className="text-[12.5px] leading-relaxed text-slate-700">
             {formatSkillsAsText(content.skills)}
           </p>
         );
       }
       if (variant === 'classico') {
         return (
-          <p className="text-[12.5px] leading-relaxed text-slate-700">
+          <p data-resume-block className="text-[12.5px] leading-relaxed text-slate-700">
             {content.skills.join('  •  ')}
           </p>
         );
       }
       return (
-        <div className="flex flex-wrap gap-1.5">
+        <div data-resume-block className="flex flex-wrap gap-1.5">
           {content.skills.map((skill) => (
             <span
               key={skill}
@@ -1155,7 +1168,7 @@ export function ResumePreview({
       // ("Grau — Instituição (período). ..."), sem perder nenhum dado.
       if (textFormatOf('education') === 'corrido') {
         return (
-          <p className="text-[12.5px] leading-relaxed text-slate-700">
+          <p data-resume-block className="text-[12.5px] leading-relaxed text-slate-700">
             {formatEducationAsText(educationList)}
           </p>
         );
@@ -1163,7 +1176,11 @@ export function ResumePreview({
       return (
         <div className="space-y-2">
           {educationList.map((edu) => (
-            <div key={edu.id} className="flex flex-wrap items-baseline justify-between gap-2">
+            <div
+              key={edu.id}
+              data-resume-block
+              className="flex flex-wrap items-baseline justify-between gap-2"
+            >
               <div>
                 <div className="text-[12.5px] font-bold text-slate-900">{edu.degree}</div>
                 {edu.institution && (
@@ -1184,7 +1201,7 @@ export function ResumePreview({
     if (key === 'languages') {
       if (content.languages.length === 0) return null;
       return (
-        <div className="flex flex-wrap gap-2">
+        <div data-resume-block className="flex flex-wrap gap-2">
           {content.languages.map((lang) => (
             <span
               key={lang.id}
@@ -1203,7 +1220,7 @@ export function ResumePreview({
       return (
         <div className="space-y-2">
           {content.certifications.map((cert) => (
-            <div key={cert.id} className="text-[12px] text-slate-700">
+            <div key={cert.id} data-resume-block className="text-[12px] text-slate-700">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-bold text-slate-900">{cert.title}</span>
                 {(cert.issuer || cert.year) && (
@@ -1340,7 +1357,7 @@ export function ResumePreview({
             </div>
 
             {contactEntries.length > 0 && (
-              <div>
+              <div data-resume-block>
                 <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/70">
                   Contato
                 </h3>
@@ -1359,7 +1376,7 @@ export function ResumePreview({
             )}
 
             {content.skills.length > 0 && (
-              <div>
+              <div data-resume-block>
                 <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/70">
                   Competências
                 </h3>
@@ -1377,7 +1394,7 @@ export function ResumePreview({
             )}
 
             {content.languages.length > 0 && (
-              <div>
+              <div data-resume-block>
                 <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/70">
                   Idiomas
                 </h3>
@@ -1458,7 +1475,7 @@ export function ResumePreview({
               }}
             >
               {contactEntries.length > 0 && (
-                <div>
+                <div data-resume-block>
                   <h3
                     className="mb-2.5 text-[10.5px] font-bold uppercase tracking-widest"
                     style={{ color: preset.darkText }}
@@ -1485,7 +1502,7 @@ export function ResumePreview({
               )}
 
               {content.skills.length > 0 && (
-                <div>
+                <div data-resume-block>
                   <h3
                     className="mb-2 text-[10.5px] font-bold uppercase tracking-widest"
                     style={{ color: preset.darkText }}
@@ -1510,7 +1527,7 @@ export function ResumePreview({
               )}
 
               {content.languages.length > 0 && (
-                <div>
+                <div data-resume-block>
                   <h3
                     className="mb-2 text-[10.5px] font-bold uppercase tracking-widest"
                     style={{ color: preset.darkText }}
@@ -2322,6 +2339,7 @@ export function ResumePreview({
 
             {content.education.length > 0 && (
               <div
+                data-resume-block
                 className="mb-5 rounded-lg border p-4"
                 style={{
                   borderColor: preset.border,
@@ -2519,6 +2537,7 @@ export function ResumePreview({
                         return (
                           <li
                             key={exp.id}
+                            data-resume-block
                             className="flex gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5"
                           >
                             <span
@@ -2927,6 +2946,7 @@ export function ResumePreview({
 
           {content.skills.length > 0 && (
             <div
+              data-resume-block
               className="mb-5 rounded-lg border p-4"
               style={{
                 backgroundColor: preset.soft,
@@ -3038,7 +3058,7 @@ export function ResumePreview({
                   ) : (
                     <ol className="space-y-4">
                       {experiences.map((exp) => (
-                        <li key={exp.id} className="flex gap-4">
+                        <li key={exp.id} data-resume-block className="flex gap-4">
                           <div
                             className="w-[76px] shrink-0 border-r-2 pr-3 text-right"
                             style={{ borderRightColor: preset.border }}

@@ -66,6 +66,7 @@ import {
   findPageCut,
   pageHeightCanvasPx,
 } from '../src/utils/resumePdfPages.ts';
+import { computeBlockPushes } from '../src/utils/resumePagination.ts';
 import { slugifyFileName } from '../src/utils/pdfExport.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -519,6 +520,128 @@ check(
   `PDF de 1 página com a codificação de produção pesa ${sizeKb} KB (< 512 KB)`,
   sizeBytes < 512_000,
   `${sizeKb} KB`,
+);
+
+console.log('\n== 9. Paginação respeita blocos: entrada nunca parte no meio ==');
+// Regressão do print do Guilherme (2026-12-10): a formação "Análise
+// e Desenvolvimento de Sistemas / Universidade de Mogi das Cruzes"
+// foi partida no meio — o grau ficou na página 1 e a instituição
+// caiu para a página 2. O corte procurava só a linha mais branca, e
+// o vão entre as duas linhas da mesma entrada é branco.
+// Página de 100 px, janela 20. Entrada [85, 115]: grau 85-89, vão
+// branco 90-94, instituição 95-105, resto 106-115.
+const inkEntry = new Array(250).fill(5);
+for (let i = 90; i <= 94; i++) inkEntry[i] = 0; // vão dentro da entrada
+for (let i = 116; i <= 120; i++) inkEntry[i] = 0; // vão depois da entrada
+const entryBlock = [{ start: 85, end: 115 }];
+check(
+  'findPageCut SEM keep-out cairia no vão dentro da entrada (94)',
+  findPageCut(inkEntry, 100, 20) === 94,
+  `corte: ${findPageCut(inkEntry, 100, 20)}`,
+);
+check(
+  'findPageCut COM keep-out recua para antes da entrada (84)',
+  findPageCut(inkEntry, 100, 20, entryBlock) === 84,
+  `corte: ${findPageCut(inkEntry, 100, 20, entryBlock)}`,
+);
+// Dois blocos: [80, 95] com vão branco dentro (88-92) e [96, 130].
+// O limite 100 cai dentro do segundo; o corte não pode usar o vão
+// do primeiro (partiria o primeiro) nem partir o segundo.
+const inkTwo = new Array(250).fill(5);
+for (let i = 88; i <= 92; i++) inkTwo[i] = 0;
+for (let i = 131; i <= 135; i++) inkTwo[i] = 0;
+const twoBlocks = [
+  { start: 80, end: 95 },
+  { start: 96, end: 130 },
+];
+check(
+  'findPageCut: vão dentro do bloco anterior não é usado (corta em 95)',
+  findPageCut(inkTwo, 100, 20, twoBlocks) === 95,
+  `corte: ${findPageCut(inkTwo, 100, 20, twoBlocks)}`,
+);
+// Bloco [85, 102]: termina 2 px depois do limite (tolerância 3).
+// A página termina no fim do bloco em vez de desperdiçá-lo.
+const inkTol = new Array(250).fill(5);
+for (let i = 90; i <= 94; i++) inkTol[i] = 0;
+for (let i = 103; i <= 107; i++) inkTol[i] = 0;
+check(
+  'findPageCut: bloco que termina logo depois do limite fica na página (102)',
+  findPageCut(inkTol, 100, 20, [{ start: 85, end: 102 }]) === 102,
+  `corte: ${findPageCut(inkTol, 100, 20, [{ start: 85, end: 102 }])}`,
+);
+// Fim a fim: o corte da página 1 recua para antes da entrada e a
+// entrada inteira vai para a página 2.
+const slicesEntry = computePageSlices(250, 100, inkEntry, 20, entryBlock);
+check(
+  'computePageSlices COM keep-out: entrada inteira na página 2',
+  slicesEntry.length === 3 &&
+    slicesEntry[0].end === 84 &&
+    slicesEntry[1].start === 84 &&
+    slicesEntry[slicesEntry.length - 1].end === 250,
+  JSON.stringify(slicesEntry),
+);
+// Bloco maior que a página: não cabe inteiro em lugar nenhum — o
+// corte cai na linha branca em último caso, mas a paginação progride
+// sem fatia vazia nem loop.
+const inkTall = new Array(300).fill(5);
+for (let i = 90; i <= 96; i++) inkTall[i] = 0;
+const tallSlices = computePageSlices(300, 100, inkTall, 20, [
+  { start: 0, end: 250 },
+]);
+check(
+  'computePageSlices: bloco maior que a página ainda progride',
+  tallSlices.length >= 3 &&
+    tallSlices.every((s) => s.end > s.start) &&
+    tallSlices[tallSlices.length - 1].end === 300,
+  JSON.stringify(tallSlices),
+);
+// Empurrão na prévia (matemática pura, página de 100 px): a entrada
+// [80, 115] que cruza o limite 100 desce inteira para a página 2, e
+// a seguinte desce junto.
+const pushes = computeBlockPushes(
+  [
+    { top: 0, bottom: 30 },
+    { top: 40, bottom: 70 },
+    { top: 80, bottom: 115 },
+    { top: 125, bottom: 160 },
+  ],
+  100,
+);
+check(
+  'computeBlockPushes: entrada que cruza a quebra desce inteira (empurrão 20)',
+  JSON.stringify(pushes) === JSON.stringify([0, 0, 20, 0]),
+  `empurrões: ${JSON.stringify(pushes)}`,
+);
+// Título órfão: título no fim da página + primeiro bloco juntos
+// formam um item só [95, 130] que cruza o limite — desce inteiro.
+check(
+  'computeBlockPushes: título órfão com seu bloco desce junto (empurrão 5)',
+  JSON.stringify(computeBlockPushes([{ top: 95, bottom: 130 }], 100)) ===
+    JSON.stringify([5]),
+);
+// Bloco maior que a página não é empurrado; bloco que termina dentro
+// da tolerância depois do limite cabe na página.
+check(
+  'computeBlockPushes: bloco maior que a página não é empurrado',
+  JSON.stringify(computeBlockPushes([{ top: 0, bottom: 250 }], 100)) ===
+    JSON.stringify([0]),
+);
+check(
+  'computeBlockPushes: bloco que termina na tolerância depois do limite fica',
+  JSON.stringify(computeBlockPushes([{ top: 80, bottom: 102 }], 100)) ===
+    JSON.stringify([0]),
+);
+// Ligação estrutural: a prévia marca os blocos e o download passa
+// os intervalos para o fatiador.
+check(
+  'prévia marca entradas com data-resume-block',
+  previewSrc.includes('data-resume-block'),
+);
+check(
+  'download mede os blocos e passa keep-out para computePageSlices',
+  downloadSrc.includes('measureResumeBlockRanges(clone)') &&
+    downloadSrc.includes('computePageSlices(') &&
+    downloadSrc.includes('keepOut'),
 );
 
 console.log(`\nResultado: ${passed} passaram, ${failed} falharam`);

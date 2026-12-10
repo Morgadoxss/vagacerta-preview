@@ -249,19 +249,67 @@ function bulletDedupeKey(bullet: string): string {
     .join(' ');
 }
 
+/**
+ * Conectivos/preposições minúsculas no início de um tópico denunciam
+ * fragmento da frase anterior, não um tópico próprio: a IA às vezes
+ * parte a frase no " e " ao resumir ("verificação de faturas e notas
+ * fiscais" + "e conferência documental de cargas" era UMA frase), e
+ * o separador de listas por vírgula também pode deixar um "e ..."
+ * solto ("Atendimento, caixa, e limpeza" → "e limpeza"). Só vale
+ * com inicial minúscula: um tópico legítimo começa com maiúscula
+ * ("Como líder...", "E-commerce" não casa com o "e " exigido aqui).
+ */
+const FRAGMENT_START =
+  /^(e|ou|mas|nem|com|para|de|em|por|através de|através|a|o|os|as|um|uma|que|se|como)\s+/;
+
+function capitalizeFirst(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+/**
+ * Junta tópicos-fragmento ao tópico anterior, com espaço e sem o
+ * ponto final do anterior ("verificação de faturas e notas fiscais"
+ * + "e conferência documental de cargas" vira "Verificação de
+ * faturas e notas fiscais e conferência documental de cargas").
+ * Não toca em tópicos que começam com palavra de conteúdo, mesmo
+ * em minúscula ("verificação..." sozinho continua sendo um tópico
+ * próprio) — só o conectivo inicial denuncia o fragmento.
+ */
+function mergeBulletFragments(parts: string[]): string[] {
+  const out: string[] = [];
+  for (const part of parts) {
+    if (
+      out.length > 0 &&
+      /^[a-zà-ú]/.test(part) &&
+      FRAGMENT_START.test(part)
+    ) {
+      const prev = out[out.length - 1].replace(/[.;\s]+$/, '');
+      out[out.length - 1] = capitalizeFirst(`${prev} ${part.trim()}`);
+      continue;
+    }
+    out.push(part);
+  }
+  return out;
+}
+
 /** Divide tópicos-lista e elimina tópicos duplicados dentro da experiência. */
-function normalizeBullets(bullets: string[] | undefined): string[] {
+export function normalizeBullets(bullets: string[] | undefined): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
+  // Primeiro divide as listas por vírgula; depois junta os fragmentos
+  // que a divisão (ou a IA) deixou soltos — a ordem importa: um
+  // "e ..." só aparece depois de partir a lista.
+  const parts: string[] = [];
   for (const raw of bullets ?? []) {
     const bullet = (raw || '').trim();
     if (!bullet) continue;
-    for (const part of splitTaskListBullet(bullet)) {
-      const key = bulletDedupeKey(part);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(part);
-    }
+    parts.push(...splitTaskListBullet(bullet));
+  }
+  for (const part of mergeBulletFragments(parts)) {
+    const key = bulletDedupeKey(part);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(part);
   }
   return out;
 }
