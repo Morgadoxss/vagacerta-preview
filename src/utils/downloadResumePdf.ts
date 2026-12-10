@@ -5,7 +5,7 @@
  * Fidelidade: o PDF é a imagem da própria prévia — o papel A4 da tela
  * (#printable-document) é rasterizado com html2canvas e embutido no
  * PDF via jsPDF, fatiado em páginas A4. Por isso prévia e PDF são
- * idênticos em todos os 29 modelos: mesmo layout, mesmo cabeçalho,
+ * idênticos em todos os 41 modelos: mesmo layout, mesmo cabeçalho,
  * mesmas cores, mesma ordem e mesmo formato.
  *
  * Trade-off honesto: o conteúdo visual vira imagem (o texto não é

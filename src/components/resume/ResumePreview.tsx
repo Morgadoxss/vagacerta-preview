@@ -751,6 +751,237 @@ function TemplateThumbnail({
           </div>
         </div>
       )}
+
+      {id === 'protocolo' && (
+        <div className="flex h-full flex-col gap-1 px-0.5 pt-0.5 font-serif">
+          <div className="h-1.5 w-2/3 rounded bg-slate-900" />
+          <div className="h-1 w-1/2 rounded bg-slate-500" />
+          <div className="h-0.5 w-full rounded bg-slate-900" />
+          <div className="mt-0.5 h-px w-full bg-slate-400" />
+          <div className="space-y-1 pt-0.5">
+            <div className="h-1 w-1/4 rounded bg-slate-700" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'respiro' && (
+        <div className="flex h-full flex-col gap-1.5 px-1 pt-1">
+          <div className="h-1.5 w-1/2 rounded bg-slate-800" />
+          <div className="h-1 w-1/3 rounded bg-slate-300" />
+          <div className="flex-1 space-y-1.5 pt-1">
+            <div className="h-0.5 w-1/4 rounded bg-slate-400" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-0.5 w-1/4 rounded bg-slate-400" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'tradicional' && (
+        <div className="flex h-full flex-col items-center gap-1 px-1 pt-0.5 font-serif">
+          <div className="h-1.5 w-1/2 rounded bg-slate-800" />
+          <div className="h-1 w-1/3 rounded bg-slate-400" />
+          <div className="h-0.5 w-1/4 rounded" style={{ backgroundColor: preset.primary }} />
+          <div className="w-full space-y-1 pt-0.5">
+            <div className="h-1 w-1/4 rounded bg-slate-700" />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-11/12 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'dupla' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div className="grid flex-1 grid-cols-2 gap-1">
+            <div
+              className="space-y-1 rounded-sm p-1"
+              style={{ backgroundColor: preset.soft }}
+            >
+              <div className="h-1 w-2/3 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-full rounded bg-slate-300" />
+              <div className="h-1 w-4/5 rounded bg-slate-300" />
+            </div>
+            <div className="space-y-1 pt-0.5">
+              <div className="h-1 w-1/2 rounded" style={{ backgroundColor: preset.primary }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+              <div className="h-1 w-5/6 rounded bg-slate-200" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {id === 'onda' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="h-2 w-full"
+            style={{
+              backgroundColor: preset.primary,
+              borderRadius: '0 0 50% 50% / 0 0 100% 100%',
+            }}
+          />
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+            <div className="mt-1 flex gap-0.5">
+              <div className="h-1.5 w-4 rounded-full" style={{ backgroundColor: preset.soft }} />
+              <div className="h-1.5 w-4 rounded-full" style={{ backgroundColor: preset.soft }} />
+            </div>
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'inicio' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          <div
+            className="rounded-sm border-l-2 p-1"
+            style={{ backgroundColor: preset.soft, borderLeftColor: preset.primary }}
+          >
+            <div className="h-1 w-full rounded bg-slate-300" />
+            <div className="mt-0.5 h-1 w-5/6 rounded bg-slate-300" />
+          </div>
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1 w-1/3 rounded" style={{ backgroundColor: preset.primary }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'codigo' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="rounded-sm px-1.5 py-1"
+            style={{ backgroundColor: preset.dark }}
+          >
+            <div className="h-1.5 w-2/3 rounded bg-white" />
+            <div className="mt-0.5 h-1 w-1/2 rounded bg-white/60 font-mono" />
+          </div>
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1 w-1/3 rounded font-mono" style={{ backgroundColor: preset.dark }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'cuidado' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="flex items-center gap-1 rounded-sm p-1"
+            style={{ backgroundColor: preset.soft }}
+          >
+            <span
+              className="flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full text-[7px] font-bold text-white"
+              style={{ backgroundColor: preset.primary }}
+            >
+              +
+            </span>
+            <div className="h-1.5 w-2/3 rounded bg-slate-800" />
+          </div>
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1 w-1/3 rounded" style={{ backgroundColor: preset.primary }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'meta' && (
+        <div className="flex h-full flex-col gap-1">
+          <div
+            className="rounded-sm px-1.5 py-1"
+            style={{ backgroundColor: preset.primary }}
+          >
+            <div className="h-1.5 w-2/3 rounded bg-white" />
+            <div className="mt-0.5 h-1 w-1/2 rounded bg-white/70" />
+          </div>
+          <div
+            className="rounded-sm border p-1"
+            style={{ borderColor: preset.border, backgroundColor: preset.soft }}
+          >
+            <div className="h-1 w-full rounded bg-slate-300" />
+          </div>
+          <div className="flex-1 space-y-1 px-0.5">
+            <div className="h-1 w-1/3 rounded" style={{ backgroundColor: preset.primary }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'portifolio' && (
+        <div className="flex h-full flex-col gap-1">
+          <div className="flex items-start gap-1">
+            <div className="flex-1 space-y-1 pt-0.5">
+              <div className="h-1.5 w-4/5 rounded bg-slate-800" />
+              <div className="h-1 w-3/5 rounded" style={{ backgroundColor: preset.primary }} />
+            </div>
+            <div
+              className="h-4 w-4 shrink-0 rounded-sm"
+              style={{ backgroundColor: preset.primary }}
+            />
+          </div>
+          <div className="flex-1 space-y-1 px-0.5 pt-0.5">
+            <div className="h-1 w-1/3 rounded" style={{ backgroundColor: preset.primary }} />
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'conselho' && (
+        <div className="flex h-full flex-col gap-1 px-0.5 pt-0.5 font-serif">
+          <div className="h-0.5 w-full rounded" style={{ backgroundColor: preset.primary }} />
+          <div className="flex items-start justify-between gap-1">
+            <div className="h-1.5 w-1/2 rounded bg-slate-800" />
+            <div className="space-y-0.5">
+              <div className="h-1 w-6 rounded bg-slate-300" />
+              <div className="h-1 w-6 rounded bg-slate-300" />
+            </div>
+          </div>
+          <div className="flex-1 space-y-1 pt-0.5">
+            <div className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 shrink-0" style={{ backgroundColor: preset.primary }} />
+              <span className="h-1 w-1/4 rounded bg-slate-700" />
+            </div>
+            <div className="h-1 w-full rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
+
+      {id === 'fluxo' && (
+        <div className="flex h-full gap-1">
+          <div
+            className="w-0.5 shrink-0 rounded"
+            style={{ backgroundColor: preset.border }}
+          />
+          <div className="flex flex-1 flex-col gap-1 pt-0.5">
+            <div className="flex items-center gap-1">
+              <span
+                className="flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full text-[6px] font-bold text-white"
+                style={{ backgroundColor: preset.primary }}
+              >
+                1
+              </span>
+              <span className="h-1 w-1/3 rounded bg-slate-700" />
+            </div>
+            <div className="h-1 w-full rounded bg-slate-200" />
+            <div className="flex items-center gap-1 pt-0.5">
+              <span
+                className="flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full text-[6px] font-bold text-white"
+                style={{ backgroundColor: preset.primary }}
+              >
+                2
+              </span>
+              <span className="h-1 w-1/3 rounded bg-slate-700" />
+            </div>
+            <div className="h-1 w-5/6 rounded bg-slate-200" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -3202,6 +3433,609 @@ export function ResumePreview({
                       {SECTION_LABELS[key]}
                     </h3>
                   </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 30. PROTOCOLO FORMAL ('protocolo' — serifado, regras duplas,
+    // formalidade de documento oficial)
+    if (template === 'protocolo') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-10"
+        >
+          <header className="mb-6">
+            <h1 className="font-serif text-[25px] font-bold uppercase tracking-wide text-slate-900">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 font-serif text-[14px] italic text-slate-700">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+            <div className="mt-4 h-[2px] w-full bg-slate-900" />
+            <div className="mt-[3px] h-px w-full bg-slate-400" />
+          </header>
+
+          <div className="space-y-5">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, { variant: 'classico' });
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <div className="mb-2 border-b border-slate-300 pb-1">
+                    <h3 className="font-serif text-[12px] font-bold uppercase tracking-[0.15em] text-slate-900">
+                      {SECTION_LABELS[key]}
+                    </h3>
+                  </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 31. RESPIRO MINIMAL ('respiro' — muito respiro, rótulos
+    // minúsculos e filetes finos)
+    if (template === 'respiro') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-10"
+        >
+          <header className="mb-8">
+            <h1 className="text-[28px] font-light tracking-tight text-slate-900">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-[13px] font-medium text-slate-500">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
+                {contactEntries.map((c) => c.value).join('   ·   ')}
+              </p>
+            )}
+          </header>
+
+          <div className="space-y-7">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, {});
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.25em] text-slate-400">
+                    {SECTION_LABELS[key]}
+                  </h3>
+                  <div className="mt-2 h-px w-full bg-slate-200" />
+                  <div className="mt-3">{body}</div>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 32. TRADICIONAL PLUS ('tradicional' — clássico com filete curto
+    // de cor sob o título de cada seção)
+    if (template === 'tradicional') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6 text-center">
+            <h1 className="font-serif text-[26px] font-bold tracking-tight text-slate-900">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 font-serif text-[13.5px] italic text-slate-600">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] text-slate-500">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+            <div
+              className="mx-auto mt-4 h-px w-32"
+              style={{ backgroundColor: preset.primary }}
+            />
+          </header>
+
+          <div className="space-y-5">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, { variant: 'classico' });
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <h3 className="font-serif text-[12px] font-bold uppercase tracking-[0.12em] text-slate-900">
+                    {SECTION_LABELS[key]}
+                  </h3>
+                  <div
+                    className="mb-2 mt-1 h-0.5 w-6"
+                    style={{ backgroundColor: preset.primary }}
+                  />
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 33. COLUNA DUPLA ('dupla' — duas colunas 50/50: perfil e
+    // competências à esquerda, histórico à direita)
+    if (template === 'dupla') {
+      const sideKeys = (['skills', 'languages', 'education'] as SectionKey[]).filter(
+        (k) => content.sectionOrder.includes(k),
+      );
+      const mainKeys = content.sectionOrder.filter((k) => !sideKeys.includes(k));
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[25px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p
+                className="mt-1 text-sm font-semibold"
+                style={{ color: preset.primary }}
+              >
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+          </header>
+
+          <div className="grid grid-cols-2 gap-6">
+            <div
+              className="space-y-5 rounded-lg p-5"
+              style={{ backgroundColor: preset.soft }}
+            >
+              {sideKeys.map((key) => {
+                const body = renderSectionContent(key, {});
+                if (!body) return null;
+                return (
+                  <section key={key}>
+                    <h3
+                      className="mb-2 text-[11px] font-bold uppercase tracking-wider"
+                      style={{ color: preset.darkText }}
+                    >
+                      {SECTION_LABELS[key]}
+                    </h3>
+                    {body}
+                  </section>
+                );
+              })}
+            </div>
+            <div className="space-y-5">
+              {renderOrderedSections(mainKeys, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 34. ONDA CRIATIVA ('onda' — faixa superior curva em cor sólida)
+    if (template === 'onda') {
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div
+            className="h-6 w-full"
+            style={{
+              backgroundColor: preset.primary,
+              borderRadius: '0 0 50% 50% / 0 0 100% 100%',
+            }}
+          />
+          <div className="p-9 pt-6">
+            <header className="mb-6">
+              <h1 className="font-bold tracking-tight text-slate-900 text-[26px]">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-1 text-sm font-semibold"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                  {contactEntries.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium break-all"
+                        style={{
+                          backgroundColor: preset.soft,
+                          color: preset.darkText,
+                        }}
+                      >
+                        <Icon className="h-3 w-3 shrink-0" />
+                        {item.value}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </header>
+
+            <div className="space-y-5">
+              {renderOrderedSections(content.sectionOrder, 'underline', 'default')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 35. PRIMEIRO PASSO ('inicio' — objetivo em caixa de chamada e
+    // formação antes do histórico)
+    if (template === 'inicio') {
+      const inicioKeys = (
+        ['education', 'skills', 'summary', 'experiences', 'languages', 'certifications'] as SectionKey[]
+      ).filter((k) => content.sectionOrder.includes(k));
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[25px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-sm font-medium text-slate-600">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+          </header>
+
+          {content.objective.trim() && (
+            <div
+              className="mb-6 rounded-lg border-l-4 p-4 leading-relaxed text-slate-700 text-[13px]"
+              style={{
+                backgroundColor: preset.soft,
+                borderLeftColor: preset.primary,
+              }}
+            >
+              <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wider"
+                style={{ color: preset.darkText }}
+              >
+                Objetivo
+              </p>
+              <FormattedText
+                text={content.objective}
+                format={textFormatOf('objective')}
+                className="leading-relaxed text-slate-700 text-[13px]"
+              />
+            </div>
+          )}
+
+          <div className="space-y-5">
+            {renderOrderedSections(inicioKeys, 'bar', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 36. CÓDIGO TECH ('codigo' — faixa escura, títulos em fonte
+    // monoespaçada e skills como etiquetas)
+    if (template === 'codigo') {
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div className="p-6" style={{ backgroundColor: preset.dark }}>
+            <h1 className="font-bold tracking-tight text-white text-[24px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 font-mono text-[12.5px] text-white/75">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/65">
+                {contactEntries.map((c) => c.value).join('   |   ')}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-5 p-9 pt-7">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, {});
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <h3 className="mb-2 font-mono text-[11.5px] font-bold uppercase tracking-wider"
+                    style={{ color: preset.darkText }}
+                  >
+                    {`// ${SECTION_LABELS[key]}`}
+                  </h3>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 37. CUIDADO & SAÚDE ('cuidado' — cabeçalho suave e formação em
+    // primeiro plano)
+    if (template === 'cuidado') {
+      const cuidadoKeys = (
+        ['objective', 'summary', 'education', 'certifications', 'experiences', 'skills', 'languages'] as SectionKey[]
+      ).filter((k) => content.sectionOrder.includes(k));
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <div
+            className="mb-6 flex items-center gap-4 rounded-xl p-5"
+            style={{ backgroundColor: preset.soft }}
+          >
+            <div
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl font-bold text-white"
+              style={{ backgroundColor: preset.primary }}
+            >
+              +
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-bold leading-tight text-slate-900 text-[22px]">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p className="mt-0.5 font-medium text-slate-600 text-[13px]">
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
+                  {contactEntries.map((c) => c.value).join('  ·  ')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {renderOrderedSections(cuidadoKeys, 'underline', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 38. META COMERCIAL ('meta' — banner sólido com nome em destaque
+    // e resumo em caixa de resultado)
+    if (template === 'meta') {
+      const metaKeys = content.sectionOrder.filter((k) => k !== 'summary');
+      return (
+        <div
+          id="printable-document"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg"
+        >
+          <div className="p-7" style={{ backgroundColor: preset.primary }}>
+            <h1 className="font-bold tracking-tight text-white text-[26px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p className="mt-1 text-sm font-semibold text-white/85">
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-white/75">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-5 p-9 pt-7">
+            {content.summary.trim() && (
+              <div
+                className="rounded-lg border p-4 leading-relaxed text-slate-700 text-[13px]"
+                style={{ borderColor: preset.border, backgroundColor: preset.soft }}
+              >
+                <FormattedText
+                  text={content.summary}
+                  format={textFormatOf('summary')}
+                  className="leading-relaxed text-slate-700 text-[13px]"
+                />
+              </div>
+            )}
+            {renderOrderedSections(metaKeys, 'bar', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 39. PORTFÓLIO DESIGN ('portifolio' — bloco de cor assimétrico
+    // com iniciais em destaque)
+    if (template === 'portifolio') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6 flex items-start gap-5">
+            <div className="min-w-0 flex-1">
+              <h1 className="font-bold tracking-tight text-slate-900 text-[26px]">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p
+                  className="mt-1 text-sm font-semibold"
+                  style={{ color: preset.primary }}
+                >
+                  {contact.headline}
+                </p>
+              )}
+              {contactEntries.length > 0 && (
+                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">
+                  {contactEntries.map((c) => c.value).join('  ·  ')}
+                </p>
+              )}
+            </div>
+            <div
+              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-xl font-bold text-white"
+              style={{ backgroundColor: preset.primary }}
+            >
+              {getInitials(contact.fullName)}
+            </div>
+          </header>
+
+          <div className="space-y-5">
+            {renderOrderedSections(content.sectionOrder, 'bar', 'default')}
+          </div>
+        </div>
+      );
+    }
+
+    // 40. CONSELHO EXECUTIVO ('conselho' — nome serifado com filete
+    // duplo e contatos alinhados à direita)
+    if (template === 'conselho') {
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-10"
+        >
+          <div
+            className="mb-1 h-[3px] w-full"
+            style={{ backgroundColor: preset.primary }}
+          />
+          <div className="mb-1 mt-[3px] h-px w-full bg-slate-300" />
+          <header className="mb-6 flex items-start justify-between gap-6 pt-4">
+            <div className="min-w-0">
+              <h1 className="font-serif text-[25px] font-bold tracking-tight text-slate-900">
+                {displayName}
+              </h1>
+              {contact.headline && (
+                <p className="mt-1 font-serif text-[13.5px] italic text-slate-600">
+                  {contact.headline}
+                </p>
+              )}
+            </div>
+            {contactEntries.length > 0 && (
+              <ul className="shrink-0 space-y-1 text-right text-[11.5px] leading-relaxed text-slate-600">
+                {contactEntries.map((item, idx) => (
+                  <li key={idx}>{item.value}</li>
+                ))}
+              </ul>
+            )}
+          </header>
+
+          <div className="space-y-5">
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, { variant: 'classico' });
+              if (!body) return null;
+              return (
+                <section key={key}>
+                  <div className="mb-2 flex items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0"
+                      style={{ backgroundColor: preset.primary }}
+                    />
+                    <h3 className="font-serif text-[12px] font-bold uppercase tracking-[0.12em] text-slate-900">
+                      {SECTION_LABELS[key]}
+                    </h3>
+                  </div>
+                  {body}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // 41. FLUXO MODERNO ('fluxo' — trilha lateral com seções numeradas
+    // em sequência)
+    if (template === 'fluxo') {
+      let num = 0;
+      return (
+        <div
+          id="printable-document"
+          className="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-lg p-9"
+        >
+          <header className="mb-6">
+            <h1 className="font-bold tracking-tight text-slate-900 text-[25px]">
+              {displayName}
+            </h1>
+            {contact.headline && (
+              <p
+                className="mt-1 text-sm font-semibold"
+                style={{ color: preset.primary }}
+              >
+                {contact.headline}
+              </p>
+            )}
+            {contactEntries.length > 0 && (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-500">
+                {contactEntries.map((c) => c.value).join('  ·  ')}
+              </p>
+            )}
+          </header>
+
+          <div
+            className="space-y-5 border-l-2 pl-6"
+            style={{ borderColor: preset.border }}
+          >
+            {content.sectionOrder.map((key) => {
+              const body = renderSectionContent(key, {});
+              if (!body) return null;
+              num += 1;
+              const step = num;
+              return (
+                <section key={key} className="relative">
+                  <span
+                    className="absolute -left-[38px] top-0 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                    style={{ backgroundColor: preset.primary }}
+                  >
+                    {step}
+                  </span>
+                  <h3
+                    className="mb-2 text-[11.5px] font-bold uppercase tracking-wider"
+                    style={{ color: preset.darkText }}
+                  >
+                    {SECTION_LABELS[key]}
+                  </h3>
                   {body}
                 </section>
               );

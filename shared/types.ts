@@ -27,7 +27,19 @@ export type TemplateId =
   | 'foco'
   | 'jornada'
   | 'cartao'
-  | 'atspro';
+  | 'atspro'
+  | 'protocolo'
+  | 'respiro'
+  | 'tradicional'
+  | 'dupla'
+  | 'onda'
+  | 'inicio'
+  | 'codigo'
+  | 'cuidado'
+  | 'meta'
+  | 'portifolio'
+  | 'conselho'
+  | 'fluxo';
 
 export type AccentPresetId =
   | 'azul'
@@ -37,7 +49,17 @@ export type AccentPresetId =
   | 'grafite'
   | 'borgonha'
   | 'terracota'
-  | 'petroleo';
+  | 'petroleo'
+  | 'floresta'
+  | 'rosa'
+  | 'dourado'
+  | 'turquesa'
+  | 'carvao'
+  | 'ceu'
+  | 'berinjela'
+  | 'oliva'
+  | 'vermelho'
+  | 'preta';
 
 export type SectionKey =
   | 'objective'

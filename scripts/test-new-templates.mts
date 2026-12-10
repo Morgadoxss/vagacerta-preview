@@ -1,19 +1,24 @@
 /**
- * Novos modelos de currículo (lote 29): 7 modelos novos inspirados em
+ * Novos modelos de currículo (lote 41): 12 modelos novos inspirados em
  * Canva, Novoresume, Resume.io, Zety e FlowCV — layouts originais, sem
  * copiar nenhum design protegido pixel a pixel.
  *
- *  - essencial — Essencial Puro (classicos, centered-clean)
- *  - viva — Viva Criativo (modernos, vivid-topbar)
- *  - sobrio — Sóbrio Executivo (destaque, boardroom-serif)
- *  - foco — Foco em Habilidades (modernos, skills-panel)
- *  - jornada — Jornada Profissional (modernos, journey-rail)
- *  - cartao — Cartão Pessoal (destaque, identity-card)
- *  - atspro — ATS Pro (modernos, ats-table)
+ *  - protocolo — Protocolo Formal (classicos, formal-protocol)
+ *  - respiro — Respiro Minimal (classicos, air-minimal)
+ *  - tradicional — Tradicional Plus (classicos, classic-plus)
+ *  - dupla — Coluna Dupla (colunas, split-columns)
+ *  - onda — Onda Criativa (modernos, wave-topbar)
+ *  - inicio — Primeiro Passo (modernos, starter-box)
+ *  - codigo — Código Tech (modernos, code-tech)
+ *  - cuidado — Cuidado & Saúde (modernos, care-soft)
+ *  - meta — Meta Comercial (destaque, sales-kpi)
+ *  - portifolio — Portfólio Design (modernos, portfolio-block)
+ *  - conselho — Conselho Executivo (destaque, executive-corner)
+ *  - fluxo — Fluxo Moderno (modernos, flow-rail)
  *
  * O teste verifica, sem navegador:
- *  1. Galeria: 29 modelos no total e contagens por grupo
- *     (Todos 29 · 2 Colunas 4 · Destaque 8 · Modernos 11 · Clássicos 6).
+ *  1. Galeria: 41 modelos no total e contagens por grupo
+ *     (Todos 41 · 2 Colunas 5 · Destaque 10 · Modernos 17 · Clássicos 9).
  *  2. Cada modelo novo existe em RESUME_TEMPLATES com nome, grupo,
  *     categoria e layoutKind próprios — nenhum id duplicado, nenhum
  *     layoutKind repetido entre os novos.
@@ -31,6 +36,10 @@
  *     são sugeridos para os cargos certos, sem quebrar as
  *     recomendações existentes (primeiro emprego, aprendiz, design,
  *     consultoria de projetos).
+ *  6. PDF leve: os modelos novos usam só cores sólidas (nada de
+ *     gradiente grande ou sombra pesada) para o JPEG do download
+ *     continuar leve — a seção 8 de test-pdf-preview-fidelity trava
+ *     1 página abaixo de 512 KB.
  *
  * Uso: npx tsx scripts/test-new-templates.mts
  */
@@ -64,16 +73,21 @@ function check(name: string, ok: boolean, detail = '') {
 const NEW_TEMPLATES: Array<{
   id: TemplateId;
   name: string;
-  group: 'destaque' | 'modernos' | 'classicos';
+  group: 'destaque' | 'modernos' | 'classicos' | 'colunas';
   layoutKind: string;
 }> = [
-  { id: 'essencial', name: 'Essencial Puro', group: 'classicos', layoutKind: 'centered-clean' },
-  { id: 'viva', name: 'Viva Criativo', group: 'modernos', layoutKind: 'vivid-topbar' },
-  { id: 'sobrio', name: 'Sóbrio Executivo', group: 'destaque', layoutKind: 'boardroom-serif' },
-  { id: 'foco', name: 'Foco em Habilidades', group: 'modernos', layoutKind: 'skills-panel' },
-  { id: 'jornada', name: 'Jornada Profissional', group: 'modernos', layoutKind: 'journey-rail' },
-  { id: 'cartao', name: 'Cartão Pessoal', group: 'destaque', layoutKind: 'identity-card' },
-  { id: 'atspro', name: 'ATS Pro', group: 'modernos', layoutKind: 'ats-table' },
+  { id: 'protocolo', name: 'Protocolo Formal', group: 'classicos', layoutKind: 'formal-protocol' },
+  { id: 'respiro', name: 'Respiro Minimal', group: 'classicos', layoutKind: 'air-minimal' },
+  { id: 'tradicional', name: 'Tradicional Plus', group: 'classicos', layoutKind: 'classic-plus' },
+  { id: 'dupla', name: 'Coluna Dupla', group: 'colunas', layoutKind: 'split-columns' },
+  { id: 'onda', name: 'Onda Criativa', group: 'modernos', layoutKind: 'wave-topbar' },
+  { id: 'inicio', name: 'Primeiro Passo', group: 'modernos', layoutKind: 'starter-box' },
+  { id: 'codigo', name: 'Código Tech', group: 'modernos', layoutKind: 'code-tech' },
+  { id: 'cuidado', name: 'Cuidado & Saúde', group: 'modernos', layoutKind: 'care-soft' },
+  { id: 'meta', name: 'Meta Comercial', group: 'destaque', layoutKind: 'sales-kpi' },
+  { id: 'portifolio', name: 'Portfólio Design', group: 'modernos', layoutKind: 'portfolio-block' },
+  { id: 'conselho', name: 'Conselho Executivo', group: 'destaque', layoutKind: 'executive-corner' },
+  { id: 'fluxo', name: 'Fluxo Moderno', group: 'modernos', layoutKind: 'flow-rail' },
 ];
 
 const previewSrc = readFileSync(
@@ -95,15 +109,15 @@ const modalSrc = readFileSync(
 
 // --- 1. Galeria e contagens ---
 console.log('\n== 1. Galeria e contagens ==');
-check('total de modelos é 29', RESUME_TEMPLATES.length === 29, `são ${RESUME_TEMPLATES.length}`);
+check('total de modelos é 41', RESUME_TEMPLATES.length === 41, `são ${RESUME_TEMPLATES.length}`);
 const countGroup = (g: string) => RESUME_TEMPLATES.filter((t) => t.group === g).length;
-check('2 Colunas: 4', countGroup('colunas') === 4, `são ${countGroup('colunas')}`);
-check('Destaque: 8', countGroup('destaque') === 8, `são ${countGroup('destaque')}`);
-check('Modernos: 11', countGroup('modernos') === 11, `são ${countGroup('modernos')}`);
-check('Clássicos: 6', countGroup('classicos') === 6, `são ${countGroup('classicos')}`);
+check('2 Colunas: 5', countGroup('colunas') === 5, `são ${countGroup('colunas')}`);
+check('Destaque: 10', countGroup('destaque') === 10, `são ${countGroup('destaque')}`);
+check('Modernos: 17', countGroup('modernos') === 17, `são ${countGroup('modernos')}`);
+check('Clássicos: 9', countGroup('classicos') === 9, `são ${countGroup('classicos')}`);
 check(
-  'soma dos grupos é 29',
-  countGroup('colunas') + countGroup('destaque') + countGroup('modernos') + countGroup('classicos') === 29,
+  'soma dos grupos é 41',
+  countGroup('colunas') + countGroup('destaque') + countGroup('modernos') + countGroup('classicos') === 41,
 );
 
 // --- 2. Entradas dos modelos novos ---
@@ -201,6 +215,23 @@ check(
 // --- 5. Recomendação automática ---
 console.log('\n== 5. Recomendação automática ==');
 const recCases: Array<{ title: string; expected: TemplateId; note: string }> = [
+  { title: 'Programador', expected: 'codigo', note: 'programador' },
+  { title: 'Programadora Júnior', expected: 'codigo', note: 'programadora' },
+  { title: 'Enfermeiro', expected: 'cuidado', note: 'enfermeiro (antes da Linha do Tempo)' },
+  { title: 'Fisioterapeuta', expected: 'cuidado', note: 'fisioterapeuta' },
+  { title: 'Nutricionista', expected: 'cuidado', note: 'nutricionista' },
+  { title: 'Farmacêutico', expected: 'cuidado', note: 'farmacêutico' },
+  { title: 'Técnico de Enfermagem', expected: 'cuidado', note: 'técnico de enfermagem' },
+  { title: 'Representante Comercial', expected: 'meta', note: 'representante comercial' },
+  { title: 'Executivo de Vendas', expected: 'meta', note: 'executivo de vendas' },
+  { title: 'Gerente de Vendas', expected: 'meta', note: 'gerente de vendas' },
+  { title: 'Executivo de Contas', expected: 'meta', note: 'executivo de contas' },
+  { title: 'Conselheiro', expected: 'conselho', note: 'conselheiro' },
+  { title: 'Membro do Conselho', expected: 'conselho', note: 'membro do conselho' },
+  { title: 'Designer de Interiores', expected: 'portifolio', note: 'designer de interiores (antes do Estúdio Criativo)' },
+  { title: 'Designer de Moda', expected: 'portifolio', note: 'designer de moda' },
+  { title: 'Fotógrafo', expected: 'portifolio', note: 'fotógrafo' },
+  // Lote anterior (29) continua valendo.
   { title: 'Presidente', expected: 'sobrio', note: 'presidência' },
   { title: 'CEO', expected: 'sobrio', note: 'CEO' },
   { title: 'Diretor Executivo', expected: 'sobrio', note: 'diretor executivo' },
@@ -240,6 +271,33 @@ for (const c of regressionCases) {
     `regressão: "${c.title}" continua → ${c.expected}`,
     rec.template === c.expected,
     `veio ${rec.template}`,
+  );
+}
+
+// --- 6. PDF leve: modelos novos só com cores sólidas ---
+// O download rasteriza o papel em JPEG q0.85 em 1.5x — gradiente
+// grande ou sombra pesada infla o JPEG. Cada branch nova é verificada:
+// nada de linear-gradient e nada de sombra interna além da sombra do
+// próprio papel (shadow-lg do container, igual aos modelos antigos).
+console.log('\n== 6. PDF leve: só cores sólidas nas branches novas ==');
+const branchText = (id: string) => {
+  const marker = `if (template === '${id}')`;
+  const at = previewSrc.indexOf(marker);
+  if (at < 0) return '';
+  const rest = previewSrc.slice(at + marker.length);
+  const next = rest.search(/if \(template === '|Fallback genérico/);
+  return next < 0 ? rest : rest.slice(0, next);
+};
+for (const tpl of NEW_TEMPLATES) {
+  const branch = branchText(tpl.id);
+  check(
+    `${tpl.id}: sem linear-gradient (cor sólida, JPEG leve)`,
+    branch.length > 0 && !branch.includes('linear-gradient'),
+  );
+  const innerShadows = (branch.match(/shadow-(sm|md|xl|2xl|inner)/g) || []).length;
+  check(
+    `${tpl.id}: sem sombra interna pesada (só a shadow-lg do papel)`,
+    branch.length > 0 && innerShadows === 0,
   );
 }
 

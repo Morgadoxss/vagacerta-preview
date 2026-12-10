@@ -3,7 +3,7 @@
  * A4 da tela é rasterizado (html2canvas) e embutido no PDF (jsPDF),
  * fatiado em páginas A4. Por isso não há como a prévia e o PDF
  * divergirem: mesmo layout, mesmo cabeçalho, mesmas cores, mesma
- * ordem e mesmo formato, nos 29 modelos. E o download é DIRETO: ao
+ * ordem e mesmo formato, nos 41 modelos. E o download é DIRETO: ao
  * clicar em "Baixar PDF" o arquivo cai em Downloads, sem abrir a
  * janela de impressão do navegador (o caminho antigo de impressão foi
  * desativado a pedido do usuário).
@@ -31,7 +31,7 @@
  *  3. O download é direto (rasterização do papel, sem print());
  *     o caminho jsPDF do currículo não existe mais (a carta continua
  *     em jsPDF — ela não tem papel).
- *  4. Cada um dos 29 modelos tem branch própria na prévia e cai no
+ *  4. Cada um dos 41 modelos tem branch própria na prévia e cai no
  *     mesmo caminho de download; um modelo de cada grupo é verificado
  *     em detalhe (2 Colunas, Destaque, Modernos, Clássicos + Compacto).
  *  5. O conteúdo do João Pedro é o mesmo que a prévia renderiza:
@@ -204,18 +204,18 @@ check(
     !previewSrc.includes('Na janela que abrir'),
 );
 
-console.log('\n== 4. Todos os 29 modelos passam pelo mesmo papel A4 ==');
+console.log('\n== 4. Todos os 41 modelos passam pelo mesmo papel A4 ==');
 check(
-  'galeria tem 29 modelos',
-  RESUME_TEMPLATES.length === 29,
+  'galeria tem 41 modelos',
+  RESUME_TEMPLATES.length === 41,
   `encontrados: ${RESUME_TEMPLATES.length}`,
 );
 const groups = ['colunas', 'destaque', 'modernos', 'classicos'] as const;
 const expectedCounts: Record<(typeof groups)[number], number> = {
-  colunas: 4,
-  destaque: 8,
-  modernos: 11,
-  classicos: 6,
+  colunas: 5,
+  destaque: 10,
+  modernos: 17,
+  classicos: 9,
 };
 for (const group of groups) {
   const count = RESUME_TEMPLATES.filter((t) => t.group === group).length;
@@ -228,7 +228,7 @@ const missingBranch = RESUME_TEMPLATES.filter(
   (t) => !paperSrc.includes(`if (template === '${t.id}')`),
 );
 check(
-  'cada um dos 22 modelos tem branch própria no papel da prévia',
+  'cada um dos 41 modelos tem branch própria no papel da prévia',
   missingBranch.length === 0,
   missingBranch.map((t) => t.id).join(', '),
 );

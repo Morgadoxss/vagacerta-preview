@@ -47,7 +47,19 @@ export type TemplateLayoutKind =
   | 'skills-panel'
   | 'journey-rail'
   | 'identity-card'
-  | 'ats-table';
+  | 'ats-table'
+  | 'formal-protocol'
+  | 'air-minimal'
+  | 'classic-plus'
+  | 'split-columns'
+  | 'wave-topbar'
+  | 'starter-box'
+  | 'code-tech'
+  | 'care-soft'
+  | 'sales-kpi'
+  | 'portfolio-block'
+  | 'executive-corner'
+  | 'flow-rail';
 
 export type TemplateGroupFilter =
   | 'todos'
@@ -186,6 +198,156 @@ export const ACCENT_PRESETS: AccentPreset[] = [
     softRgb: [236, 254, 255],
     borderRgb: [165, 243, 252],
     darkRgb: [8, 51, 68],
+  },
+  {
+    id: 'floresta',
+    name: 'Verde Floresta',
+    primary: '#14532D',
+    secondary: '#16A34A',
+    soft: '#F0FDF4',
+    border: '#BBF7D0',
+    dark: '#052E16',
+    darkText: '#14532D',
+    primaryRgb: [20, 83, 45],
+    secondaryRgb: [22, 163, 74],
+    softRgb: [240, 253, 244],
+    borderRgb: [187, 247, 208],
+    darkRgb: [5, 46, 22],
+  },
+  {
+    id: 'rosa',
+    name: 'Rosa Moderno',
+    primary: '#BE185D',
+    secondary: '#DB2777',
+    soft: '#FDF2F8',
+    border: '#FBCFE8',
+    dark: '#500724',
+    darkText: '#9D174D',
+    primaryRgb: [190, 24, 93],
+    secondaryRgb: [219, 39, 119],
+    softRgb: [253, 242, 248],
+    borderRgb: [251, 207, 232],
+    darkRgb: [80, 7, 36],
+  },
+  {
+    id: 'dourado',
+    name: 'Dourado Clássico',
+    primary: '#92400E',
+    secondary: '#B45309',
+    soft: '#FFFBEB',
+    border: '#FDE68A',
+    dark: '#451A03',
+    darkText: '#78350F',
+    primaryRgb: [146, 64, 14],
+    secondaryRgb: [180, 83, 9],
+    softRgb: [255, 251, 235],
+    borderRgb: [253, 230, 138],
+    darkRgb: [69, 26, 3],
+  },
+  {
+    id: 'turquesa',
+    name: 'Turquesa Viva',
+    primary: '#0F766E',
+    secondary: '#14B8A6',
+    soft: '#F0FDFA',
+    border: '#99F6E4',
+    dark: '#042F2E',
+    darkText: '#115E59',
+    primaryRgb: [15, 118, 110],
+    secondaryRgb: [20, 184, 166],
+    softRgb: [240, 253, 250],
+    borderRgb: [153, 246, 228],
+    darkRgb: [4, 47, 46],
+  },
+  {
+    id: 'carvao',
+    name: 'Cinza Carvão',
+    primary: '#1F2937',
+    secondary: '#4B5563',
+    soft: '#F9FAFB',
+    border: '#D1D5DB',
+    dark: '#111827',
+    darkText: '#1F2937',
+    primaryRgb: [31, 41, 55],
+    secondaryRgb: [75, 85, 99],
+    softRgb: [249, 250, 251],
+    borderRgb: [209, 213, 219],
+    darkRgb: [17, 24, 39],
+  },
+  {
+    id: 'ceu',
+    name: 'Azul Céu',
+    primary: '#0369A1',
+    secondary: '#0284C7',
+    soft: '#F0F9FF',
+    border: '#BAE6FD',
+    dark: '#0C4A6E',
+    darkText: '#075985',
+    primaryRgb: [3, 105, 161],
+    secondaryRgb: [2, 132, 199],
+    softRgb: [240, 249, 255],
+    borderRgb: [186, 230, 253],
+    darkRgb: [12, 74, 110],
+  },
+  {
+    id: 'berinjela',
+    name: 'Roxo Berinjela',
+    primary: '#6B21A8',
+    secondary: '#9333EA',
+    soft: '#FAF5FF',
+    border: '#E9D5FF',
+    dark: '#3B0764',
+    darkText: '#581C87',
+    primaryRgb: [107, 33, 168],
+    secondaryRgb: [147, 51, 234],
+    softRgb: [250, 245, 255],
+    borderRgb: [233, 213, 255],
+    darkRgb: [59, 7, 100],
+  },
+  {
+    id: 'oliva',
+    name: 'Verde Oliva',
+    primary: '#3F6212',
+    secondary: '#65A30D',
+    soft: '#F7FEE7',
+    border: '#D9F99D',
+    dark: '#1A2E05',
+    darkText: '#365314',
+    primaryRgb: [63, 98, 18],
+    secondaryRgb: [101, 163, 13],
+    softRgb: [247, 254, 231],
+    borderRgb: [217, 249, 157],
+    darkRgb: [26, 46, 5],
+  },
+  {
+    id: 'vermelho',
+    name: 'Vermelho Clássico',
+    primary: '#B91C1C',
+    secondary: '#DC2626',
+    soft: '#FEF2F2',
+    border: '#FECACA',
+    dark: '#450A0A',
+    darkText: '#991B1B',
+    primaryRgb: [185, 28, 28],
+    secondaryRgb: [220, 38, 38],
+    softRgb: [254, 242, 242],
+    borderRgb: [254, 202, 202],
+    darkRgb: [69, 10, 10],
+  },
+  {
+    id: 'preta',
+    name: 'Preta',
+    primary: '#111111',
+    secondary: '#525252',
+    soft: '#F5F5F5',
+    border: '#D4D4D4',
+    dark: '#000000',
+    darkText: '#111111',
+    primaryRgb: [17, 17, 17],
+    secondaryRgb: [82, 82, 82],
+    softRgb: [245, 245, 245],
+    borderRgb: [212, 212, 212],
+    darkRgb: [0, 0, 0],
   },
 ];
 
@@ -451,6 +613,114 @@ export const RESUME_TEMPLATES: ResumeTemplateMeta[] = [
     layoutKind: 'ats-table',
     recommendedFor: 'Portais ATS, Grandes Empresas e Triagens Automatizadas',
   },
+  {
+    id: 'protocolo',
+    name: 'Protocolo Formal',
+    category: 'Formal & Serifado',
+    group: 'classicos',
+    tagline: 'Tipografia serifada, nome em caixa alta e regras duplas — formalidade de documento oficial.',
+    layoutKind: 'formal-protocol',
+    recommendedFor: 'Jurídico, Cartório, Concursos e Órgãos Públicos',
+  },
+  {
+    id: 'respiro',
+    name: 'Respiro Minimal',
+    category: 'Ar & Leveza',
+    group: 'classicos',
+    tagline: 'Muito respiro, rótulos minúsculos e filetes finos — o conteúdo respira em cada seção.',
+    layoutKind: 'air-minimal',
+    recommendedFor: 'Pesquisa, Estratégia, Perfis Sêniores e Cargos de Confiança',
+  },
+  {
+    id: 'tradicional',
+    name: 'Tradicional Plus',
+    category: 'Tradição Atualizada',
+    group: 'classicos',
+    tagline: 'Clássico de sempre com toque atual: serifas, filetes curtos e leitura serena.',
+    layoutKind: 'classic-plus',
+    recommendedFor: 'Contabilidade, Finanças, Administrativo e Processos Formais',
+  },
+  {
+    id: 'dupla',
+    name: 'Coluna Dupla',
+    category: 'Duas Colunas 50/50',
+    group: 'colunas',
+    tagline: 'Duas colunas equilibradas: perfil e competências à esquerda, histórico à direita.',
+    layoutKind: 'split-columns',
+    recommendedFor: 'Atendimento, Vendas, Administrativo e Primeiro Emprego',
+  },
+  {
+    id: 'onda',
+    name: 'Onda Criativa',
+    category: 'Cor & Movimento',
+    group: 'modernos',
+    tagline: 'Faixa superior curva em cor sólida e pílulas de contato — energia sem exagero.',
+    layoutKind: 'wave-topbar',
+    recommendedFor: 'Design, Marketing, Social Media e Comunicação',
+  },
+  {
+    id: 'inicio',
+    name: 'Primeiro Passo',
+    category: 'Começo de Carreira',
+    group: 'modernos',
+    tagline: 'Objetivo em destaque numa caixa de chamada e formação antes do histórico — feito para começar.',
+    layoutKind: 'starter-box',
+    recommendedFor: 'Estágio, Trainee, Jovem Aprendiz e Primeiro Emprego',
+  },
+  {
+    id: 'codigo',
+    name: 'Código Tech',
+    category: 'TI & Código',
+    group: 'modernos',
+    tagline: 'Faixa escura, títulos em fonte monoespaçada e skills como etiquetas de código.',
+    layoutKind: 'code-tech',
+    recommendedFor: 'Programação, Desenvolvimento, Dados e Suporte Técnico',
+  },
+  {
+    id: 'cuidado',
+    name: 'Cuidado & Saúde',
+    category: 'Saúde & Bem-estar',
+    group: 'modernos',
+    tagline: 'Cabeçalho suave em tom claro e formação em primeiro plano — clareza de quem cuida de pessoas.',
+    layoutKind: 'care-soft',
+    recommendedFor: 'Enfermagem, Saúde, Fisioterapia, Nutrição e Farmácia',
+  },
+  {
+    id: 'meta',
+    name: 'Meta Comercial',
+    category: 'Resultados & Vendas',
+    group: 'destaque',
+    tagline: 'Banner sólido com nome em destaque e resumo em caixa de resultado — feito para vender você.',
+    layoutKind: 'sales-kpi',
+    recommendedFor: 'Vendas, Comercial, Representação e Atendimento',
+  },
+  {
+    id: 'portifolio',
+    name: 'Portfólio Design',
+    category: 'Portfólio Visual',
+    group: 'modernos',
+    tagline: 'Bloco de cor assimétrico com iniciais em destaque e grade leve — presença visual forte.',
+    layoutKind: 'portfolio-block',
+    recommendedFor: 'Design, Arquitetura, Moda, Fotografia e Criação',
+  },
+  {
+    id: 'conselho',
+    name: 'Conselho Executivo',
+    category: 'Governança',
+    group: 'destaque',
+    tagline: 'Nome serifado com filete duplo e contatos alinhados à direita — sobriedade de governança.',
+    layoutKind: 'executive-corner',
+    recommendedFor: 'Conselho, Governança, Diretoria e Alta Gestão',
+  },
+  {
+    id: 'fluxo',
+    name: 'Fluxo Moderno',
+    category: 'Trilha Lateral',
+    group: 'modernos',
+    tagline: 'Trilha lateral com seções numeradas em sequência — a carreira contada passo a passo.',
+    layoutKind: 'flow-rail',
+    recommendedFor: 'RH, Educação, Projetos e Trajetórias em Evolução',
+  },
 ];
 
 export function getAccentPreset(id?: string): AccentPreset {
@@ -541,6 +811,21 @@ export function recommendStyleForJob(
     };
   }
 
+  // 2c. Portfólio visual: design de interiores/moda e fotografia —
+  // antes da regra 3 (design genérico) para não cair no Estúdio Criativo.
+  if (
+    /(\bdesigner de interiores|\bdesigner de moda|\bfotografo|\bdesign de interiores|\bdesign de moda)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'portifolio',
+      accent: 'roxo',
+      reason:
+        'Portfólio Design em Violeta Criativo — bloco de cor assimétrico para mostrar repertório visual com presença.',
+    };
+  }
+
   // 3. Design, UX/UI e criação visual
   if (/(\bdesign|\bux\b|\bui\b|\bproduto digital|\bbranding)/.test(titleNorm)) {
     return {
@@ -562,6 +847,17 @@ export function recommendStyleForJob(
       accent: 'borgonha',
       reason:
         'Revista Editorial em Borgonha Nobre — visual de publicação que valoriza comunicação, narrativa e projetos.',
+    };
+  }
+
+  // 4b. Programação — antes da regra 5 (TI genérica): "programador"
+  // não é coberto pela regra 5 e merece o modelo de código.
+  if (/(\bprogramador|\bprogramadora)/.test(titleNorm)) {
+    return {
+      template: 'codigo',
+      accent: 'azul',
+      reason:
+        'Código Tech em Azul Elétrico — faixa escura e skills como etiquetas de código para quem vive de programar.',
     };
   }
 
@@ -631,6 +927,33 @@ export function recommendStyleForJob(
     };
   }
 
+  // 7c. Conselho e governança — antes da regra 8 (diretor genérico):
+  // "conselheiro" não é coberto por nenhuma regra anterior.
+  if (/(\bconselheir|\bmembro do conselho|\bgovernanca)/.test(titleNorm)) {
+    return {
+      template: 'conselho',
+      accent: 'marinho',
+      reason:
+        'Conselho Executivo em Marinho Executivo — sobriedade de governança para quem decide no nível mais alto.',
+    };
+  }
+
+  // 8b. Vendas de resultado: representante, executivo e gerente de
+  // vendas — antes da regra 8 (liderança genérica engoliria "executivo"
+  // e "gerente") e da regra 9 (vendas genéricas → Bicolor Lateral).
+  if (
+    /(\brepresentante comercial|\bexecutivo de vendas|\bgerente de vendas|\bexecutivo de contas|\bconsultor comercial)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'meta',
+      accent: 'terracota',
+      reason:
+        'Meta Comercial em Terracota Moderna — banner de destaque para quem vende resultado, não só produto.',
+    };
+  }
+
   // 8. Liderança, diretoria e gerência
   if (
     /(\bdiretor|\bgerente|\bcoordenador|\bhead\b|\bsupervisor|\blider|\bgestor|\bsuperintendente|\bexecutivo)/.test(
@@ -654,6 +977,22 @@ export function recommendStyleForJob(
       accent: 'terracota',
       reason:
         'Bicolor Lateral em Terracota Moderna — presença marcante e leitura ágil para atendimento e metas comerciais.',
+    };
+  }
+
+  // 9b. Saúde de linha de frente: enfermeiro, fisioterapeuta,
+  // nutricionista e farmacêutico — antes da regra 10 (que manda esses
+  // títulos para a Linha do Tempo). A formação vai para o primeiro plano.
+  if (
+    /(\benfermeiro|\bfisioterapeuta|\bnutricionista|\bfarmaceutico|\btecnico de enfermagem)/.test(
+      titleNorm
+    )
+  ) {
+    return {
+      template: 'cuidado',
+      accent: 'esmeralda',
+      reason:
+        'Cuidado & Saúde em Verde Esmeralda — cabeçalho suave e formação em primeiro plano para quem cuida de pessoas.',
     };
   }
 

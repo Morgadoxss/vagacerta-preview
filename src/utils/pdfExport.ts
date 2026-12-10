@@ -4,7 +4,7 @@
  * O PDF do CURRÍCULO não vive mais aqui: desde o WYSIWYG, o currículo
  * é baixado direto rasterizando o próprio papel da prévia
  * (src/utils/downloadResumePdf.ts) — prévia e PDF são o mesmo papel em
- * todos os 29 modelos. O código jsPDF do currículo (buildResumePdfDoc /
+ * todos os 41 modelos. O código jsPDF do currículo (buildResumePdfDoc /
  * downloadResumePdf, ~1600 linhas) foi removido porque era um segundo
  * desenho do mesmo documento e saía diferente da tela. A carta continua
  * em jsPDF porque ela não tem prévia em papel A4 (é texto corrido na
