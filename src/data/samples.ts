@@ -41,19 +41,19 @@ export const EMPTY_RESUME: ResumeDocument = {
 
 export const SAMPLE_RESUME: ResumeDocument = {
   id: 'main-resume',
-  name: 'Currículo Base — Mariana Costa',
+  name: 'Currículo de exemplo',
   isSample: true,
   updatedAt: new Date().toISOString(),
   template: 'lateral',
   accent: 'azul',
   contact: {
-    fullName: 'Mariana Costa Ribeiro',
+    fullName: 'Seu nome',
     headline: 'Desenvolvedora Full-Stack & Produto Digital',
-    email: 'mariana.costa@exemplo.com.br',
-    phone: '(11) 98765-4321',
+    email: 'seu.email@exemplo.com.br',
+    phone: '(11) 90000-0000',
     location: 'São Paulo, SP',
-    linkedin: 'linkedin.com/in/mariana-costa-dev',
-    portfolio: 'github.com/marianacosta',
+    linkedin: 'linkedin.com/in/seu-perfil',
+    portfolio: 'github.com/seu-usuario',
   },
   content: {
     objective:

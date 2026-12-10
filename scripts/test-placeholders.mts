@@ -10,8 +10,8 @@
  * - Objetivo: o que a pessoa QUER (cargo/área que está buscando).
  * - Resumo: o que a pessoa JÁ SABE FAZER (experiência e habilidades).
  *
- * Os exemplos são genéricos: não usam dados de nenhuma pessoa real (nem do
- * Guilherme, nem do João Pedro, nem da Mariana) e não citam empresas reais.
+ * Os exemplos são genéricos: não usam dados de nenhuma pessoa real
+ * e não citam empresas reais.
  *
  * Parte dos testes é estrutural (o React não roda aqui): lê o fonte do
  * editor e confirma que os placeholders e as frases de ajuda existem, são

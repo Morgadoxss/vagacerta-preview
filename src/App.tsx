@@ -197,7 +197,7 @@ export function App() {
       try {
         const serverData = await fetchServerUserData(auth.token as string);
         if (cancelled) return;
-        // O currículo de exemplo (Mariana Costa) guardado no servidor NÃO
+        // O currículo de exemplo guardado no servidor NÃO
         // é dado do usuário: trata como vazio e o substitui pelo que está
         // no navegador (já sem exemplo) — assim ele some da conta.
         const serverResumeIsSample = isSampleResume(
@@ -410,7 +410,7 @@ export function App() {
 
   const handleUseSample = () => {
     loadSampleProfile();
-    notify('success', 'Perfil de exemplo (Mariana Costa) e vagas carregados!');
+    notify('success', 'Perfil de exemplo e vagas carregados!');
   };
 
   const handleSaveAsApplication = (adapted: AdaptedResumeResult) => {

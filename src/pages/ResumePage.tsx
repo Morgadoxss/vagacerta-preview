@@ -695,7 +695,7 @@ export function ResumePage({
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
             <p className="text-sm text-ink">
               <span className="font-semibold">
-                Você está vendo o currículo de exemplo (Mariana Costa).
+                Você está vendo o currículo de exemplo.
               </span>{' '}
               Importe o seu PDF para substituir pelo seu currículo de verdade.
             </p>

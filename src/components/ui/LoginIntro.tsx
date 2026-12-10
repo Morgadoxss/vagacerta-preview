@@ -1,15 +1,16 @@
 import {
   BellRing,
+  Briefcase,
   Check,
   ClipboardPaste,
   Clock,
   FileDown,
   FileUp,
+  GraduationCap,
   MessagesSquare,
   Sparkles,
   Target,
 } from 'lucide-react';
-import { SAMPLE_RESUME } from '../../data/samples';
 
 const STEPS = [
   {
@@ -49,18 +50,45 @@ const BENEFITS = [
 ];
 
 /**
+ * Mock genérico da prévia visual: um currículo bonito, sem nome de
+ * pessoa ("Seu nome", "Cargo desejado", empresas e tópicos genéricos),
+ * claramente marcado como exemplo. É só uma vitrine do resultado — os
+ * dados de verdade vêm do currículo da pessoa, nunca daqui.
+ */
+const MOCK_EXPERIENCES = [
+  {
+    role: 'Analista de Dados',
+    company: 'Empresa de tecnologia',
+    period: '2023 — Atual · São Paulo, SP',
+    bullet:
+      'Dashboards e relatórios que ajudam a equipe a decidir mais rápido.',
+  },
+  {
+    role: 'Assistente Administrativo',
+    company: 'Empresa de serviços',
+    period: '2021 — 2023 · São Paulo, SP',
+    bullet:
+      'Organização de documentos, atendimento e apoio às rotinas da equipe.',
+  },
+];
+
+const MOCK_SKILLS = [
+  'Excel',
+  'Power BI',
+  'SQL',
+  'Comunicação',
+  'Organização',
+  'Trabalho em equipe',
+];
+
+/**
  * Apresentação enxuta do VagaCerta, ao lado do login: o que o site faz,
  * como funciona em 3 passos, os benefícios e um exemplo de como o
  * currículo fica. Sem números inventados e sem prometer emprego: só o
- * que o site de fato entrega. A prévia usa o currículo de exemplo
- * (Mariana Costa), o mesmo que o botão "Testar com exemplo pronto"
- * carrega dentro do site.
+ * que o site de fato entrega. A prévia é um mock genérico, sem nome de
+ * pessoa, marcado como exemplo.
  */
 export function LoginIntro() {
-  const sample = SAMPLE_RESUME;
-  const firstExperiences = sample.content.experiences.slice(0, 2);
-  const firstSkills = sample.content.skills.slice(0, 6);
-
   return (
     <div className="space-y-8">
       <div>
@@ -123,66 +151,99 @@ export function LoginIntro() {
         <h3 className="text-sm font-bold uppercase tracking-wide text-muted">
           Assim fica o resultado
         </h3>
-        <div className="mt-3 overflow-hidden rounded-card border border-line bg-card shadow-[0_1px_3px_rgba(11,19,36,0.04)]">
-          <div className="bg-accent px-5 py-4 text-on-accent">
-            <p className="font-display text-lg font-bold leading-tight">
-              {sample.contact.fullName}
-            </p>
-            <p className="mt-0.5 text-xs opacity-90">
-              {sample.contact.headline}
-            </p>
-            <p className="mt-1 text-[11px] opacity-80">
-              {sample.contact.email} · {sample.contact.phone} ·{' '}
-              {sample.contact.location}
-            </p>
-          </div>
-          <div className="space-y-4 px-5 py-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-accent-strong">
-                Objetivo
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                {sample.content.objective}
-              </p>
+        <div className="relative mt-4">
+          <span className="absolute -top-2.5 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-on-accent shadow-[0_4px_12px_-2px_rgb(var(--accent)/0.6)]">
+            <Sparkles className="h-3 w-3" />
+            Exemplo
+          </span>
+          <div className="overflow-hidden rounded-[20px] border border-line bg-card shadow-[0_24px_48px_-16px_rgba(79,70,229,0.28),0_2px_8px_rgba(11,19,36,0.06)]">
+            <div className="bg-gradient-to-br from-accent via-indigo-500 to-violet-600 px-6 py-5 text-white">
+              <div className="flex items-start gap-3.5">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/20 font-display text-base font-bold ring-1 ring-white/40">
+                  SN
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-[22px] font-bold leading-tight tracking-tight">
+                    Seu nome
+                  </p>
+                  <p className="mt-0.5 text-xs font-medium text-white/85">
+                    Cargo desejado
+                  </p>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-white/75">
+                    seu.email@exemplo.com · (11) 90000-0000 · Cidade, UF
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-accent-strong">
-                Experiência
-              </p>
-              <ul className="mt-1 space-y-2">
-                {firstExperiences.map((exp) => (
-                  <li key={exp.id}>
-                    <p className="text-xs font-semibold">
-                      {exp.role} · {exp.company}
-                    </p>
-                    <p className="text-[11px] text-muted">
-                      {exp.startDate} – {exp.endDate}
-                      {exp.location ? ` · ${exp.location}` : ''}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-accent-strong">
-                Habilidades
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {firstSkills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-strong"
-                  >
-                    {skill}
+            <div className="space-y-5 px-6 py-5">
+              <div>
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-accent-strong">
+                  <Target className="h-3.5 w-3.5" />
+                  Objetivo
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                  Atuar no cargo desejado, aplicando minha experiência para
+                  gerar resultados e crescer junto com a empresa.
+                </p>
+              </div>
+              <div className="border-t border-line pt-5">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-accent-strong">
+                  <Briefcase className="h-3.5 w-3.5" />
+                  Experiência
+                </p>
+                <ul className="mt-2.5 space-y-3.5">
+                  {MOCK_EXPERIENCES.map((exp) => (
+                    <li key={exp.role}>
+                      <p className="text-[13px] font-semibold leading-snug">
+                        {exp.role} ·{' '}
+                        <span className="font-medium text-muted">
+                          {exp.company}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        {exp.period}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted">
+                        {exp.bullet}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="border-t border-line pt-5">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-accent-strong">
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  Formação
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed">
+                  <span className="font-semibold">Sua formação</span>{' '}
+                  <span className="text-muted">
+                    · Instituição de ensino · 2021 — 2024
                   </span>
-                ))}
+                </p>
+              </div>
+              <div className="border-t border-line pt-5">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-accent-strong">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Habilidades
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {MOCK_SKILLS.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-full border border-accent/25 bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent-strong"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         </div>
-        <p className="mt-2 text-xs text-muted">
-          Exemplo — currículo da Mariana Costa, gerado no VagaCerta. O seu
-          fica no mesmo formato, no modelo que você escolher.
+        <p className="mt-3 text-xs leading-relaxed text-muted">
+          Exemplo — um currículo gerado no VagaCerta. O seu fica no mesmo
+          formato, no modelo que você escolher.
         </p>
       </section>
     </div>

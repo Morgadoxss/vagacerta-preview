@@ -6,7 +6,9 @@
  * benefícios, prévia de exemplo) sem quebrar o login; o texto repetido
  * de "Criar conta" sumiu; os links "Voltar para o login" estão
  * centralizados; o banner verde não vaza da borda do cartão; os links
- * de Termos/Privacidade abrem conteúdo de verdade.
+ * de Termos/Privacidade abrem conteúdo de verdade. A prévia é um mock
+ * genérico e bonito, sem nome de pessoa ("Seu nome") — o nome "Mariana"
+ * não aparece em nenhuma tela.
  *
  * Parte 2 (runtime): a abertura do site faz cada chamada uma vez só —
  * checkApiHealth() chamado 2 vezes (sequencial e em paralelo) bate no
@@ -76,9 +78,38 @@ async function part1Static(): Promise<void> {
     !/garantimos emprego|garante emprego|100% de chance/i.test(intro),
   );
   check(
-    'prévia visual usa o currículo de exemplo (Mariana Costa) e avisa que é exemplo',
-    intro.includes('SAMPLE_RESUME') &&
-      intro.includes('Exemplo — currículo da Mariana Costa'),
+    'prévia visual é um mock genérico e bonito, sem nome de pessoa, e avisa que é exemplo',
+    !intro.includes('Mariana') &&
+      intro.includes('Seu nome') &&
+      intro.includes('Cargo desejado') &&
+      intro.includes('Exemplo — um currículo gerado no VagaCerta'),
+  );
+  check(
+    'mock da prévia tem acabamento premium: monograma, cabeçalho em gradiente, selo de exemplo e chips de habilidades',
+    intro.includes('SN') &&
+      intro.includes('bg-gradient-to-br from-accent') &&
+      intro.includes('Exemplo') &&
+      intro.includes('MOCK_SKILLS') &&
+      intro.includes('rounded-[20px]'),
+  );
+  check(
+    'nenhuma tela cita "Mariana": nem a landing, nem o exemplo, nem os banners, nem o toast',
+    !intro.includes('Mariana') &&
+      !read('src/data/samples.ts').includes('Mariana') &&
+      !read('shared/sampleUtils.ts').includes('Mariana') &&
+      !read('src/pages/HomePage.tsx').includes('Mariana') &&
+      !read('src/pages/ResumePage.tsx').includes('Mariana') &&
+      !read('src/App.tsx').includes('Mariana') &&
+      !read('src/hooks/useAppState.ts').includes('Mariana') &&
+      !read('shared/types.ts').includes('Mariana'),
+  );
+  check(
+    'currículo de exemplo é neutro: nome genérico e sem nome de pessoa',
+    read('src/data/samples.ts').includes("name: 'Currículo de exemplo'") &&
+      read('src/data/samples.ts').includes("fullName: 'Seu nome'") &&
+      read('shared/sampleUtils.ts').includes(
+        "SAMPLE_RESUME_NAME = 'Currículo de exemplo'",
+      ),
   );
   check(
     'login continua a 1 toque: botão de entrar e criar conta presentes',

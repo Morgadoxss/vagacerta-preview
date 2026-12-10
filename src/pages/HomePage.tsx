@@ -24,7 +24,7 @@ import { AppTab } from '../hooks/useAppState';
 interface HomePageProps {
   hasResumeContent: boolean;
   fullName: string;
-  /** O currículo carregado é o de exemplo (Mariana Costa), não o do usuário. */
+  /** O currículo carregado é o de exemplo, não o do usuário. */
   isSampleResume: boolean;
   analysis: ResumeAnalysis | null;
   adaptedResumes: AdaptedResumeResult[];
@@ -54,7 +54,7 @@ export function HomePage({
   onUseSample,
   onSelectAdapted,
 }: HomePageProps) {
-  // O nome do exemplo (Mariana) nunca aparece na saudação: sem currículo
+  // O nome do exemplo nunca aparece na saudação: sem currículo
   // próprio, a saudação é genérica ("Boa tarde!").
   const firstName = isSampleResume ? '' : fullName.trim().split(/\s+/)[0];
   const greeting = getGreeting();
@@ -176,7 +176,7 @@ export function HomePage({
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
             <p className="text-sm text-ink">
               <span className="font-semibold">
-                Você está vendo o currículo de exemplo (Mariana Costa).
+                Você está vendo o currículo de exemplo.
               </span>{' '}
               Importe o seu PDF para substituir pelo seu currículo de verdade.
             </p>
@@ -225,7 +225,7 @@ export function HomePage({
               <div>
                 <div className="text-sm font-medium text-ink">
                   {isSampleResume
-                    ? 'Currículo de exemplo carregado (Mariana Costa)'
+                    ? 'Currículo de exemplo carregado'
                     : 'Currículo base carregado'}
                 </div>
                 <p className="mt-0.5 text-xs text-muted">

@@ -73,7 +73,7 @@ function loadInitialState(storageKey: string): PersistedState {
     const raw = localStorage.getItem(stateKey(storageKey));
     if (!raw) return DEFAULT_PERSISTED_STATE;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    // O currículo de exemplo (Mariana Costa) nunca vira dado do usuário:
+    // O currículo de exemplo nunca vira dado do usuário:
     // se ele estava salvo no navegador, volta vazio — a pessoa importa o
     // PDF dela para substituir. O exemplo continua disponível pelo botão
     // "Testar com exemplo pronto", só não persiste como se fosse dela.
