@@ -206,6 +206,9 @@ export function AdaptPage({
           'success',
           `Currículo adaptado (${created.afterScore}% de aderência)! Visual atualizado para a vaga.`,
         );
+        // Aviso honesto quando a IA só concluiu após tentativas, com o
+        // modelo leve ou no modo local por sobrecarga do Google.
+        if (result.notice) onNotify('info', result.notice);
       } catch (err) {
         onNotify(
           'error',

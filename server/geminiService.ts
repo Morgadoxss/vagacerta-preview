@@ -1,7 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
 import {
+  adaptResumeLocally,
+  analyzeResumeLocally,
   generateCoverLetterLocally,
   improveSectionLocally,
+  parseResumeLocally,
   sanitizeAdaptedOutput,
   scoreJobMatch,
 } from './localEngine.js';
@@ -24,6 +27,12 @@ import {
   ResumeAnalysis,
   ResumeContent,
 } from '../shared/types.js';
+import {
+  GEMINI_LOCAL_FALLBACK_NOTICE,
+  callWithGeminiResilience,
+  isGeminiRetryableError,
+  noticeForGeminiAttempt,
+} from '../shared/geminiResilience.js';
 import {
   lengthGuidance,
   type TextLength,
@@ -54,7 +63,7 @@ function stripMarkdownFences(raw: string): string {
     .trim();
 }
 
-async function callGeminiJson<T>({
+async function callGeminiJsonOnce<T>({
   apiKey,
   model,
   systemInstruction,
@@ -89,24 +98,52 @@ async function callGeminiJson<T>({
   return JSON.parse(stripMarkdownFences(text)) as T;
 }
 
+/**
+ * Chamada ao Gemini com resiliência: tenta de novo com espera quando o
+ * Google devolve 503/429 e, se o modelo escolhido continuar recusando,
+ * tenta o Flash-Lite antes de desistir. Devolve também qual modelo
+ * respondeu e se houve retentativa, para o aviso honesto ao usuário.
+ */
+async function callGeminiJson<T>(args: {
+  apiKey: string;
+  model: GeminiModelId;
+  systemInstruction: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+}): Promise<{
+  value: T;
+  modelUsed: GeminiModelId;
+  fellBack: boolean;
+  retries: number;
+}> {
+  return callWithGeminiResilience(
+    (model) => callGeminiJsonOnce({ ...args, model }),
+    { model: args.model },
+  );
+}
+
 export async function testGeminiKey(
   apiKey: string,
   model: GeminiModelId,
 ): Promise<{ valid: boolean; model: GeminiModelId }> {
-  const ai = new GoogleGenAI({ apiKey });
-  const interaction = await ai.interactions.create({
-    model,
-    input: 'Responda apenas com a palavra OK.',
-    store: false,
-    generation_config: {
-      max_output_tokens: 512,
-    },
-  });
-
-  if (!interaction.output_text && interaction.status !== 'completed') {
-    throw new Error('Não foi possível confirmar resposta do modelo Gemini.');
-  }
-  return { valid: true, model };
+  // O teste também tenta de novo (e troca de modelo) quando o Google
+  // está sobrecarregado — um 503 no teste não significa chave inválida.
+  const { modelUsed } = await callWithGeminiResilience(async (tryModel) => {
+    const ai = new GoogleGenAI({ apiKey });
+    const interaction = await ai.interactions.create({
+      model: tryModel,
+      input: 'Responda apenas com a palavra OK.',
+      store: false,
+      generation_config: {
+        max_output_tokens: 512,
+      },
+    });
+    if (!interaction.output_text && interaction.status !== 'completed') {
+      throw new Error('Não foi possível confirmar resposta do modelo Gemini.');
+    }
+    return interaction;
+  }, { model });
+  return { valid: true, model: modelUsed };
 }
 
 export async function parseResumeWithGemini(
@@ -116,8 +153,9 @@ export async function parseResumeWithGemini(
 ): Promise<{
   contact: Partial<ContactInfo>;
   content: ResumeContent;
-  engine: 'gemini';
-  model: string;
+  engine: 'gemini' | 'local';
+  model?: string;
+  notice?: string;
 }> {
   const schema = {
     type: 'object',
@@ -232,14 +270,32 @@ export async function parseResumeWithGemini(
     };
   };
 
-  const parsed = await callGeminiJson<RawParsed>({
-    apiKey,
-    model,
-    systemInstruction:
-      'Você é um especialista em recrutamento e extração estruturada de currículos em português. REGRAS INVIOLÁVEIS: extraia APENAS fatos presentes no texto enviado. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade/data de nascimento, escolaridade, empresas, cargos, datas ou habilidades. Se um campo não estiver no texto, deixe a string vazia (ou o array vazio) — nunca preencha com dado inventado. "Objetivo" é a seção de objetivo/vaga desejada do candidato: copie o texto declarado, sem reescrevê-lo para outra área. O nome (fullName) é o nome próprio no cabeçalho; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. E-mail só existe com @ e domínio: um fragmento sem @ NÃO é e-mail e deve ficar vazio. Cada empresa é um item SEPARADO em experiences: se o texto traz "Empresa – Cargo" (com hífen ou travessão), isso é uma experiência nova, com seus próprios tópicos. NUNCA coloque o nome de uma empresa dentro dos bullets de outra experiência, nem junte duas empresas num item só.',
-    prompt: `Organize o texto abaixo em JSON estruturado de currículo:\n\n${rawText.slice(0, 18000)}`,
-    schema,
-  });
+  // Sobrecarga persistente do Google (503/429 após tentativas e troca
+  // de modelo): completa no Modo Local e avisa — nunca falha de cara.
+  let parsed: RawParsed;
+  let modelUsed: GeminiModelId = model;
+  let fellBack = false;
+  let retries = 0;
+  try {
+    const res = await callGeminiJson<RawParsed>({
+      apiKey,
+      model,
+      systemInstruction:
+        'Você é um especialista em recrutamento e extração estruturada de currículos em português. REGRAS INVIOLÁVEIS: extraia APENAS fatos presentes no texto enviado. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade/data de nascimento, escolaridade, empresas, cargos, datas ou habilidades. Se um campo não estiver no texto, deixe a string vazia (ou o array vazio) — nunca preencha com dado inventado. "Objetivo" é a seção de objetivo/vaga desejada do candidato: copie o texto declarado, sem reescrevê-lo para outra área. O nome (fullName) é o nome próprio no cabeçalho; nunca use rótulos como "Idade" ou "Perfil", nem dados pessoais (idade, estado civil, nacionalidade) como nome ou cargo. E-mail só existe com @ e domínio: um fragmento sem @ NÃO é e-mail e deve ficar vazio. Cada empresa é um item SEPARADO em experiences: se o texto traz "Empresa – Cargo" (com hífen ou travessão), isso é uma experiência nova, com seus próprios tópicos. NUNCA coloque o nome de uma empresa dentro dos bullets de outra experiência, nem junte duas empresas num item só.',
+      prompt: `Organize o texto abaixo em JSON estruturado de currículo:\n\n${rawText.slice(0, 18000)}`,
+      schema,
+    });
+    parsed = res.value;
+    modelUsed = res.modelUsed;
+    fellBack = res.fellBack;
+    retries = res.retries;
+  } catch (error) {
+    if (isGeminiRetryableError(error)) {
+      const local = parseResumeLocally(rawText);
+      return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
+    }
+    throw error;
+  }
 
   const now = Date.now();
   const built = {
@@ -292,7 +348,8 @@ export async function parseResumeWithGemini(
   return {
     ...cleaned,
     engine: 'gemini',
-    model,
+    model: modelUsed,
+    notice: noticeForGeminiAttempt({ fellBack, retries }),
   };
 }
 
@@ -346,14 +403,30 @@ export async function analyzeResumeWithGemini(
   };
 
   // Privacidade: envia somente content (sem dados de contato pessoais)
-  const result = await callGeminiJson<RawAnalysis>({
-    apiKey,
-    model,
-    systemInstruction:
-      'Você é um consultor sênior de carreira e especialista em sistemas ATS (Applicant Tracking Systems) no Brasil. Avalie o currículo de forma honesta, construtiva e prática em português do Brasil. Atribua notas de 0 a 100. Baseie cada ponto forte e cada sugestão APENAS no conteúdo enviado: nunca afirme que o candidato tem ou não tem algo que não dá para verificar no currículo; em caso de dúvida, formule a sugestão como algo a conferir, sem afirmar. Escreva em português correto e natural, sem frases genéricas vazias e sem repetições.',
-    prompt: `Analise o conteúdo de currículo abaixo (sem dados pessoais de contato) e devolva pontuação ATS, pontos fortes e sugestões acionáveis:\n\n${JSON.stringify(content)}`,
-    schema,
-  });
+  let result: RawAnalysis;
+  let modelUsed: GeminiModelId = model;
+  let fellBack = false;
+  let retries = 0;
+  try {
+    const res = await callGeminiJson<RawAnalysis>({
+      apiKey,
+      model,
+      systemInstruction:
+        'Você é um consultor sênior de carreira e especialista em sistemas ATS (Applicant Tracking Systems) no Brasil. Avalie o currículo de forma honesta, construtiva e prática em português do Brasil. Atribua notas de 0 a 100. Baseie cada ponto forte e cada sugestão APENAS no conteúdo enviado: nunca afirme que o candidato tem ou não tem algo que não dá para verificar no currículo; em caso de dúvida, formule a sugestão como algo a conferir, sem afirmar. Escreva em português correto e natural, sem frases genéricas vazias e sem repetições.',
+      prompt: `Analise o conteúdo de currículo abaixo (sem dados pessoais de contato) e devolva pontuação ATS, pontos fortes e sugestões acionáveis:\n\n${JSON.stringify(content)}`,
+      schema,
+    });
+    result = res.value;
+    modelUsed = res.modelUsed;
+    fellBack = res.fellBack;
+    retries = res.retries;
+  } catch (error) {
+    if (isGeminiRetryableError(error)) {
+      const local = analyzeResumeLocally(content);
+      return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
+    }
+    throw error;
+  }
 
   // Guarda: pontos fortes com métrica ou empresa que não estão no
   // currículo saem; sugestões que dizem que falta algo que já está
@@ -377,8 +450,9 @@ export async function analyzeResumeWithGemini(
     })),
     summaryFeedback: result.summaryFeedback,
     engine: 'gemini',
-    model,
+    model: modelUsed,
     analyzedAt: new Date().toISOString(),
+    notice: noticeForGeminiAttempt({ fellBack, retries }),
   };
 }
 
@@ -453,10 +527,15 @@ export async function adaptResumeWithGemini(
     tailoredExperiences: ResumeContent['experiences'];
   };
 
-  const result = await callGeminiJson<RawAdapted>({
-    apiKey,
-    model,
-    systemInstruction: `Você é um estrategista de carreira e otimizador de currículos para sistemas ATS.
+  let result: RawAdapted;
+  let modelUsed: GeminiModelId = model;
+  let fellBack = false;
+  let retries = 0;
+  try {
+    const res = await callGeminiJson<RawAdapted>({
+      apiKey,
+      model,
+      systemInstruction: `Você é um estrategista de carreira e otimizador de currículos para sistemas ATS.
 REGRAS INVIOLÁVEIS:
 1. NUNCA invente, altere ou adivinhe nome, e-mail, telefone, endereço, idade, empregos, empresas, cargos, diplomas, certificações, datas, números ou tecnologias que o candidato não tenha no currículo original. Se faltar dado para uma seção, deixe-a vazia — nunca crie uma persona (nunca transforme o candidato num estudante de 15 anos em busca do primeiro emprego, nunca mude o sobrenome dele).
 2. Mantenha o objetivo declarado do candidato EXATAMENTE como está — adaptar para outra vaga não muda o que ele quer. Mantenha os mesmos IDs e empresas/cargos/datas das experiências originais, apenas reordenando e reescrevendo o resumo e os bullets para destacar o que é mais relevante para a vaga no idioma solicitado (${job.language}) e no tom (${job.tone}). Cada empresa continua sendo um item SEPARADO em tailoredExperiences, com seus próprios bullets — nunca junte duas empresas num item só nem coloque o nome de uma empresa dentro dos bullets de outra.
@@ -477,6 +556,17 @@ CURRÍCULO BASE DO CANDIDATO (sem dados pessoais):
 ${JSON.stringify(content)}`,
     schema,
   });
+    result = res.value;
+    modelUsed = res.modelUsed;
+    fellBack = res.fellBack;
+    retries = res.retries;
+  } catch (error) {
+    if (isGeminiRetryableError(error)) {
+      const local = adaptResumeLocally(content, job);
+      return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
+    }
+    throw error;
+  }
 
   // "Antes" unificado com o card da vaga: mesmo cálculo (scoreJobMatch)
   // usado na busca, para o número ser igual nos dois lugares.
@@ -502,7 +592,8 @@ ${JSON.stringify(content)}`,
     changesSummary: cleaned.changesSummary,
     interviewTips: cleaned.interviewTips,
     engine: 'gemini',
-    model,
+    model: modelUsed,
+    notice: noticeForGeminiAttempt({ fellBack, retries }),
   };
 }
 
@@ -514,7 +605,7 @@ export async function improveSectionWithGemini(
   instruction?: string,
   length?: TextLength,
   content?: ResumeContent,
-): Promise<{ improvedText: string; notes: string; engine: 'gemini'; model: string }> {
+): Promise<{ improvedText: string; notes: string; engine: 'gemini' | 'local'; model?: string; notice?: string }> {
   const schema = {
     type: 'object',
     properties: {
@@ -556,17 +647,33 @@ export async function improveSectionWithGemini(
     ? `\nContexto do currículo (fatos reais — use APENAS os fatos diretamente relacionados ao objetivo declarado; ignore os demais. Se não houver fato coerente, devolva no tamanho possível e diga isso na nota):\n${facts}`
     : '';
 
-  const res = await callGeminiJson<{ improvedText: string; notes: string }>({
-    apiKey,
-    model,
-    systemInstruction:
-      'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos ou métricas inexistentes. Para bullets, retorne um tópico por linha sem marcadores. Escreva em português correto e natural, com fraseado profissional e coerente do começo ao fim, sem repetição e sem frase genérica vazia.',
+  let res: { improvedText: string; notes: string };
+  let modelUsed: GeminiModelId = model;
+  let fellBack = false;
+  let retries = 0;
+  try {
+    const call = await callGeminiJson<{ improvedText: string; notes: string }>({
+      apiKey,
+      model,
+      systemInstruction:
+        'Você aprimora textos de currículo em português com verbos de ação, clareza e foco em resultados, sem inventar fatos ou métricas inexistentes. Para bullets, retorne um tópico por linha sem marcadores. Escreva em português correto e natural, com fraseado profissional e coerente do começo ao fim, sem repetição e sem frase genérica vazia.',
     prompt: `Seção: ${sectionLabel}
 Instrução extra: ${instruction || 'Melhorar impacto, concisão e leitura por recrutadores/ATS'}${objectiveRule}${noAddRule}${sizeRule}${contextRule}
 Texto original:
 ${text}`,
     schema,
   });
+    res = call.value;
+    modelUsed = call.modelUsed;
+    fellBack = call.fellBack;
+    retries = call.retries;
+  } catch (error) {
+    if (isGeminiRetryableError(error)) {
+      const local = improveSectionLocally(section, text, instruction, length, content);
+      return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
+    }
+    throw error;
+  }
 
   // Guarda determinística: o modelo pode desobedecer o prompt — frases
   // com fatos sem relação com o objetivo, empresa inventada ou métrica
@@ -582,7 +689,7 @@ ${text}`,
   });
   if (!guarded.text.trim()) {
     const local = improveSectionLocally(section, text, instruction, length, content);
-    return { ...local, engine: 'gemini', model };
+    return { ...local, engine: 'gemini', model: modelUsed };
   }
   const removedNote =
     guarded.removed > 0
@@ -594,7 +701,8 @@ ${text}`,
     improvedText: guarded.text,
     notes: `${res.notes}${removedNote}`,
     engine: 'gemini',
-    model,
+    model: modelUsed,
+    notice: noticeForGeminiAttempt({ fellBack, retries }),
   };
 }
 
@@ -614,11 +722,16 @@ export async function generateLetterWithGemini(
     required: ['subject', 'body'],
   };
 
-  const res = await callGeminiJson<{ subject: string; body: string }>({
-    apiKey,
-    model,
-    systemInstruction:
-      'Você escreve cartas de apresentação autênticas, humanas e concisas (3 a 4 parágrafos), conectando experiências reais do candidato à vaga sem clichês nem invenções. REGRAS INVIOLÁVEIS: use SÓ as experiências, habilidades e formação do currículo enviado e os dados da vaga (cargo e empresa). Nunca invente empresas, cargos, habilidades, números ou resultados. Cada frase sobre o candidato precisa ter base no currículo. Nunca suba o nível dele (não chame um aprendiz/estagiário de especialista nem afirme liderança que ele não tem). Escreva em português correto e natural, com fraseado profissional e coerente, sem repetições e sem frases genéricas vazias. Finalize com "[Seu Nome]" na assinatura.',
+  let res: { subject: string; body: string };
+  let modelUsed: GeminiModelId = model;
+  let fellBack = false;
+  let retries = 0;
+  try {
+    const call = await callGeminiJson<{ subject: string; body: string }>({
+      apiKey,
+      model,
+      systemInstruction:
+        'Você escreve cartas de apresentação autênticas, humanas e concisas (3 a 4 parágrafos), conectando experiências reais do candidato à vaga sem clichês nem invenções. REGRAS INVIOLÁVEIS: use SÓ as experiências, habilidades e formação do currículo enviado e os dados da vaga (cargo e empresa). Nunca invente empresas, cargos, habilidades, números ou resultados. Cada frase sobre o candidato precisa ter base no currículo. Nunca suba o nível dele (não chame um aprendiz/estagiário de especialista nem afirme liderança que ele não tem). Escreva em português correto e natural, com fraseado profissional e coerente, sem repetições e sem frases genéricas vazias. Finalize com "[Seu Nome]" na assinatura.',
     prompt: `Escreva uma carta de apresentação no idioma ${job.language} com tom "${tone}".
 Cargo: ${job.title}
 Empresa: ${job.company}
@@ -631,6 +744,17 @@ Experiência e habilidades do candidato (sem dados pessoais): ${JSON.stringify({
     })}`,
     schema,
   });
+    res = call.value;
+    modelUsed = call.modelUsed;
+    fellBack = call.fellBack;
+    retries = call.retries;
+  } catch (error) {
+    if (isGeminiRetryableError(error)) {
+      const local = generateCoverLetterLocally(content, job, tone);
+      return { ...local, notice: GEMINI_LOCAL_FALLBACK_NOTICE };
+    }
+    throw error;
+  }
 
   // Guarda: frases com fatos sem relação com a vaga, empresa inventada
   // ou métrica inventada saem. Sem corpo válido, cai para a carta
@@ -644,7 +768,7 @@ Experiência e habilidades do candidato (sem dados pessoais): ${JSON.stringify({
   });
   if (!guarded.text.trim()) {
     const local = generateCoverLetterLocally(content, job, tone);
-    return { ...local, engine: 'gemini', model };
+    return { ...local, engine: 'gemini', model: modelUsed };
   }
 
   return {
@@ -654,6 +778,7 @@ Experiência e habilidades do candidato (sem dados pessoais): ${JSON.stringify({
     subject: res.subject,
     body: guarded.text,
     engine: 'gemini',
-    model,
+    model: modelUsed,
+    notice: noticeForGeminiAttempt({ fellBack, retries }),
   };
 }

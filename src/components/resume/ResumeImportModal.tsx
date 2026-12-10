@@ -113,6 +113,7 @@ export function ResumeImportModal({
         content: parsed.content,
         engine: parsed.engine,
       });
+      if (parsed.notice) onNotify('info', parsed.notice);
       onClose();
     } catch (err) {
       const msg =

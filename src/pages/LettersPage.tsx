@@ -111,6 +111,7 @@ export function LettersPage({
       onAddLetter(created);
       setActiveLetterId(created.id);
       onNotify('success', 'Carta de apresentação gerada!');
+      if (res.notice) onNotify('info', res.notice);
     } catch (err) {
       onNotify(
         'error',

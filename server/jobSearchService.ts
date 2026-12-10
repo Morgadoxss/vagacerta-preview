@@ -9,6 +9,12 @@ import {
   ResumeContent,
 } from '../shared/types.js';
 import { resolveModel } from './geminiService.js';
+import {
+  GEMINI_GENERIC_MESSAGE,
+  GEMINI_QUOTA_MESSAGE,
+  GeminiOverloadError,
+  callWithGeminiResilience,
+} from '../shared/geminiResilience.js';
 import { scoreJobMatch } from './localEngine.js';
 import {
   enrichJobInfo,
@@ -849,18 +855,41 @@ async function searchIndeedAndCieeViaGemini(
   query: string,
   location: string,
 ): Promise<ExternalJob[]> {
-  const ai = new GoogleGenAI({ apiKey });
   const locText = location.trim() || 'Brasil';
-  const interaction = await ai.interactions.create({
-    model,
-    store: false,
-    tools: [{ type: 'google_search' }],
-    system_instruction:
-      'Você pesquisa vagas de emprego reais e abertas no Brasil usando a ferramenta Google Search, priorizando Indeed Brasil (br.indeed.com) e CIEE (portal.ciee.org.br). Nunca invente links ou vagas. Retorne somente um array JSON válido.',
-    input: `Pesquise até 6 vagas reais abertas recentemente para "${query}" em "${locText}" no Indeed Brasil (br.indeed.com) e no CIEE (ciee.org.br).
+  // Resiliência: tenta de novo com espera e troca para o Flash-Lite se o
+  // modelo escolhido estiver sobrecarregado. Se falhar de vez, o erro
+  // final é em português — a nota da fonte na tela nunca mostra o texto
+  // cru em inglês do Google.
+  let interaction;
+  try {
+    ({ value: interaction } = await callWithGeminiResilience(
+      (tryModel) => {
+        const ai = new GoogleGenAI({ apiKey });
+        return ai.interactions.create({
+          model: tryModel,
+          store: false,
+          tools: [{ type: 'google_search' }],
+          system_instruction:
+            'Você pesquisa vagas de emprego reais e abertas no Brasil usando a ferramenta Google Search, priorizando Indeed Brasil (br.indeed.com) e CIEE (portal.ciee.org.br). Nunca invente links ou vagas. Retorne somente um array JSON válido.',
+          input: `Pesquise até 6 vagas reais abertas recentemente para "${query}" em "${locText}" no Indeed Brasil (br.indeed.com) e no CIEE (ciee.org.br).
 Responda APENAS com um array JSON neste formato:
 [{"title":"...","company":"...","location":"...","portal":"indeed"|"ciee","workMode":"Remoto"|"Híbrido"|"Presencial"|"","salary":"R$ 2.000 ou R$ 2.000 – R$ 3.000 quando a vaga informar o valor, ou vazio quando não informar","summary":"Resumo curto dos requisitos encontrados","url":"https://..."}]`,
-  });
+        });
+      },
+      { model },
+    ));
+  } catch (error) {
+    // Erro transitório já vem em português (GeminiOverloadError ou a
+    // mensagem de cota); qualquer outro erro vira mensagem genérica em
+    // português — a nota da fonte na tela nunca mostra texto cru.
+    if (
+      error instanceof GeminiOverloadError ||
+      (error instanceof Error && error.message === GEMINI_QUOTA_MESSAGE)
+    ) {
+      throw error;
+    }
+    throw new Error(GEMINI_GENERIC_MESSAGE);
+  }
 
   const raw = interaction.output_text ?? '';
   const cleaned = raw

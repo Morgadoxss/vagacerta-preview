@@ -296,6 +296,7 @@ export function ResumePage({
           res.engine === 'gemini' ? 'Gemini' : 'Modo Local'
         }).`,
       );
+      if (res.notice) onNotify('info', res.notice);
     } catch (err) {
       onNotify(
         'error',
@@ -389,6 +390,7 @@ export function ResumePage({
           }));
         },
       });
+      if (res.notice) onNotify('info', res.notice);
     } catch (err) {
       onNotify(
         'error',
@@ -442,6 +444,7 @@ export function ResumePage({
           }));
         },
       });
+      if (res.notice) onNotify('info', res.notice);
     } catch (err) {
       onNotify(
         'error',
@@ -551,6 +554,7 @@ export function ResumePage({
           }));
         },
       });
+      if (res.notice) onNotify('info', res.notice);
     } catch (err) {
       onNotify(
         'error',

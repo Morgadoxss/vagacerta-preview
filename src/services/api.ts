@@ -134,6 +134,7 @@ export async function parseResumeText(
   content: ResumeContent;
   engine: 'gemini' | 'local';
   model?: string;
+  notice?: string;
 }> {
   if (await hasServerAi()) {
     return requestJson('/api/ai/parse-resume', {
@@ -186,6 +187,7 @@ export async function improveResumeSection(
   notes: string;
   engine: 'gemini' | 'local';
   model?: string;
+  notice?: string;
 }> {
   if (await hasServerAi()) {
     return requestJson('/api/ai/improve-section', {

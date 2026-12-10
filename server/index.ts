@@ -16,6 +16,7 @@ import {
 } from '../shared/types.js';
 import { isTextLength } from '../shared/textLength.js';
 import { isTextFormat } from '../shared/textFormat.js';
+import { describeGeminiError } from '../shared/geminiResilience.js';
 import {
   adaptResumeWithGemini,
   analyzeResumeWithGemini,
@@ -221,35 +222,32 @@ function normalizeJobInput(raw: unknown): JobInput {
 }
 
 function handleAiError(res: Response, error: unknown) {
-  const message =
-    error instanceof Error ? error.message : 'Erro inesperado ao consultar a IA.';
-  const lower = message.toLowerCase();
-  const isAuth =
-    lower.includes('api key') ||
-    lower.includes('unauthorized') ||
-    lower.includes('permission') ||
-    lower.includes('401') ||
-    lower.includes('403');
-  const isQuota = lower.includes('429') || lower.includes('quota') || lower.includes('rate');
-
-  if (isAuth) {
+  // A mensagem que o usuário vê é sempre em português claro. O texto
+  // original do erro (em inglês, com detalhes técnicos) nunca vai para
+  // a tela — é o que gerava o "503 gemini-4-hydrogen is currently
+  // experiencing high demand..." cru na Adaptar.
+  const described = describeGeminiError(error);
+  if (described.code === 'auth') {
     return res.status(401).json({
       code: 'GEMINI_AUTH_ERROR',
-      error:
-        'A chave da API do Gemini foi recusada ou está expirada. Verifique em "Configurar IA".',
-      details: message,
+      error: described.message,
     });
   }
-  if (isQuota) {
+  if (described.code === 'quota') {
     return res.status(429).json({
       code: 'GEMINI_QUOTA_ERROR',
-      error: 'Limite de requisições da sua chave Gemini atingido no momento. Tente em instantes.',
-      details: message,
+      error: described.message,
+    });
+  }
+  if (described.code === 'overload') {
+    return res.status(503).json({
+      code: 'GEMINI_OVERLOAD',
+      error: described.message,
     });
   }
   return res.status(502).json({
     code: 'GEMINI_ERROR',
-    error: `Não foi possível concluir com o Gemini: ${message}`,
+    error: described.message,
   });
 }
 

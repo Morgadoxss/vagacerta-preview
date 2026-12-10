@@ -40,7 +40,7 @@ const MODEL_OPTIONS: Array<{
   {
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash-Lite',
-    desc: 'Respostas ultrarrápidas e menor consumo de cota.',
+    desc: 'Respostas ultrarrápidas e menor consumo de cota. Costuma responder quando o Hydrogen está sobrecarregado.',
   },
 ];
 

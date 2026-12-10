@@ -204,6 +204,8 @@ export interface ResumeAnalysis {
   engine: AiEngine;
   model?: string;
   analyzedAt: string;
+  /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
+  notice?: string;
 }
 
 export interface JobInput {
@@ -234,6 +236,8 @@ export interface AdaptedResumeResult {
   interviewTips: string[];
   engine: AiEngine;
   model?: string;
+  /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
+  notice?: string;
 }
 
 export interface CoverLetter {
@@ -247,6 +251,8 @@ export interface CoverLetter {
   body: string;
   engine: AiEngine;
   model?: string;
+  /** Aviso honesto quando a IA só concluiu após tentativas ou no modo local. */
+  notice?: string;
 }
 
 export interface ApplicationRecord {
