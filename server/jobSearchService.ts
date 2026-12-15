@@ -27,6 +27,7 @@ import {
   isJobOlderThanMonths,
   locationMatchesForJob,
 } from '../shared/jobFilters.js';
+import { pcdSearchVariants } from '../shared/pcdUtils.js';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -1079,6 +1080,47 @@ export async function searchAllExternalJobs({
         : Promise.resolve<ExternalJob[]>([]),
     ]);
 
+  // Busca PCD: segunda rodada com o termo alternativo ("PCD" <->
+  // "pessoa com deficiência"). As fontes devolvem conjuntos bem
+  // diferentes para cada termo, então buscar os dois e juntar sem
+  // repetir traz muito mais vagas PCD reais do que um termo só
+  // (medido em 2026-12-15). Só fontes brasileiras: Remotive é
+  // internacional e só traz ruído para PCD. Falha numa fonte da
+  // segunda rodada não derruba a primeira.
+  const pcdVariant = pcdSearchVariants(cleanQuery)[0];
+  const variantJobs: ExternalJob[][] = pcdVariant
+    ? (
+        await Promise.allSettled([
+          searchGupyJobs(pcdVariant, limit),
+          searchLinkedInJobs(pcdVariant, cleanLocation, limit),
+          searchRemotarJobs(pcdVariant, limit),
+          searchInfoJobsJobs(pcdVariant, limit),
+          searchCathoJobs(pcdVariant, limit),
+          searchVagasComJobs(pcdVariant, limit),
+          searchEmpregosComJobs(pcdVariant, limit),
+        ])
+      ).map((settled) =>
+        settled.status === 'fulfilled' ? settled.value : [],
+      )
+    : [];
+  const mergePcdVariant = (
+    main: PromiseSettledResult<ExternalJob[]>,
+    variantIndex: number,
+  ): PromiseSettledResult<ExternalJob[]> => {
+    const extra = variantJobs[variantIndex] ?? [];
+    if (extra.length === 0) return main;
+    const mainJobs = main.status === 'fulfilled' ? main.value : [];
+    const seen = new Set<string>();
+    const merged: ExternalJob[] = [];
+    for (const job of [...mainJobs, ...extra]) {
+      const key = `${job.source}|${job.externalId || job.url || job.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(job);
+    }
+    return { status: 'fulfilled', value: merged };
+  };
+
   const sources: JobSourceStatus[] = [];
   const buckets: ExternalJob[][] = [];
 
@@ -1111,14 +1153,14 @@ export async function searchAllExternalJobs({
     }
   };
 
-  collect('gupy', 'Gupy', gupyRes);
-  collect('linkedin', 'LinkedIn', linkedinRes);
-  collect('remotar', 'Remotar', remotarRes);
+  collect('gupy', 'Gupy', mergePcdVariant(gupyRes, 0));
+  collect('linkedin', 'LinkedIn', mergePcdVariant(linkedinRes, 1));
+  collect('remotar', 'Remotar', mergePcdVariant(remotarRes, 2));
   collect('remotive', 'Remotive', remotiveRes);
-  collect('infojobs', 'InfoJobs', infoJobsRes);
-  collect('catho', 'Catho', cathoRes);
-  collect('vagascom', 'Vagas.com', vagasComRes);
-  collect('empregoscom', 'Empregos.com', empregosComRes);
+  collect('infojobs', 'InfoJobs', mergePcdVariant(infoJobsRes, 3));
+  collect('catho', 'Catho', mergePcdVariant(cathoRes, 4));
+  collect('vagascom', 'Vagas.com', mergePcdVariant(vagasComRes, 5));
+  collect('empregoscom', 'Empregos.com', mergePcdVariant(empregosComRes, 6));
 
   if (!apiKey) {
     sources.push({
@@ -1141,7 +1183,14 @@ export async function searchAllExternalJobs({
     }
   }
 
-  const scored = interleaved
+  const seenJobIds = new Set<string>();
+  const deduped = interleaved.filter((job) => {
+    if (seenJobIds.has(job.id)) return false;
+    seenJobIds.add(job.id);
+    return true;
+  });
+
+  const scored = deduped
     .filter((job) => !workMode || job.workMode === workMode)
     // A localidade digitada filtra as fontes públicas: vagas presenciais/
     // híbridas de outra cidade/UF saem; vagas remotas valem para qualquer lugar.

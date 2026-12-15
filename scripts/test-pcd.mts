@@ -20,10 +20,14 @@ import {
   disabilityTypeLabel,
   disabilityTypesMentionedInJob,
   formatPcdDisplay,
+  isPcdSearchQuery,
   jobMatchesDisabilityType,
+  pcdSearchVariants,
   sanitizeDisabilityOther,
   sanitizePcdFields,
+  withPcdSearchTerm,
 } from '../shared/pcdUtils.ts';
+import { inferJobAttributes } from '../shared/jobFilters.ts';
 import { readFileSync } from 'node:fs';
 
 let passed = 0;
@@ -212,6 +216,92 @@ check(
 check(
   'nenhuma tela nova cita a palavra proibida do exemplo antigo',
   !/mariana/i.test(resumePage) && !/mariana/i.test(jobsPage),
+);
+
+console.log('Busca de vagas PCD nas fontes (2026-12-15):');
+check(
+  'filtro PCD sem cargo busca "PCD" nas fontes',
+  withPcdSearchTerm('', true) === 'PCD',
+);
+check(
+  'filtro PCD combina com o cargo digitado',
+  withPcdSearchTerm('auxiliar administrativo', true) ===
+    'auxiliar administrativo PCD',
+);
+check(
+  'sem filtro PCD o termo fica como digitado',
+  withPcdSearchTerm('auxiliar administrativo', false) ===
+    'auxiliar administrativo' && withPcdSearchTerm('', false) === '',
+);
+check(
+  'termo que já é PCD não duplica',
+  withPcdSearchTerm('vaga PCD', true) === 'vaga PCD' &&
+    withPcdSearchTerm('pessoa com deficiência', true) ===
+      'pessoa com deficiência',
+);
+check(
+  'reconhece busca PCD nas variações',
+  isPcdSearchQuery('PCD') &&
+    isPcdSearchQuery('auxiliar pcd') &&
+    isPcdSearchQuery('pessoas com deficiência') &&
+    !isPcdSearchQuery('auxiliar administrativo'),
+);
+check(
+  'segunda rodada: "PCD" vira "pessoa com deficiência"',
+  JSON.stringify(pcdSearchVariants('PCD')) ===
+    JSON.stringify(['pessoa com deficiência']),
+);
+check(
+  'segunda rodada mantém o cargo digitado',
+  JSON.stringify(pcdSearchVariants('auxiliar administrativo PCD')) ===
+    JSON.stringify(['auxiliar administrativo pessoa com deficiência']),
+);
+check(
+  'segunda rodada inversa quando o termo já é "pessoa com deficiência"',
+  JSON.stringify(pcdSearchVariants('pessoa com deficiência')) ===
+    JSON.stringify(['PCD']),
+);
+check(
+  'busca normal não tem segunda rodada PCD',
+  pcdSearchVariants('desenvolvedor').length === 0 &&
+    pcdSearchVariants('').length === 0,
+);
+check(
+  'ligar/desligar PCD refaz a busca (chip e cartão de Filtros)',
+  jobsPage.includes('handlePcdFilter') &&
+    jobsPage.includes('withPcdSearchTerm(') &&
+    !jobsPage.includes('setPcdFilter(pcdFilter'),
+);
+
+console.log('Detecção ampla de vaga PCD:');
+const pcdTitles: Array<[string, string]> = [
+  ['Operador de Caixa (PCD)', ''],
+  ['Auxiliar Administrativo', 'Vaga exclusiva para pessoas com deficiência'],
+  ['Banco de Talentos', 'Vaga afirmativa para pessoas com deficiência'],
+  ['Assistente', 'Oportunidade inclusiva - inclusão de pessoas com deficiência'],
+  ['Auxiliar de Produção', 'Vaga pela lei de cotas'],
+  ['Atendente', 'Também para reabilitado do INSS'],
+  ['Vaga para deficiente auditivo', ''],
+];
+for (const [title, desc] of pcdTitles) {
+  check(
+    `detecta PCD: "${title}"`,
+    inferJobAttributes(title, desc).isPcd === true,
+  );
+}
+check(
+  'vaga comum não vira PCD',
+  inferJobAttributes(
+    'Analista Administrativo',
+    'Rotinas administrativas e planilhas',
+  ).isPcd !== true,
+);
+check(
+  '"vaga afirmativa" de outro recorte não vira PCD sozinha',
+  inferJobAttributes(
+    'Analista - Vaga Afirmativa para Mulheres',
+    'Processo seletivo afirmativo',
+  ).isPcd !== true,
 );
 
 console.log(`\n${passed} passaram, ${failed} falharam.`);

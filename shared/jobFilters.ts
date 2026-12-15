@@ -486,7 +486,21 @@ export function inferJobAttributes(title: string, description: string): Inferred
   const titleNorm = normalizeText(title);
   const result: InferredJobAttributes = {};
 
-  if (/\bpcd\b/.test(norm) || /pessoa com deficiencia/.test(norm) || /vaga exclusiva pcd/.test(norm)) {
+  // Detecção de vaga PCD ampla (2026-12-15): além de "PCD" e "pessoa
+  // com deficiência", os portais anunciam como vaga afirmativa/
+  // inclusiva/exclusiva para pessoas com deficiência, cota/lei de
+  // cotas, reabilitado do INSS e "deficiente" no título. Sem isso,
+  // vaga PCD de verdade ficava fora do filtro PCD.
+  if (
+    /\bpcd\b/.test(norm) ||
+    /pessoas? com deficiencia/.test(norm) ||
+    /reabilitad[oa] (do|pelo) inss/.test(norm) ||
+    /lei de cotas|cota (para )?(pcd|deficiente|pessoas? com deficiencia)/.test(norm) ||
+    /(vaga|oportunidade|processo seletivo|banco de talentos) (afirmativa|inclusiva|exclusiva)[^.]{0,60}(deficiencia|deficiente|inclusao)/.test(
+      norm,
+    ) ||
+    /\bdeficientes?\b/.test(titleNorm)
+  ) {
     result.isPcd = true;
   }
 

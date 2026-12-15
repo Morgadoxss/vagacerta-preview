@@ -57,6 +57,7 @@ import {
   DISABILITY_TYPES,
   disabilityTypeLabel,
   jobMatchesDisabilityType,
+  withPcdSearchTerm,
 } from '@shared/pcdUtils';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
@@ -293,6 +294,7 @@ export function JobsPage({
     query,
     location,
     contractFilter,
+    pcdFilter,
     resultLimit,
     aiSettings,
     hasResumeContent,
@@ -304,6 +306,7 @@ export function JobsPage({
     query,
     location,
     contractFilter,
+    pcdFilter,
     resultLimit,
     aiSettings,
     hasResumeContent,
@@ -337,6 +340,7 @@ export function JobsPage({
     searchLoc: string,
     limitOverride?: number,
     contractOverride?: ContractFilter,
+    pcdOverride?: PcdFilter,
   ) => {
     const typedTerm = searchTerm.trim();
     // Só 1 caractere é recusado; vazio = navegar (mais recentes de tudo).
@@ -345,9 +349,12 @@ export function JobsPage({
       return;
     }
     // Com "Jovem Aprendiz" ligado, o termo vai junto na busca às fontes.
-    const cleanTerm = withContractTerm(
-      typedTerm,
-      contractOverride ?? contractFilter,
+    // Com o filtro PCD ligado, idem: buscar "PCD" nas fontes traz
+    // centenas de vagas PCD reais; só filtrar a lista genérica trazia
+    // quase nenhuma (reclamação do Guilherme, 2026-12-15).
+    const cleanTerm = withPcdSearchTerm(
+      withContractTerm(typedTerm, contractOverride ?? contractFilter),
+      (pcdOverride ?? pcdFilter) === 'pcd',
     );
     // Aprende com a busca real desta conta (nunca com termo inventado).
     if (cleanTerm.length >= 2) {
@@ -412,6 +419,7 @@ export function JobsPage({
       query: q,
       location: loc,
       contractFilter: liveContract,
+      pcdFilter: livePcd,
       resultLimit: liveLimit,
       aiSettings: settings,
       hasResumeContent: hasResume,
@@ -420,9 +428,12 @@ export function JobsPage({
       onNotify: notify,
     } = liveRef.current;
     const typedTerm = q.trim();
-    // A busca com "Jovem Aprendiz" ligado leva o termo junto, senão a
-    // atualização automática voltaria o feed geral a cada 60 segundos.
-    const cleanTerm = withContractTerm(typedTerm, liveContract);
+    // A busca com "Jovem Aprendiz"/PCD ligados leva os termos junto,
+    // senão a atualização automática voltaria o feed geral a cada 60 s.
+    const cleanTerm = withPcdSearchTerm(
+      withContractTerm(typedTerm, liveContract),
+      livePcd === 'pcd',
+    );
     // Busca vazia também renova (feed de mais recentes); só 1 letra não.
     if (typedTerm.length === 1) return;
     refreshingRef.current = true;
@@ -625,6 +636,7 @@ export function JobsPage({
 
   const clearQuickFilters = () => {
     const wasApprentice = contractFilter === 'Jovem Aprendiz';
+    const wasPcd = pcdFilter === 'pcd';
     setPcdFilter('todos');
     setPcdDisabilityType('');
     setPcdDisabilityOther('');
@@ -632,10 +644,10 @@ export function JobsPage({
     setShiftFilter('');
     setWorkModeFilter('');
     setProximityKm(MAX_PROXIMITY_KM);
-    // Saindo de "Jovem Aprendiz", volta o feed geral (a busca estava com
-    // o termo "jovem aprendiz" junto).
-    if (wasApprentice) {
-      void executeSearch(query, location, undefined, '');
+    // Saindo de "Jovem Aprendiz"/PCD, volta o feed geral (a busca
+    // estava com os termos junto).
+    if (wasApprentice || wasPcd) {
+      void executeSearch(query, location, undefined, '', 'todos');
     }
   };
 
@@ -645,6 +657,20 @@ export function JobsPage({
    * "jovem aprendiz" vai junto na busca às fontes; os outros filtros
    * só refiltram a lista que já está na tela.
    */
+  /**
+   * Troca o filtro PCD (chip rápido e cartão de Filtros). Entrar ou
+   * sair do PCD refaz a busca, porque o termo "PCD" vai junto na
+   * busca às fontes — só filtrar a lista genérica trazia quase
+   * nenhuma vaga PCD. "Não PCD" só refiltra a lista atual.
+   */
+  const handlePcdFilter = (value: PcdFilter) => {
+    const touchesPcd = pcdFilter === 'pcd' || value === 'pcd';
+    setPcdFilter(value);
+    if (touchesPcd && value !== pcdFilter) {
+      void executeSearch(query, location, undefined, undefined, value);
+    }
+  };
+
   const handleContractFilter = (value: ContractFilter) => {
     const next: ContractFilter = contractFilter === value ? '' : value;
     const touchesApprentice =
@@ -1034,7 +1060,7 @@ export function JobsPage({
           </FilterChip>
           <FilterChip
             active={pcdFilter === 'pcd'}
-            onClick={() => setPcdFilter(pcdFilter === 'pcd' ? 'todos' : 'pcd')}
+            onClick={() => handlePcdFilter(pcdFilter === 'pcd' ? 'todos' : 'pcd')}
           >
             PCD
           </FilterChip>
@@ -1285,19 +1311,19 @@ export function JobsPage({
                 <span className="w-20 shrink-0 text-xs font-medium text-muted">PCD</span>
                 <FilterChip
                   active={pcdFilter === 'todos'}
-                  onClick={() => setPcdFilter('todos')}
+                  onClick={() => handlePcdFilter('todos')}
                 >
                   Todas
                 </FilterChip>
                 <FilterChip
                   active={pcdFilter === 'pcd'}
-                  onClick={() => setPcdFilter('pcd')}
+                  onClick={() => handlePcdFilter('pcd')}
                 >
                   PCD
                 </FilterChip>
                 <FilterChip
                   active={pcdFilter === 'nao-pcd'}
-                  onClick={() => setPcdFilter('nao-pcd')}
+                  onClick={() => handlePcdFilter('nao-pcd')}
                 >
                   Não PCD
                 </FilterChip>

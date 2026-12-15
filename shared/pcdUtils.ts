@@ -186,3 +186,62 @@ export function jobMatchesDisabilityType(
   }
   return mentioned.length === 0 || mentioned.includes(type);
 }
+
+// ---------------------------------------------------------------------------
+// Busca de vagas PCD nas fontes
+//
+// Reclamação do Guilherme (2026-12-15): "Tem muita pouca opção pra PCD
+// de vagas". A causa era a mesma do antigo filtro "Jovem Aprendiz": o
+// filtro PCD só filtrava a lista genérica já buscada (no feed geral, de
+// 196 vagas só 1 vinha marcada como PCD). A correção é BUSCAR "PCD"
+// nas fontes: buscando o termo, voltam centenas de vagas PCD reais.
+// ---------------------------------------------------------------------------
+
+/** O termo de busca já é uma busca PCD ("PCD", "pessoa com deficiência"...)? */
+export function isPcdSearchQuery(query: string | undefined | null): boolean {
+  const norm = normalizeText(query || '');
+  return (
+    /\bpcd\b/.test(norm) ||
+    /pessoas? com deficiencia/.test(norm) ||
+    /vaga afirmativa/.test(norm)
+  );
+}
+
+/**
+ * Termo efetivo da busca com o filtro PCD ligado: o termo "PCD" vai
+ * junto na busca às fontes, combinado com o cargo que a pessoa
+ * digitou ("auxiliar administrativo PCD"). Sem filtro PCD, o termo
+ * fica exatamente como digitado.
+ */
+export function withPcdSearchTerm(term: string, pcdOn: boolean): string {
+  const t = (term || '').trim();
+  if (!pcdOn || isPcdSearchQuery(t)) return t;
+  return t ? `${t} PCD` : 'PCD';
+}
+
+/**
+ * Termo alternativo para a segunda rodada de busca PCD no servidor.
+ * As fontes respondem conjuntos bem diferentes para "PCD" e para
+ * "pessoa com deficiência" (medido em 2026-12-15: a segunda busca
+ * trouxe dezenas de vagas PCD que a primeira não trouxe), então o
+ * servidor busca os dois e junta sem repetir. Retorna [] quando a
+ * busca não é PCD.
+ */
+export function pcdSearchVariants(query: string | undefined | null): string[] {
+  const original = (query || '').trim();
+  if (!isPcdSearchQuery(original)) return [];
+  const base = original
+    .replace(/\bpcd\b/gi, ' ')
+    .replace(/pessoas?\s+com\s+defici[eê]ncia/gi, ' ')
+    .replace(/vaga\s+afirmativa/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const variant = /pessoas?\s+com\s+defici[eê]ncia/i.test(original)
+    ? base
+      ? `${base} PCD`
+      : 'PCD'
+    : base
+      ? `${base} pessoa com deficiência`
+      : 'pessoa com deficiência';
+  return normalizeText(variant) === normalizeText(original) ? [] : [variant];
+}
