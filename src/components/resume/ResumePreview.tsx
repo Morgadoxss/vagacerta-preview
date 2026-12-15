@@ -1,5 +1,6 @@
 import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Accessibility,
   Briefcase,
   Calendar,
   Check,
@@ -1122,9 +1123,11 @@ export function ResumePreview({
             ? MapPin
             : item.label === 'Nascimento'
               ? Calendar
-              : item.label === 'LinkedIn'
-                ? Linkedin
-                : Globe,
+              : item.label === 'PCD'
+                ? Accessibility
+                : item.label === 'LinkedIn'
+                  ? Linkedin
+                  : Globe,
     label: item.label,
     // O rótulo faz parte do texto exibido: em todos os modelos o
     // contato aparece como "E-mail: ...", "Telefone: (11) ...", nunca

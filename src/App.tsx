@@ -1133,6 +1133,14 @@ export function App() {
               email: contact.email ?? '',
               phone: contact.phone ?? '',
               location: contact.location ?? '',
+              // Nascimento declarado no texto importado entra; se o
+              // texto não declara, mantém o que a pessoa já digitou.
+              birthDate: contact.birthDate || prev.contact.birthDate || '',
+              // PCD é marcação manual da própria pessoa: a
+              // importação nunca cria nem apaga essa escolha.
+              isPcd: prev.contact.isPcd === true,
+              disabilityType: prev.contact.disabilityType || '',
+              disabilityOther: prev.contact.disabilityOther || '',
               linkedin: contact.linkedin ?? '',
               portfolio: contact.portfolio ?? '',
             },

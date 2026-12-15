@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   AiSettings,
+  DisabilityTypeId,
   ExternalJob,
   JobAlert,
   JobSearchResponse,
@@ -52,6 +53,11 @@ import {
   topInterestTerms,
   type SearchHistory,
 } from '../utils/searchHistory';
+import {
+  DISABILITY_TYPES,
+  disabilityTypeLabel,
+  jobMatchesDisabilityType,
+} from '@shared/pcdUtils';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
 
@@ -139,6 +145,61 @@ function FilterChip({
   );
 }
 
+/**
+ * Opções do tipo de deficiência, exibidas ao selecionar o filtro
+ * PCD (pedido do Guilherme, 2026-12-15). Escolher um tipo mantém as
+ * vagas PCD que citam esse tipo e as que não especificam tipo; vaga
+ * que especifica outro tipo sai da lista. "Outra" abre texto livre.
+ */
+function PcdTypeOptions({
+  value,
+  other,
+  onChange,
+  onOtherChange,
+}: {
+  value: DisabilityTypeId | '';
+  other: string;
+  onChange: (value: DisabilityTypeId | '') => void;
+  onOtherChange: (value: string) => void;
+}) {
+  return (
+    <div className="mt-2">
+      <span className="mb-1.5 block text-xs font-medium text-muted">
+        Tipo de deficiência:
+      </span>
+      <div
+        className="flex flex-wrap gap-1.5"
+        role="group"
+        aria-label="Tipo de deficiência"
+      >
+        {DISABILITY_TYPES.map((option) => (
+          <FilterChip
+            key={option.id}
+            active={value === option.id}
+            onClick={() => onChange(value === option.id ? '' : option.id)}
+          >
+            {option.label}
+          </FilterChip>
+        ))}
+      </div>
+      {value === 'outra' && (
+        <input
+          type="text"
+          value={other}
+          maxLength={80}
+          onChange={(e) => onOtherChange(e.target.value)}
+          placeholder="Descreva sua deficiência"
+          aria-label="Descreva sua deficiência"
+          className="field-input mt-2 max-w-sm"
+        />
+      )}
+      <p className="mt-1.5 text-[11px] text-muted">
+        Vagas PCD que não especificam o tipo continuam aparecendo.
+      </p>
+    </div>
+  );
+}
+
 export function JobsPage({
   resume,
   hasResumeContent,
@@ -171,6 +232,22 @@ export function JobsPage({
   const [geoCity, setGeoCity] = useState('');
   const [geoMessage, setGeoMessage] = useState('');
   const [pcdFilter, setPcdFilter] = useState<PcdFilter>('todos');
+  // Tipo de deficiência do filtro PCD. Começa com o tipo que a
+  // própria pessoa marcou no currículo (se marcou), mas só vale
+  // quando ela seleciona o filtro PCD — e pode trocar/limpar aqui
+  // sem mexer no currículo.
+  const [pcdDisabilityType, setPcdDisabilityType] = useState<
+    DisabilityTypeId | ''
+  >(
+    resume.contact.isPcd === true
+      ? resume.contact.disabilityType || ''
+      : '',
+  );
+  const [pcdDisabilityOther, setPcdDisabilityOther] = useState(
+    resume.contact.isPcd === true
+      ? resume.contact.disabilityOther || ''
+      : '',
+  );
   const [contractFilter, setContractFilter] = useState<ContractFilter>('');
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>('');
   const [searching, setSearching] = useState(false);
@@ -549,6 +626,8 @@ export function JobsPage({
   const clearQuickFilters = () => {
     const wasApprentice = contractFilter === 'Jovem Aprendiz';
     setPcdFilter('todos');
+    setPcdDisabilityType('');
+    setPcdDisabilityOther('');
     setContractFilter('');
     setShiftFilter('');
     setWorkModeFilter('');
@@ -610,7 +689,12 @@ export function JobsPage({
         pcdFilter === 'todos'
           ? true
           : pcdFilter === 'pcd'
-            ? job.isPcd === true
+            ? job.isPcd === true &&
+              jobMatchesDisabilityType(
+                `${job.title} ${job.description || ''}`,
+                pcdDisabilityType,
+                pcdDisabilityOther,
+              )
             : job.isPcd !== true;
       // Modalidade, contrato e turno só escondem a vaga quando ela diz o
       // contrário do filtro; vagas sem essa informação continuam na lista,
@@ -674,6 +758,8 @@ export function JobsPage({
     proximityActive,
     hasProximityBase,
     pcdFilter,
+    pcdDisabilityType,
+    pcdDisabilityOther,
     contractFilter,
     shiftFilter,
     newJobIds,
@@ -751,7 +837,13 @@ export function JobsPage({
     if (workModeFilter) labels.push(workModeFilter);
     if (proximityKm < MAX_PROXIMITY_KM)
       labels.push(`até ${proximityKm} km de ${baseLocation || 'sua cidade'}`);
-    if (pcdFilter === 'pcd') labels.push('PCD');
+    if (pcdFilter === 'pcd') {
+      const typeLabel = disabilityTypeLabel(
+        pcdDisabilityType,
+        pcdDisabilityOther,
+      );
+      labels.push(typeLabel ? `PCD — ${typeLabel}` : 'PCD');
+    }
     if (pcdFilter === 'nao-pcd') labels.push('não PCD');
     if (contractFilter) labels.push(contractFilter);
     if (shiftFilter) labels.push(`turno ${shiftFilter.toLowerCase()}`);
@@ -762,6 +854,8 @@ export function JobsPage({
     proximityKm,
     baseLocation,
     pcdFilter,
+    pcdDisabilityType,
+    pcdDisabilityOther,
     contractFilter,
     shiftFilter,
   ]);
@@ -973,6 +1067,16 @@ export function JobsPage({
             </button>
           )}
         </div>
+
+        {/* Ao selecionar PCD, aparecem as opções do tipo de deficiência */}
+        {pcdFilter === 'pcd' && (
+          <PcdTypeOptions
+            value={pcdDisabilityType}
+            other={pcdDisabilityOther}
+            onChange={setPcdDisabilityType}
+            onOtherChange={setPcdDisabilityOther}
+          />
+        )}
 
         {/* Sugestões rápidas baseadas no currículo */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1198,6 +1302,16 @@ export function JobsPage({
                   Não PCD
                 </FilterChip>
               </div>
+              {pcdFilter === 'pcd' && (
+                <div className="pl-0 sm:pl-[5.5rem]">
+                  <PcdTypeOptions
+                    value={pcdDisabilityType}
+                    other={pcdDisabilityOther}
+                    onChange={setPcdDisabilityType}
+                    onOtherChange={setPcdDisabilityOther}
+                  />
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-20 shrink-0 text-xs font-medium text-muted">Modalidade</span>

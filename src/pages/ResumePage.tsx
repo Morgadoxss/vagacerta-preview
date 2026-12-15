@@ -35,6 +35,11 @@ import {
   phoneDigits,
 } from '@shared/contactUtils';
 import { isSampleResume } from '@shared/sampleUtils';
+import {
+  DISABILITY_TYPES,
+  formatPcdDisplay,
+  sanitizeDisabilityOther,
+} from '@shared/pcdUtils';
 import { AI_SLOW_HINT, formatElapsedSeconds } from '@shared/elapsedTime';
 import {
   formatSaveTime,
@@ -298,6 +303,14 @@ export function ResumePage({
     onUpdateResume((prev) => ({
       ...prev,
       contact: { ...prev.contact, [field]: value },
+    }));
+  };
+
+  /** Atualiza vários campos de contato de uma vez (ex.: PCD + tipo). */
+  const updateContactFields = (fields: Partial<typeof contact>) => {
+    onUpdateResume((prev) => ({
+      ...prev,
+      contact: { ...prev.contact, ...fields },
     }));
   };
 
@@ -881,6 +894,7 @@ export function ResumePage({
                       contact.headline,
                       contact.location,
                       formatBirthDateDisplay(contact.birthDate),
+                      formatPcdDisplay(contact),
                       contact.email,
                       contact.phone,
                     ]
@@ -1001,6 +1015,102 @@ export function ResumePage({
                         06/02/2006).
                       </p>
                     )}
+                </div>
+                {/* PCD (opcional): ao marcar, aparecem as opções do
+                    tipo de deficiência. Só a própria pessoa marca —
+                    importação e IA nunca preenchem isto. */}
+                <div className="sm:col-span-2">
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={contact.isPcd === true}
+                      onChange={(e) =>
+                        updateContactFields(
+                          e.target.checked
+                            ? { isPcd: true }
+                            : {
+                                isPcd: false,
+                                disabilityType: '',
+                                disabilityOther: '',
+                              },
+                        )
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#2563eb]"
+                    />
+                    <span>
+                      <span className="block text-xs font-medium text-ink">
+                        Pessoa com deficiência (PCD) (opcional)
+                      </span>
+                      <span className="block text-[11px] text-muted">
+                        Só marque se quiser que apareça no seu currículo,
+                        para vagas PCD. Fica salvo só na sua conta.
+                      </span>
+                    </span>
+                  </label>
+                  {contact.isPcd === true && (
+                    <div className="mt-3">
+                      <span className="mb-1.5 block text-xs font-medium text-muted">
+                        Qual é o tipo da sua deficiência?
+                      </span>
+                      <div
+                        className="flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label="Tipo de deficiência"
+                      >
+                        {DISABILITY_TYPES.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={
+                              contact.disabilityType === option.id
+                            }
+                            onClick={() =>
+                              updateContactFields({
+                                disabilityType:
+                                  contact.disabilityType === option.id
+                                    ? ''
+                                    : option.id,
+                                disabilityOther:
+                                  option.id === 'outra' &&
+                                  contact.disabilityType !== 'outra'
+                                    ? contact.disabilityOther || ''
+                                    : '',
+                              })
+                            }
+                            className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              contact.disabilityType === option.id
+                                ? 'border-accent bg-accent-fill text-white'
+                                : 'border-line bg-card text-muted hover:text-ink'
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                      {contact.disabilityType === 'outra' && (
+                        <input
+                          type="text"
+                          value={contact.disabilityOther || ''}
+                          maxLength={80}
+                          onChange={(e) =>
+                            updateContact(
+                              'disabilityOther',
+                              e.target.value,
+                            )
+                          }
+                          onBlur={(e) =>
+                            updateContact(
+                              'disabilityOther',
+                              sanitizeDisabilityOther(e.target.value),
+                            )
+                          }
+                          placeholder="Descreva sua deficiência"
+                          aria-label="Descreva sua deficiência"
+                          className="field-input mt-2"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted">

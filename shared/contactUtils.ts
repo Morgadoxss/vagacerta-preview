@@ -1,4 +1,5 @@
 import type { ContactInfo } from './types';
+import { disabilityTypeLabel, sanitizePcdFields } from './pcdUtils.js';
 
 /**
  * Regras de contato — o que o print do Guilherme mostrou de errado:
@@ -57,6 +58,7 @@ export type ContactLabel =
   | 'Telefone'
   | 'Localização'
   | 'Nascimento'
+  | 'PCD'
   | 'LinkedIn'
   | 'Portfólio';
 
@@ -228,7 +230,15 @@ export function extractBirthDateFromText(
 export function buildLabeledContactItems(
   contact: Pick<
     ContactInfo,
-    'email' | 'phone' | 'location' | 'birthDate' | 'linkedin' | 'portfolio'
+    | 'email'
+    | 'phone'
+    | 'location'
+    | 'birthDate'
+    | 'isPcd'
+    | 'disabilityType'
+    | 'disabilityOther'
+    | 'linkedin'
+    | 'portfolio'
   >,
 ): LabeledContactItem[] {
   const items: LabeledContactItem[] = [];
@@ -242,6 +252,17 @@ export function buildLabeledContactItems(
   const birthDisplay = formatBirthDateDisplay(contact.birthDate);
   if (birthDisplay)
     items.push({ label: 'Nascimento', value: birthDisplay });
+  // PCD só aparece quando a própria pessoa marcou no editor manual,
+  // com o tipo de deficiência que ela escolheu (ou "Sim", sem tipo).
+  const pcd = sanitizePcdFields(contact);
+  if (pcd.isPcd) {
+    items.push({
+      label: 'PCD',
+      value:
+        disabilityTypeLabel(pcd.disabilityType, pcd.disabilityOther) ||
+        'Sim',
+    });
+  }
   const linkedin = (contact.linkedin || '').trim();
   if (linkedin) items.push({ label: 'LinkedIn', value: linkedin });
   const portfolio = (contact.portfolio || '').trim();
@@ -270,6 +291,12 @@ export function sanitizeParsedContact(
   out.birthDate = isValidBirthDate(contact.birthDate)
     ? (contact.birthDate || '').trim()
     : '';
+  // PCD nunca vem de parser/IA: mesmo que o texto importado cite
+  // deficiência, só a própria pessoa marca no editor manual. A
+  // marcação manual anterior é preservada na importação (App.tsx).
+  out.isPcd = false;
+  out.disabilityType = '';
+  out.disabilityOther = '';
   out.linkedin = (contact.linkedin || '').trim();
   out.portfolio = (contact.portfolio || '').trim();
   return out;

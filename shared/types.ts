@@ -112,6 +112,17 @@ export type GeminiModelId =
   | 'gemini-4-carbon'
   | 'gemini-3.5-flash-lite';
 
+/** Tipo de deficiência escolhido pela própria pessoa (opção PCD). */
+export type DisabilityTypeId =
+  | 'fisica'
+  | 'visual'
+  | 'auditiva'
+  | 'intelectual'
+  | 'psicossocial'
+  | 'multipla'
+  | 'reabilitado-inss'
+  | 'outra';
+
 export interface ContactInfo {
   fullName: string;
   headline: string;
@@ -125,6 +136,16 @@ export interface ContactInfo {
    * calculada a partir dela na hora de exibir.
    */
   birthDate?: string;
+  /**
+   * Pessoa com deficiência (PCD). Opcional e só a própria pessoa
+   * marca no editor manual — importação e IA nunca preenchem nem
+   * inferem. Ao marcar, aparecem as opções do tipo de deficiência
+   * (disabilityType; "outra" usa o texto livre disabilityOther).
+   * Desmarcar limpa tipo e texto. Ver shared/pcdUtils.
+   */
+  isPcd?: boolean;
+  disabilityType?: DisabilityTypeId | '';
+  disabilityOther?: string;
   linkedin: string;
   portfolio: string;
 }

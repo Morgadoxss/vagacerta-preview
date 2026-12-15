@@ -209,7 +209,18 @@ export function mergeLinkedInIntoResume(
   });
 
   // 5) Contato: só preenche onde está vazio — nunca sobrescreve.
-  const contactFields: Array<{ key: keyof ContactInfo; label: string }> = [
+  // PCD fica fora daqui de propósito: é marcação manual da própria
+  // pessoa e a importação nunca cria nem apaga essa escolha (o
+  // spread de baseContact acima já preserva o que ela marcou).
+  type ContactTextField =
+    | 'fullName'
+    | 'headline'
+    | 'email'
+    | 'phone'
+    | 'location'
+    | 'linkedin'
+    | 'portfolio';
+  const contactFields: Array<{ key: ContactTextField; label: string }> = [
     { key: 'fullName', label: 'Nome' },
     { key: 'headline', label: 'Título profissional' },
     { key: 'email', label: 'E-mail' },
