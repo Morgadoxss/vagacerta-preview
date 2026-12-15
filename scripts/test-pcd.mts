@@ -21,6 +21,7 @@ import {
   disabilityTypesMentionedInJob,
   formatPcdDisplay,
   isPcdSearchQuery,
+  needsPcdResearch,
   jobMatchesDisabilityType,
   pcdSearchVariants,
   sanitizeDisabilityOther,
@@ -303,6 +304,22 @@ check(
     'Processo seletivo afirmativo',
   ).isPcd !== true,
 );
+
+console.log('Tela PCD não fica presa no feed geral (2026-12-15, "só dois"):');
+check('PCD ligado + feed geral na tela -> refazer busca PCD', needsPcdResearch(true, ''));
+check('PCD ligado + busca comum na tela -> refazer busca PCD', needsPcdResearch(true, 'auxiliar administrativo'));
+check('PCD ligado + busca PCD na tela -> não refazer', !needsPcdResearch(true, 'PCD'));
+check('PCD ligado + cargo+PCD na tela -> não refazer', !needsPcdResearch(true, 'auxiliar administrativo PCD'));
+check('PCD desligado -> nunca refazer', !needsPcdResearch(false, ''));
+{
+  const jobsPage = readFileSync(new URL('../src/pages/JobsPage.tsx', import.meta.url), 'utf8');
+  check('resposta antiga não sobrescreve busca nova (sequência)', jobsPage.includes('searchSeqRef') && jobsPage.includes('seq !== searchSeqRef.current'));
+  check('auto-correção PCD ligada na tela', jobsPage.includes('needsPcdResearch('));
+  const server = readFileSync(new URL('../server/index.ts', import.meta.url), 'utf8');
+  check('index.html sem cache no servidor', server.includes("Cache-Control', 'no-cache'"));
+  const banner = readFileSync(new URL('../src/components/UpdateBanner.tsx', import.meta.url), 'utf8');
+  check('aviso de nova versão existe', banner.includes('Nova versão do VagaCerta'));
+}
 
 console.log(`\n${passed} passaram, ${failed} falharam.`);
 if (failed > 0) {

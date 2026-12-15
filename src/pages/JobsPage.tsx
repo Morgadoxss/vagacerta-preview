@@ -57,6 +57,7 @@ import {
   DISABILITY_TYPES,
   disabilityTypeLabel,
   jobMatchesDisabilityType,
+  needsPcdResearch,
   withPcdSearchTerm,
 } from '@shared/pcdUtils';
 import { SectionHelpButton } from '../components/ui/HelpModal';
@@ -269,6 +270,12 @@ export function JobsPage({
   // Navegar ao abrir a aba (1 vez por montagem): busca vazia = mais
   // recentes de todas as áreas, sem precisar digitar nada.
   const autoBrowsedRef = useRef(false);
+  // Sequência das buscas: só a resposta da busca mais recente vale.
+  // Sem isso, a busca inicial automática (feed geral) podia chegar
+  // DEPOIS da busca PCD e sobrescrever a lista — a tela ficava com o
+  // feed geral filtrado pelo chip PCD: só ~2 vagas (2026-12-15).
+  const searchSeqRef = useRef(0);
+  const pcdHealRef = useRef('');
 
   // --- Atualização automática da lista (a cada 60 s, em segundo plano) ---
   const AUTO_REFRESH_MS = 60_000;
@@ -361,6 +368,7 @@ export function JobsPage({
       setSearchHistory(recordSearch(storageKey, cleanTerm));
     }
 
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     try {
       const data = await searchExternalJobs(
@@ -372,6 +380,7 @@ export function JobsPage({
         },
         aiSettings,
       );
+      if (seq !== searchSeqRef.current) return; // resposta antiga: ignora
       setResult(data);
       // A busca manual vira a base: nada é "novo" agora, e o relógio zera.
       seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
@@ -388,12 +397,13 @@ export function JobsPage({
           : 'Nenhuma vaga retornada diretamente; experimente outro termo ou abra os atalhos abaixo.',
       );
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Erro ao buscar vagas externas.',
       );
     } finally {
-      setSearching(false);
+      if (seq === searchSeqRef.current) setSearching(false);
     }
   };
 
@@ -405,6 +415,21 @@ export function JobsPage({
     // Só na montagem — a busca manual usa executeSearch diretamente.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-correção: filtro PCD ligado, mas a lista na tela ainda é o
+  // feed geral (busca antiga que venceu a corrida, aba aberta desde
+  // antes de uma publicação, etc.) — refaz a busca PCD sozinho em vez
+  // de mostrar só as ~2 vagas PCD do feed geral.
+  useEffect(() => {
+    if (!result || searching) return;
+    if (!needsPcdResearch(pcdFilter === 'pcd', result.query)) return;
+    const healKey = `${result.searchedAt}|${query}|${location}`;
+    if (pcdHealRef.current === healKey) return;
+    pcdHealRef.current = healKey;
+    void executeSearch(query, location, undefined, undefined, 'pcd');
+    // executeSearch usa os valores atuais de query/location.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, searching, pcdFilter]);
 
   /**
    * Renovação silenciosa da busca atual, em segundo plano.
@@ -438,6 +463,7 @@ export function JobsPage({
     if (typedTerm.length === 1) return;
     refreshingRef.current = true;
     setRefreshing(true);
+    const seq = ++searchSeqRef.current;
     try {
       const data = await searchExternalJobs(
         {
@@ -448,6 +474,7 @@ export function JobsPage({
         },
         settings,
       );
+      if (seq !== searchSeqRef.current) return; // busca mais nova venceu
       const fresh = detectNewJobs(seenKeysRef.current, data.jobs);
       seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
       setResult(data);

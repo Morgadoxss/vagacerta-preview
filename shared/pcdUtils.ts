@@ -245,3 +245,18 @@ export function pcdSearchVariants(query: string | undefined | null): string[] {
       : 'pessoa com deficiência';
   return normalizeText(variant) === normalizeText(original) ? [] : [variant];
 }
+
+/**
+ * A lista na tela é o feed geral, mas o filtro PCD está ligado?
+ * Aconteceu em 2026-12-15: Guilherme via só 2 vagas PCD — era o feed
+ * geral (que tem ~2 PCD) filtrado pelo chip, porque a busca PCD não
+ * tinha substituído a lista (aba aberta desde antes da publicação /
+ * resposta antiga chegando depois da busca nova). Nesse estado a tela
+ * deve refazer a busca PCD sozinha, sem a pessoa precisar tocar de novo.
+ */
+export function needsPcdResearch(
+  pcdFilterOn: boolean,
+  resultQuery: string | undefined | null,
+): boolean {
+  return pcdFilterOn && !isPcdSearchQuery(resultQuery);
+}
