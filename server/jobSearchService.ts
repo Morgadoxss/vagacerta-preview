@@ -28,6 +28,16 @@ import {
   locationMatchesForJob,
 } from '../shared/jobFilters.js';
 import { pcdSearchVariants } from '../shared/pcdUtils.js';
+import { withTimeout } from '../shared/withTimeout.js';
+
+/**
+ * Teto do caminho Indeed/CIEE via Gemini: sem ele, retentativas
+ * (3 × 2 modelos, esperas de 2s/5s) podiam segurar a busca inteira
+ * e a tela ficava carregando infinitamente ao buscar com filtro
+ * (o filtro vira termo, e só com termo esse caminho roda).
+ * Estourado o teto, a fonte fica de fora e as outras aparecem.
+ */
+const GEMINI_JOB_SEARCH_TIMEOUT_MS = 15_000;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -1044,23 +1054,33 @@ export async function searchAllExternalJobs({
   const cleanLocation = location.trim() || 'Brasil';
   const isBrowse = cleanQuery.length === 0;
 
-  const [gupyRes, linkedinRes, remotarRes, remotiveRes, infoJobsRes, cathoRes, vagasComRes, empregosComRes, webSearchRes] =
-    await Promise.allSettled([
-      searchGupyJobs(cleanQuery, limit),
-      searchLinkedInJobs(cleanQuery, cleanLocation, limit),
-      searchRemotarJobs(cleanQuery, limit),
-      searchRemotiveJobs(cleanQuery, limit),
-      searchInfoJobsJobs(cleanQuery, limit),
-      searchCathoJobs(cleanQuery, limit),
-      searchVagasComJobs(cleanQuery, limit),
-      searchEmpregosComJobs(cleanQuery, limit),
-      // Sem termo digitado não há o que pesquisar via Google Search: o
-      // feed vazio usa só as fontes públicas diretas (mais recentes).
-      // Chave pessoal recusada: tenta a automática do servidor antes
-      // de desistir; a nota da fonte mostra a mensagem certa para a
-      // chave que falhou (pessoal ou automática).
-      apiKey && !isBrowse
-        ? attemptWithKeyFallback({
+  // Busca PCD: segunda rodada com o termo alternativo ("PCD" <->
+  // "pessoa com deficiência"). As fontes devolvem conjuntos bem
+  // diferentes para cada termo, então buscar os dois e juntar sem
+  // repetir traz muito mais vagas PCD reais do que um termo só
+  // (medido em 2026-12-15). Só fontes brasileiras: Remotive é
+  // internacional e só traz ruído para PCD. Falha numa fonte da
+  // segunda rodada não derruba a primeira. As duas rodadas vão em
+  // PARALELO: em sequência, somavam o tempo e a busca com filtro
+  // demorava o dobro (2026-12-15).
+  const pcdVariant = pcdSearchVariants(cleanQuery)[0];
+  const mainSearches: Array<Promise<ExternalJob[]>> = [
+    searchGupyJobs(cleanQuery, limit),
+    searchLinkedInJobs(cleanQuery, cleanLocation, limit),
+    searchRemotarJobs(cleanQuery, limit),
+    searchRemotiveJobs(cleanQuery, limit),
+    searchInfoJobsJobs(cleanQuery, limit),
+    searchCathoJobs(cleanQuery, limit),
+    searchVagasComJobs(cleanQuery, limit),
+    searchEmpregosComJobs(cleanQuery, limit),
+    // Sem termo digitado não há o que pesquisar via Google Search: o
+    // feed vazio usa só as fontes públicas diretas (mais recentes).
+    // Chave pessoal recusada: tenta a automática do servidor antes
+    // de desistir; a nota da fonte mostra a mensagem certa para a
+    // chave que falhou (pessoal ou automática).
+    apiKey && !isBrowse
+      ? withTimeout(
+          attemptWithKeyFallback({
             primaryKey: apiKey,
             primarySource: keySource,
             fallbackKey: fallbackApiKey,
@@ -1076,33 +1096,41 @@ export async function searchAllExternalJobs({
             .catch((error: unknown) => {
               if (error instanceof GeminiAuthError) throw new Error(error.message);
               throw error;
-            })
-        : Promise.resolve<ExternalJob[]>([]),
-    ]);
-
-  // Busca PCD: segunda rodada com o termo alternativo ("PCD" <->
-  // "pessoa com deficiência"). As fontes devolvem conjuntos bem
-  // diferentes para cada termo, então buscar os dois e juntar sem
-  // repetir traz muito mais vagas PCD reais do que um termo só
-  // (medido em 2026-12-15). Só fontes brasileiras: Remotive é
-  // internacional e só traz ruído para PCD. Falha numa fonte da
-  // segunda rodada não derruba a primeira.
-  const pcdVariant = pcdSearchVariants(cleanQuery)[0];
-  const variantJobs: ExternalJob[][] = pcdVariant
-    ? (
-        await Promise.allSettled([
-          searchGupyJobs(pcdVariant, limit),
-          searchLinkedInJobs(pcdVariant, cleanLocation, limit),
-          searchRemotarJobs(pcdVariant, limit),
-          searchInfoJobsJobs(pcdVariant, limit),
-          searchCathoJobs(pcdVariant, limit),
-          searchVagasComJobs(pcdVariant, limit),
-          searchEmpregosComJobs(pcdVariant, limit),
-        ])
-      ).map((settled) =>
-        settled.status === 'fulfilled' ? settled.value : [],
-      )
+            }),
+          GEMINI_JOB_SEARCH_TIMEOUT_MS,
+          'Indeed & CIEE demorou demais e ficou de fora desta busca.',
+        )
+      : Promise.resolve<ExternalJob[]>([]),
+  ];
+  const variantSearches: Array<Promise<ExternalJob[]>> = pcdVariant
+    ? [
+        searchGupyJobs(pcdVariant, limit),
+        searchLinkedInJobs(pcdVariant, cleanLocation, limit),
+        searchRemotarJobs(pcdVariant, limit),
+        searchInfoJobsJobs(pcdVariant, limit),
+        searchCathoJobs(pcdVariant, limit),
+        searchVagasComJobs(pcdVariant, limit),
+        searchEmpregosComJobs(pcdVariant, limit),
+      ]
     : [];
+  const settledAll = await Promise.allSettled([
+    ...mainSearches,
+    ...variantSearches,
+  ]);
+  const [
+    gupyRes,
+    linkedinRes,
+    remotarRes,
+    remotiveRes,
+    infoJobsRes,
+    cathoRes,
+    vagasComRes,
+    empregosComRes,
+    webSearchRes,
+  ] = settledAll.slice(0, mainSearches.length);
+  const variantJobs: ExternalJob[][] = settledAll
+    .slice(mainSearches.length)
+    .map((settled) => (settled.status === 'fulfilled' ? settled.value : []));
   const mergePcdVariant = (
     main: PromiseSettledResult<ExternalJob[]>,
     variantIndex: number,

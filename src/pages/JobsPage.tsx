@@ -60,6 +60,7 @@ import {
   needsPcdResearch,
   withPcdSearchTerm,
 } from '@shared/pcdUtils';
+import { SearchSequenceGate } from '@shared/searchRace';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
 
@@ -274,7 +275,10 @@ export function JobsPage({
   // Sem isso, a busca inicial automática (feed geral) podia chegar
   // DEPOIS da busca PCD e sobrescrever a lista — a tela ficava com o
   // feed geral filtrado pelo chip PCD: só ~2 vagas (2026-12-15).
-  const searchSeqRef = useRef(0);
+  // E a atualização automática nunca rouba a vez de uma busca manual
+  // em andamento — era isso que deixava o "carregando" ligado para
+  // sempre ao buscar com filtro (2026-12-15). Ver shared/searchRace.
+  const searchGateRef = useRef(new SearchSequenceGate());
   const pcdHealRef = useRef('');
 
   // --- Atualização automática da lista (a cada 60 s, em segundo plano) ---
@@ -368,7 +372,7 @@ export function JobsPage({
       setSearchHistory(recordSearch(storageKey, cleanTerm));
     }
 
-    const seq = ++searchSeqRef.current;
+    const seq = searchGateRef.current.beginManual();
     setSearching(true);
     try {
       const data = await searchExternalJobs(
@@ -380,7 +384,7 @@ export function JobsPage({
         },
         aiSettings,
       );
-      if (seq !== searchSeqRef.current) return; // resposta antiga: ignora
+      if (!searchGateRef.current.isCurrent(seq)) return; // resposta antiga: ignora
       setResult(data);
       // A busca manual vira a base: nada é "novo" agora, e o relógio zera.
       seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
@@ -397,13 +401,16 @@ export function JobsPage({
           : 'Nenhuma vaga retornada diretamente; experimente outro termo ou abra os atalhos abaixo.',
       );
     } catch (err) {
-      if (seq !== searchSeqRef.current) return;
+      if (!searchGateRef.current.isCurrent(seq)) return;
+      // A lista anterior continua na tela: só avisa o que houve.
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Erro ao buscar vagas externas.',
       );
     } finally {
-      if (seq === searchSeqRef.current) setSearching(false);
+      // O "carregando" SEMPRE desliga quando a busca manual mais
+      // recente termina — sucesso, erro ou resposta descartada.
+      if (searchGateRef.current.finishManual(seq)) setSearching(false);
     }
   };
 
@@ -461,9 +468,13 @@ export function JobsPage({
     );
     // Busca vazia também renova (feed de mais recentes); só 1 letra não.
     if (typedTerm.length === 1) return;
+    // Nunca durante uma busca manual: roubar a sequência dela fazia a
+    // resposta ser descartada e o "carregando" ficar ligado para
+    // sempre. Espera o próximo ciclo (60 s ou voltar para a aba).
+    const seq = searchGateRef.current.beginRefresh();
+    if (seq === null) return;
     refreshingRef.current = true;
     setRefreshing(true);
-    const seq = ++searchSeqRef.current;
     try {
       const data = await searchExternalJobs(
         {
@@ -474,7 +485,7 @@ export function JobsPage({
         },
         settings,
       );
-      if (seq !== searchSeqRef.current) return; // busca mais nova venceu
+      if (!searchGateRef.current.isCurrent(seq)) return; // busca mais nova venceu
       const fresh = detectNewJobs(seenKeysRef.current, data.jobs);
       seenKeysRef.current = new Set(data.jobs.map(jobIdentityKey));
       setResult(data);

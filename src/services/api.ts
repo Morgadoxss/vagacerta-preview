@@ -20,6 +20,7 @@ import {
   clientSearchJobs,
   clientTestGeminiKey,
 } from './clientEngine';
+import { withTimeout } from '@shared/withTimeout';
 import { apiUrl, getStoredToken } from './auth';
 
 /**
@@ -84,8 +85,29 @@ async function hasServerAi(): Promise<boolean> {
   return (await isBackendAvailable()) && Boolean(getStoredToken());
 }
 
-async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
-  const response = await fetch(url.startsWith('/') ? apiUrl(url) : url, options);
+async function requestJson<T>(
+  url: string,
+  options: RequestInit,
+  timeout?: { ms: number; message: string },
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url.startsWith('/') ? apiUrl(url) : url, {
+      ...options,
+      // Sem teto, uma busca pendurada deixava a tela carregando para
+      // sempre (2026-12-15). Com teto, termina com mensagem clara.
+      signal: timeout ? AbortSignal.timeout(timeout.ms) : options.signal,
+    });
+  } catch (err) {
+    if (
+      timeout &&
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError')
+    ) {
+      throw new Error(timeout.message);
+    }
+    throw err;
+  }
   const data = (await response.json().catch(() => ({}))) as {
     error?: string;
   } & T;
@@ -95,6 +117,11 @@ async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
   }
   return data;
 }
+
+/** Teto da busca de vagas no cliente: o servidor já limita cada fonte. */
+const JOB_SEARCH_TIMEOUT_MS = 35_000;
+const JOB_SEARCH_TIMEOUT_MESSAGE =
+  'A busca demorou demais e foi interrompida. Sua lista anterior continua aí — tente de novo em instantes.';
 
 export async function checkApiHealth(): Promise<{
   ok: boolean;
@@ -262,13 +289,22 @@ export async function searchExternalJobs(
   aiSettings: AiSettings,
 ): Promise<JobSearchResponse> {
   if (await isBackendAvailable()) {
-    return requestJson('/api/jobs/search', {
-      method: 'POST',
-      headers: buildHeaders(aiSettings),
-      body: JSON.stringify(params),
-    });
+    return requestJson(
+      '/api/jobs/search',
+      {
+        method: 'POST',
+        headers: buildHeaders(aiSettings),
+        body: JSON.stringify(params),
+      },
+      { ms: JOB_SEARCH_TIMEOUT_MS, message: JOB_SEARCH_TIMEOUT_MESSAGE },
+    );
   }
-  return clientSearchJobs(params, aiSettings);
+  // Modo local (sem servidor) também tem teto: nunca gira para sempre.
+  return withTimeout(
+    clientSearchJobs(params, aiSettings),
+    JOB_SEARCH_TIMEOUT_MS,
+    JOB_SEARCH_TIMEOUT_MESSAGE,
+  );
 }
 
 export async function fetchExternalJobDetails(params: {

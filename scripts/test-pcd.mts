@@ -313,7 +313,7 @@ check('PCD ligado + cargo+PCD na tela -> não refazer', !needsPcdResearch(true, 
 check('PCD desligado -> nunca refazer', !needsPcdResearch(false, ''));
 {
   const jobsPage = readFileSync(new URL('../src/pages/JobsPage.tsx', import.meta.url), 'utf8');
-  check('resposta antiga não sobrescreve busca nova (sequência)', jobsPage.includes('searchSeqRef') && jobsPage.includes('seq !== searchSeqRef.current'));
+  check('resposta antiga não sobrescreve busca nova (sequência)', jobsPage.includes('SearchSequenceGate') && jobsPage.includes('isCurrent(seq)'));
   check('auto-correção PCD ligada na tela', jobsPage.includes('needsPcdResearch('));
   const server = readFileSync(new URL('../server/index.ts', import.meta.url), 'utf8');
   check('index.html sem cache no servidor', server.includes("Cache-Control', 'no-cache'"));
