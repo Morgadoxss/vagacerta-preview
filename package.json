@@ -43,5 +43,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
-  }
+  },
+  "author": "Guilherme Broggio Sousa (Morgadoxss)",
+  "description": "VagaCerta — adapte seu currículo para cada vaga com IA, busca de vagas reais e alertas",
+  "homepage": "https://vagacerta-preview.onrender.com"
 }

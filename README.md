@@ -1,5 +1,7 @@
 # VagaCerta — Currículos Sob Medida & Vagas Reais com IA
 
+> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://vagacerta-preview.onrender.com
+
 Aplicação web em português (PT-BR) para importar ou editar seu currículo base, buscar vagas reais abertas em portais externos, adaptar automaticamente seu currículo para cada vaga e acompanhar suas candidaturas.
 
 ## Como executar localmente
@@ -145,3 +147,15 @@ O site fica em `http://localhost:5173` e a API em `http://localhost:3001`.
 - **Adaptar à Vaga**: comparação de palavras-chave presentes vs ausentes e geração sob medida em português, inglês ou espanhol sem inventar experiências.
 - **4 templates A4 e exportação**: *Moderno*, *Clássico*, *Compacto* e *Minimalista ATS*, prontos para baixar em PDF ou Markdown (`.md`).
 - **Cartas & Candidaturas**: criação de cartas personalizadas e funil completo de vagas com lembretes e anotações salvas automaticamente.
+
+## Tecnologias
+
+- **Frontend:** React + TypeScript + Vite + Tailwind CSS
+- **Backend:** Node.js + Express + TypeScript
+- **Banco de dados:** PostgreSQL (produção) / SQLite (local)
+- **IA do produto:** Google Gemini (opcional, com chave do usuário) + modo local inteligente sem chave
+- **Deploy:** Render
+
+## Autor
+
+Desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)), estudante de Análise e Desenvolvimento de Sistemas (UMC) em Suzano/SP. Eu criei o VagaCerta para adaptar meu próprio currículo a cada vaga sem reescrever tudo na mão — e deixei o projeto aberto para quem está na mesma busca por uma oportunidade.
