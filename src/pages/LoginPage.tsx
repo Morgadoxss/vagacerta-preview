@@ -10,20 +10,29 @@ import {
   authResendCode,
   authResetPassword,
   authVerifyCode,
+  type AuthMode,
   type AuthProvider,
   type AuthUserClient,
 } from '../services/auth';
 import {
+  cloudRequestPasswordReset,
+  cloudSignInWithPassword,
+  cloudSignUp,
+  cloudUpdatePassword,
   supabaseSendCode,
   supabaseVerifyCode,
 } from '../services/supabase';
 import { LegalModal, type LegalDocId } from '../components/ui/LegalModal';
 import { LoginIntro } from '../components/ui/LoginIntro';
 
-type Mode = 'login' | 'register' | 'forgot' | 'code' | 'reset';
+type Mode = 'login' | 'register' | 'forgot' | 'code' | 'reset' | 'new-password';
 
 interface LoginPageProps {
   backendAvailable: boolean;
+  /** 'supabase' (padrão no GitHub Pages) ou 'backend' (servidor Express local). */
+  authMode?: AuthMode;
+  passwordRecovery?: boolean;
+  onPasswordRecoveryDone?: () => void;
   googleError?: string | null;
   /**
    * Se o login com Google está configurado no servidor. Vem da única
@@ -32,7 +41,7 @@ interface LoginPageProps {
    * dado (ver src/services/api.ts). null = ainda consultando.
    */
   googleConfigured?: boolean | null;
-  onAuthenticated: (user: AuthUserClient, token: string) => void;
+  onAuthenticated: (user: AuthUserClient, token: string, mode?: AuthMode) => void;
   onEnterLocalMode: () => void;
 }
 
@@ -96,12 +105,16 @@ function ModeHeader({
 
 export function LoginPage({
   backendAvailable,
+  authMode = backendAvailable ? 'backend' : 'supabase',
+  passwordRecovery = false,
+  onPasswordRecoveryDone,
   googleError,
   googleConfigured = null,
   onAuthenticated,
   onEnterLocalMode,
 }: LoginPageProps) {
-  const [mode, setMode] = useState<Mode>('login');
+  const isCloudAuth = authMode === 'supabase';
+  const [mode, setMode] = useState<Mode>(passwordRecovery ? 'new-password' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -144,6 +157,14 @@ export function LoginPage({
   useEffect(() => {
     if (googleError) setError(googleError);
   }, [googleError]);
+
+  useEffect(() => {
+    if (passwordRecovery) {
+      setMode('new-password');
+      setError('');
+      setInfo('Link confirmado! Escolha uma nova senha para a sua conta.');
+    }
+  }, [passwordRecovery]);
 
   const handleGoogleLogin = () => {
     if (!backendAvailable) {
@@ -202,6 +223,11 @@ export function LoginPage({
 
   const handleLogin = (e: FormEvent) =>
     submit(e, async () => {
+      if (isCloudAuth) {
+        const res = await cloudSignInWithPassword(email, password);
+        onAuthenticated(res.user, res.token, 'supabase');
+        return;
+      }
       try {
         const res = await authLogin(email, password);
         setAuthProvider(res.authProvider ?? 'custom');
@@ -226,6 +252,17 @@ export function LoginPage({
 
   const handleRegister = (e: FormEvent) =>
     submit(e, async () => {
+      if (isCloudAuth) {
+        const res = await cloudSignUp(email, password);
+        if (res.user && res.token) {
+          onAuthenticated(res.user, res.token, 'supabase');
+          return;
+        }
+        setInfo(res.message);
+        setMode('login');
+        setPassword('');
+        return;
+      }
       const res = await authRegister(email, password);
       setInfo(`${res.message} Use o mesmo e-mail e senha na tela de login.`);
       setMode('login');
@@ -234,6 +271,12 @@ export function LoginPage({
 
   const handleForgot = (e: FormEvent) =>
     submit(e, async () => {
+      if (isCloudAuth) {
+        const res = await cloudRequestPasswordReset(email);
+        setInfo(res.message);
+        setMode('login');
+        return;
+      }
       try {
         const res = await authForgotPassword(email);
         setAuthProvider(res.authProvider ?? 'custom');
@@ -252,6 +295,13 @@ export function LoginPage({
         }
         throw err;
       }
+    });
+
+  const handleUpdatePassword = (e: FormEvent) =>
+    submit(e, async () => {
+      await cloudUpdatePassword(newPassword);
+      setNewPassword('');
+      onPasswordRecoveryDone?.();
     });
 
   const handleVerify = (e: FormEvent) =>
@@ -348,28 +398,36 @@ export function LoginPage({
                 badgeClassName="bg-accent-soft text-accent-strong"
                 icon={<LogIn className="h-5 w-5 text-accent" />}
                 title="Entrar na sua conta"
-                description="Depois da senha, enviamos um código para o seu e-mail. Só com o código você entra."
+                description={
+                  isCloudAuth
+                    ? 'Entre com seu e-mail e senha. Seus currículos, cartas, candidaturas, vagas salvas e alertas ficam sincronizados na nuvem.'
+                    : 'Depois da senha, enviamos um código para o seu e-mail. Só com o código você entra.'
+                }
               />
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={!backendAvailable}
-                className="btn-secondary flex w-full items-center justify-center gap-2"
-              >
-                <GoogleIcon />
-                Entrar com Google
-              </button>
-              {googleConfigured === false && (
-                <p className="text-center text-[11px] text-muted">
-                  Login com Google ainda não configurado no servidor — use
-                  e-mail e senha por enquanto.
-                </p>
+              {!isCloudAuth && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    disabled={!backendAvailable}
+                    className="btn-secondary flex w-full items-center justify-center gap-2"
+                  >
+                    <GoogleIcon />
+                    Entrar com Google
+                  </button>
+                  {googleConfigured === false && (
+                    <p className="text-center text-[11px] text-muted">
+                      Login com Google ainda não configurado no servidor — use
+                      e-mail e senha por enquanto.
+                    </p>
+                  )}
+                  <div className="flex items-center gap-3 text-[11px] text-muted">
+                    <span className="h-px flex-1 bg-line" />
+                    ou entre com e-mail e senha
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
+                </>
               )}
-              <div className="flex items-center gap-3 text-[11px] text-muted">
-                <span className="h-px flex-1 bg-line" />
-                ou entre com e-mail e senha
-                <span className="h-px flex-1 bg-line" />
-              </div>
               <form onSubmit={handleLogin} className="space-y-3">
                 <div>
                   <label htmlFor="login-email" className="mb-1 block text-xs font-medium text-muted">
@@ -411,12 +469,16 @@ export function LoginPage({
                     </button>
                   </div>
                 </div>
-                <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
+                <button type="submit" disabled={busy} className="btn-primary w-full">
                   {busy
-                    ? slowRequest
-                      ? 'Acordando o servidor…'
-                      : 'Enviando código...'
-                    : 'Entrar e receber código'}
+                    ? isCloudAuth
+                      ? 'Entrando...'
+                      : slowRequest
+                        ? 'Acordando o servidor…'
+                        : 'Enviando código...'
+                    : isCloudAuth
+                      ? 'Entrar'
+                      : 'Entrar e receber código'}
                 </button>
               </form>
               <button
@@ -460,22 +522,30 @@ export function LoginPage({
                 badgeClassName="bg-success-soft text-success-strong"
                 icon={<UserPlus className="h-5 w-5 text-success" />}
                 title="Criar sua conta"
-                description="Um e-mail = uma conta. Sua senha fica guardada só como hash e seus dados nunca se misturam com os de outra pessoa."
+                description={
+                  isCloudAuth
+                    ? 'Um e-mail = uma conta. Você receberá um link de confirmação e seus dados ficam isolados só para você na nuvem.'
+                    : 'Um e-mail = uma conta. Sua senha fica guardada só como hash e seus dados nunca se misturam com os de outra pessoa.'
+                }
               />
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={!backendAvailable}
-                className="btn-secondary flex w-full items-center justify-center gap-2"
-              >
-                <GoogleIcon />
-                Criar conta com Google
-              </button>
-              <div className="flex items-center gap-3 text-[11px] text-muted">
-                <span className="h-px flex-1 bg-line" />
-                ou crie com e-mail e senha
-                <span className="h-px flex-1 bg-line" />
-              </div>
+              {!isCloudAuth && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    disabled={!backendAvailable}
+                    className="btn-secondary flex w-full items-center justify-center gap-2"
+                  >
+                    <GoogleIcon />
+                    Criar conta com Google
+                  </button>
+                  <div className="flex items-center gap-3 text-[11px] text-muted">
+                    <span className="h-px flex-1 bg-line" />
+                    ou crie com e-mail e senha
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
+                </>
+              )}
               <form onSubmit={handleRegister} className="space-y-3">
                 <div>
                   <label htmlFor="register-email" className="mb-1 block text-xs font-medium text-muted">
@@ -518,9 +588,9 @@ export function LoginPage({
                     </button>
                   </div>
                 </div>
-                <button type="submit" disabled={busy || !backendAvailable} className="btn-success w-full">
+                <button type="submit" disabled={busy} className="btn-success w-full">
                   {busy
-                    ? slowRequest
+                    ? !isCloudAuth && slowRequest
                       ? 'Acordando o servidor…'
                       : 'Criando conta...'
                     : 'Criar minha conta'}
@@ -543,7 +613,11 @@ export function LoginPage({
                 badgeClassName="bg-warn-soft text-warn"
                 icon={<KeyRound className="h-5 w-5 text-warn" />}
                 title="Esqueci a senha"
-                description="Enviamos um código para o seu e-mail para você criar uma nova senha."
+                description={
+                  isCloudAuth
+                    ? 'Enviamos um link para o seu e-mail para você criar uma nova senha.'
+                    : 'Enviamos um código para o seu e-mail para você criar uma nova senha.'
+                }
               />
               <form onSubmit={handleForgot} className="space-y-3">
                 <div>
@@ -561,12 +635,14 @@ export function LoginPage({
                     className="field-input"
                   />
                 </div>
-                <button type="submit" disabled={busy || !backendAvailable} className="btn-primary w-full">
+                <button type="submit" disabled={busy} className="btn-primary w-full">
                   {busy
-                    ? slowRequest
+                    ? !isCloudAuth && slowRequest
                       ? 'Acordando o servidor…'
                       : 'Enviando...'
-                    : 'Enviar código'}
+                    : isCloudAuth
+                      ? 'Enviar link de redefinição'
+                      : 'Enviar código'}
                 </button>
               </form>
               <button
@@ -576,6 +652,49 @@ export function LoginPage({
               >
                 Voltar para o login
               </button>
+            </>
+          )}
+
+          {mode === 'new-password' && (
+            <>
+              <ModeHeader
+                badge="Nova senha"
+                badgeClassName="bg-warn-soft text-warn"
+                icon={<KeyRound className="h-5 w-5 text-warn" />}
+                title="Definir nova senha"
+                description="Escolha uma nova senha para continuar acessando sua conta com segurança."
+              />
+              <form onSubmit={handleUpdatePassword} className="space-y-3">
+                <div>
+                  <label htmlFor="recovery-password" className="mb-1 block text-xs font-medium text-muted">
+                    Nova senha (mínimo 8 caracteres)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="recovery-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Crie uma nova senha"
+                      className="field-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                    >
+                      {showNewPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
+                </div>
+                <button type="submit" disabled={busy} className="btn-primary w-full">
+                  {busy ? 'Salvando senha...' : 'Salvar nova senha e entrar'}
+                </button>
+              </form>
             </>
           )}
 
@@ -717,8 +836,9 @@ export function LoginPage({
 
           {busy && slowRequest && (
             <p className="rounded-lg bg-info-soft px-3 py-2 text-xs font-medium text-info">
-              O servidor está acordando, pode demorar um pouco… Continue
-              aguardando, ainda estamos tentando.
+              {isCloudAuth
+                ? 'Conectando com o serviço de autenticação… Aguarde mais um instante.'
+                : 'O servidor está acordando, pode demorar um pouco… Continue aguardando, ainda estamos tentando.'}
             </p>
           )}
           {error && (
@@ -733,20 +853,11 @@ export function LoginPage({
           )}
         </section>
 
-        {!backendAvailable && (
-          <section className="editorial-card space-y-3 border border-warn/40 bg-warn-soft/40 p-5">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <Mail className="h-4 w-4 text-warn" />
-              Login com código precisa do servidor rodando
-            </h2>
-            <p className="text-xs leading-relaxed text-muted">
-              Esta versão do site está hospedada de forma estática (GitHub
-              Pages), sem servidor — por isso o código não pode chegar por
-              e-mail aqui. Para receber o código de verdade, rode{' '}
-              <code className="rounded bg-card px-1 py-0.5">npm run dev</code>{' '}
-              localmente ou implante o servidor (ver README — há um modelo
-              gratuito no Render). Sem o servidor, o login com conta não
-              funciona e nenhum e-mail é enviado.
+        {!backendAvailable && mode !== 'new-password' && (
+          <section className="editorial-card space-y-2.5 p-4">
+            <p className="flex items-center gap-2 text-xs font-medium text-muted">
+              <Mail className="h-3.5 w-3.5 shrink-0 text-accent" />
+              Quer testar antes de criar conta?
             </p>
             <button
               type="button"
@@ -757,14 +868,16 @@ export function LoginPage({
             </button>
             <p className="text-[11px] text-muted">
               No modo local não há conta: seus dados ficam só neste navegador
-              e não são sincronizados nem compartilhados com ninguém.
+              e não são sincronizados com outros dispositivos.
             </p>
           </section>
         )}
 
         <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted">
           <Lock className="h-3 w-3" />
-          Sua senha fica guardada só como hash. O código expira e só vale uma vez.
+          {isCloudAuth
+            ? 'Autenticação segura com Supabase Auth e dados isolados por conta (RLS).'
+            : 'Sua senha fica guardada só como hash. O código expira e só vale uma vez.'}
         </p>
         <p className="text-center text-[11px] text-muted">
           Ao criar uma conta, você concorda com os{' '}

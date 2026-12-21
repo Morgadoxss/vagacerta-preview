@@ -11,18 +11,24 @@ import {
   ResumeDocument,
   SavedJob,
 } from '@shared/types';
+import { normalizeExperiences } from '@shared/experienceUtils';
 import { getAccentPreset, getTemplateMeta } from '@shared/resumeThemes';
 import {
   isLegacySampleResume,
   isSampleApplication,
   isSampleResume,
   migrateLegacySampleResume,
+  withoutSampleApplications,
 } from '@shared/sampleUtils';
 import {
   EMPTY_RESUME,
   SAMPLE_APPLICATIONS,
   SAMPLE_RESUME,
 } from '../data/samples';
+import {
+  stripSecretsFromCloudPayload,
+  type CloudUserDataPayload,
+} from '../services/supabase';
 
 const STATE_KEY_PREFIX = 'vc-state-v1';
 
@@ -70,6 +76,163 @@ const DEFAULT_PERSISTED_STATE: PersistedState = {
   },
 };
 
+function normalizeGeminiModel(rawModel: string | undefined): GeminiModelId {
+  if (rawModel === 'gemini-4-argon') return 'gemini-4-carbon';
+  if (
+    rawModel === 'gemini-4-hydrogen' ||
+    rawModel === 'gemini-4-carbon' ||
+    rawModel === 'gemini-3.5-flash-lite'
+  ) {
+    return rawModel;
+  }
+  return 'gemini-4-hydrogen';
+}
+
+function normalizeResumeDocument(raw: Partial<ResumeDocument>): ResumeDocument {
+  const sectionOrder = Array.isArray(raw.content?.sectionOrder)
+    ? [...raw.content.sectionOrder]
+    : [...DEFAULT_SECTION_ORDER];
+  return {
+    ...EMPTY_RESUME,
+    ...raw,
+    contact: {
+      ...EMPTY_RESUME.contact,
+      ...(raw.contact ?? {}),
+    },
+    content: {
+      ...EMPTY_RESUME.content,
+      ...(raw.content ?? {}),
+      objective: typeof raw.content?.objective === 'string' ? raw.content.objective : '',
+      experiences: normalizeExperiences(raw.content?.experiences ?? []),
+      sectionOrder: sectionOrder.includes('objective')
+        ? sectionOrder
+        : ['objective', ...sectionOrder],
+    },
+    template: getTemplateMeta(raw.template).id,
+    accent: getAccentPreset(raw.accent).id,
+  };
+}
+
+/**
+ * Monta o payload seguro para gravação no Supabase (`public.vagacerta_user_data`).
+ * Currículo/candidaturas de exemplo e qualquer chave secreta do Gemini são removidos.
+ */
+export function buildCloudPayload(state: PersistedState): CloudUserDataPayload {
+  return stripSecretsFromCloudPayload({
+    resume: (isSampleResume(state.resume)
+      ? EMPTY_RESUME
+      : state.resume) as unknown as Record<string, unknown>,
+    adaptedResumes: state.adaptedResumes,
+    coverLetters: state.coverLetters,
+    applications: withoutSampleApplications(state.applications),
+    savedJobs: state.savedJobs,
+    alerts: state.alerts,
+    aiSettings: {
+      model: state.aiSettings.model,
+      apiKey: '',
+    },
+  });
+}
+
+function hasResumeData(resume: {
+  contact?: { fullName?: string };
+  content?: { summary?: string; experiences?: unknown[] };
+}): boolean {
+  return Boolean(
+    resume?.contact?.fullName ||
+      resume?.content?.summary ||
+      (Array.isArray(resume?.content?.experiences) &&
+        resume.content.experiences.length > 0),
+  );
+}
+
+/**
+ * Aplica os dados vindos da nuvem (`public.vagacerta_user_data`) ou do servidor
+ * mantendo a chave local do Gemini intacta e protegendo contra dados de exemplo.
+ */
+export function mergeCloudPayloadIntoState(
+  cloudData: CloudUserDataPayload,
+  localState: PersistedState,
+): { nextState: PersistedState; shouldUploadLocal: boolean } {
+  const rawResume = cloudData.resume as unknown as ResumeDocument | undefined;
+  const legacyMigrated =
+    rawResume && isLegacySampleResume(rawResume)
+      ? migrateLegacySampleResume(rawResume)
+      : null;
+  const effectiveResume = legacyMigrated ?? rawResume;
+  const isCloudSample = effectiveResume ? isSampleResume(effectiveResume) : false;
+  const cloudHasResume = Boolean(
+    effectiveResume && !isCloudSample && hasResumeData(effectiveResume),
+  );
+  const cloudAdapted = (Array.isArray(cloudData.adaptedResumes)
+    ? cloudData.adaptedResumes
+    : []) as AdaptedResumeResult[];
+  const cloudLetters = (Array.isArray(cloudData.coverLetters)
+    ? cloudData.coverLetters
+    : []) as CoverLetter[];
+  const cloudApps = withoutSampleApplications(
+    (Array.isArray(cloudData.applications)
+      ? cloudData.applications
+      : []) as ApplicationRecord[],
+  );
+  const cloudSavedJobs = Array.isArray(cloudData.savedJobs)
+    ? (cloudData.savedJobs as SavedJob[])
+    : undefined;
+  const cloudAlerts = Array.isArray(cloudData.alerts)
+    ? (cloudData.alerts as JobAlert[])
+    : undefined;
+
+  const cloudHasAnyData =
+    cloudHasResume ||
+    cloudAdapted.length > 0 ||
+    cloudLetters.length > 0 ||
+    cloudApps.length > 0 ||
+    (cloudSavedJobs?.length ?? 0) > 0 ||
+    (cloudAlerts?.length ?? 0) > 0;
+
+  const localHasResume =
+    !isSampleResume(localState.resume) && hasResumeData(localState.resume);
+
+  if (!cloudHasAnyData && !(legacyMigrated && !localHasResume)) {
+    return { nextState: localState, shouldUploadLocal: true };
+  }
+
+  const nextResume =
+    cloudHasResume || (legacyMigrated && !localHasResume)
+      ? normalizeResumeDocument(effectiveResume as Partial<ResumeDocument>)
+      : isSampleResume(localState.resume)
+        ? EMPTY_RESUME
+        : localState.resume;
+
+  const nextAdapted = cloudAdapted.map((adapted) => ({
+    ...adapted,
+    tailoredContent: {
+      ...adapted.tailoredContent,
+      experiences: normalizeExperiences(adapted.tailoredContent?.experiences ?? []),
+    },
+  }));
+
+  return {
+    shouldUploadLocal: false,
+    nextState: {
+      resume: nextResume,
+      analysis: null,
+      adaptedResumes: nextAdapted,
+      coverLetters: cloudLetters,
+      applications: cloudApps,
+      savedJobs: cloudSavedJobs ?? localState.savedJobs,
+      alerts: cloudAlerts ?? localState.alerts,
+      aiSettings: {
+        // Nunca sobrescreve a chave pessoal salva no navegador.
+        apiKey: localState.aiSettings.apiKey,
+        model: cloudData.aiSettings?.model
+          ? normalizeGeminiModel(cloudData.aiSettings.model)
+          : localState.aiSettings.model,
+      },
+    },
+  };
+}
+
 function loadInitialState(storageKey: string): PersistedState {
   try {
     const raw = localStorage.getItem(stateKey(storageKey));
@@ -94,40 +257,9 @@ function loadInitialState(storageKey: string): PersistedState {
       effectiveResume && !legacyMigratedResume && isSampleResume(effectiveResume)
         ? EMPTY_RESUME
         : effectiveResume
-          ? {
-            ...EMPTY_RESUME,
-            ...effectiveResume,
-            // Migração: currículos salvos antes do campo Objetivo ganham
-            // o campo vazio e a seção no topo da ordem, sem perder nada.
-            content: {
-              ...EMPTY_RESUME.content,
-              ...(effectiveResume.content ?? {}),
-              objective:
-                typeof effectiveResume.content?.objective === 'string'
-                  ? effectiveResume.content.objective
-                  : '',
-              sectionOrder: (() => {
-                const order = Array.isArray(effectiveResume.content?.sectionOrder)
-                  ? [...effectiveResume.content.sectionOrder]
-                  : [...DEFAULT_SECTION_ORDER];
-                return order.includes('objective')
-                  ? order
-                  : ['objective', ...order];
-              })(),
-            },
-            template: getTemplateMeta(effectiveResume.template).id,
-            accent: getAccentPreset(effectiveResume.accent).id,
-          }
+          ? normalizeResumeDocument(effectiveResume)
           : EMPTY_RESUME;
-    const savedModel = parsed.aiSettings?.model as string | undefined;
-    const normalizedModel: GeminiModelId =
-      savedModel === 'gemini-4-argon'
-        ? 'gemini-4-carbon'
-        : savedModel === 'gemini-4-hydrogen' ||
-            savedModel === 'gemini-4-carbon' ||
-            savedModel === 'gemini-3.5-flash-lite'
-          ? savedModel
-          : 'gemini-4-hydrogen';
+    const normalizedModel = normalizeGeminiModel(parsed.aiSettings?.model);
     return {
       resume,
       analysis: parsed.analysis ?? null,

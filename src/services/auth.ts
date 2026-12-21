@@ -153,13 +153,28 @@ async function getJson<T>(path: string, token?: string): Promise<T> {
   return data;
 }
 
-/** true se o servidor de autenticação responde (qualquer status HTTP). */
+export type AuthMode = 'backend' | 'supabase';
+
+/**
+ * true quando rodando em host estático (ex.: GitHub Pages) sem URL de backend
+ * explícita configurada via VITE_API_BASE_URL.
+ */
+export function isStaticHost(): boolean {
+  if (API_BASE_URL) return false;
+  if (typeof window === 'undefined') return false;
+  return /\.github\.io$/i.test(window.location.hostname);
+}
+
+/** true se o servidor de autenticação responde em /api/health com { ok: true }. */
 export async function probeAuthBackend(): Promise<boolean> {
+  if (isStaticHost()) return false;
   try {
-    await fetch(apiUrl('/api/auth/me'), {
+    const res = await fetch(apiUrl('/api/health'), {
       signal: AbortSignal.timeout(2500),
     });
-    return true;
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return Boolean(data?.ok);
   } catch {
     return false;
   }

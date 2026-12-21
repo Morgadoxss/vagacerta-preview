@@ -21,7 +21,7 @@ import {
   clientTestGeminiKey,
 } from './clientEngine';
 import { withTimeout } from '@shared/withTimeout';
-import { apiUrl, getStoredToken } from './auth';
+import { apiUrl, getStoredToken, isStaticHost } from './auth';
 
 /**
  * O /api/health é consultado uma única vez por carregamento da página.
@@ -44,16 +44,20 @@ let healthPromise: Promise<HealthPayload | null> | null = null;
 
 function fetchHealth(): Promise<HealthPayload | null> {
   if (!healthPromise) {
-    healthPromise = fetch(apiUrl('/api/health'), {
-      method: 'GET',
-      signal: AbortSignal.timeout(1800),
-    })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const data = (await res.json().catch(() => null)) as HealthPayload | null;
-        return data && typeof data === 'object' ? data : null;
+    if (isStaticHost()) {
+      healthPromise = Promise.resolve(null);
+    } else {
+      healthPromise = fetch(apiUrl('/api/health'), {
+        method: 'GET',
+        signal: AbortSignal.timeout(1800),
       })
-      .catch(() => null);
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = (await res.json().catch(() => null)) as HealthPayload | null;
+          return data && typeof data === 'object' ? data : null;
+        })
+        .catch(() => null);
+    }
   }
   return healthPromise;
 }

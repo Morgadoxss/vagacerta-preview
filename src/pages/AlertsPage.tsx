@@ -17,6 +17,8 @@ interface AlertsPageProps {
   alerts: JobAlert[];
   /** Chave por conta (`user:<id>` ou `local`) — a auto-verificação fica só nela. */
   storageKey: string;
+  /** true quando hospedado estaticamente (GitHub Pages + Supabase sem SMTP). */
+  cloudOnly?: boolean;
   onCreateAlert: (payload: {
     query: string;
     location: string;
@@ -35,6 +37,7 @@ const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export function AlertsPage({
   alerts,
   storageKey,
+  cloudOnly = false,
   onCreateAlert,
   onToggleAlert,
   onDeleteAlert,
@@ -175,7 +178,18 @@ export function AlertsPage({
             </span>
           </p>
         )}
-        {emailStatus === 'missing' && (
+        {emailStatus === 'missing' && cloudOnly && (
+          <p className="flex items-start gap-2">
+            <MailWarning className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <strong>Alertas salvos na sua conta na nuvem.</strong> Eles já
+              funcionam no site (as vagas correspondentes aparecem na aba Vagas
+              com o selo “Alerta”). O disparo automático por e-mail requer um
+              servidor com SendGrid/SMTP ativo.
+            </span>
+          </p>
+        )}
+        {emailStatus === 'missing' && !cloudOnly && (
           <div className="space-y-2">
             <p className="flex items-start gap-2">
               <MailWarning className="mt-0.5 h-4 w-4 shrink-0" />

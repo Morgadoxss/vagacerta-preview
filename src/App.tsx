@@ -32,22 +32,20 @@ import {
 } from './components/ui/AppSidebar';
 import { GlobalSearch } from './components/ui/GlobalSearch';
 import { OnboardingTour } from './components/ui/OnboardingTour';
-import { normalizeExperiences } from '@shared/experienceUtils';
 import type { ServerSaveStatus } from '@shared/saveStatus';
-import {
-  isLegacySampleResume,
-  isSampleResume,
-  migrateLegacySampleResume,
-  withoutSampleApplications,
-} from '@shared/sampleUtils';
-import { EMPTY_RESUME } from './data/samples';
+import { isSampleResume } from '@shared/sampleUtils';
 import { ToastContainer, ToastItem } from './components/ui/ToastContainer';
 import {
   buildSearchItems,
   hasSeenTour,
   markTourSeen,
 } from './utils/onboarding';
-import { AppTab, useAppState } from './hooks/useAppState';
+import {
+  AppTab,
+  buildCloudPayload,
+  mergeCloudPayloadIntoState,
+  useAppState,
+} from './hooks/useAppState';
 import { useAuth } from './hooks/useAuth';
 import { AdaptPage } from './pages/AdaptPage';
 import { AdminPage } from './pages/AdminPage';
@@ -61,6 +59,7 @@ import { LegalModal, type LegalDocId } from './components/ui/LegalModal';
 import { ResumePage } from './pages/ResumePage';
 import { checkApiHealth, fetchExternalJobDetails } from './services/api';
 import { fetchServerUserData, saveServerUserData } from './services/auth';
+import { loadCloudUserData, saveCloudUserData } from './services/supabase';
 import {
   checkMyAlerts,
   createAlert,
@@ -186,129 +185,84 @@ export function App() {
       });
   }, []);
 
-  // Sincronização com o servidor quando há conta logada: ao entrar,
-  // baixa os dados da conta (se houver) ou envia os dados locais desta
-  // conta; depois, salva as mudanças com debounce. A chave da API do
-  // Gemini nunca vai para o servidor (fica só no navegador).
+  // Sincronização com a nuvem (Supabase RLS no GitHub Pages) ou com o
+  // servidor Express local quando há conta logada. A chave pessoal do
+  // Gemini nunca sai do navegador (é removida por buildCloudPayload).
   const serverSyncedRef = useRef(false);
   useEffect(() => {
     if (auth.status !== 'logged-in' || !auth.user || !auth.token) return;
+    const activeUserId = auth.user.id;
+    const activeToken = auth.token;
+    const isSupabaseCloud = auth.authMode === 'supabase';
     serverSyncedRef.current = false;
     let cancelled = false;
     (async () => {
       try {
-        const serverData = await fetchServerUserData(auth.token as string);
+        if (isSupabaseCloud) {
+          const cloudData = await loadCloudUserData(activeUserId);
+          if (cancelled) return;
+          if (!cloudData) {
+            await saveCloudUserData(
+              activeUserId,
+              buildCloudPayload(latestStateRef.current),
+            );
+          } else {
+            const { nextState, shouldUploadLocal } = mergeCloudPayloadIntoState(
+              cloudData,
+              latestStateRef.current,
+            );
+            if (shouldUploadLocal) {
+              await saveCloudUserData(
+                activeUserId,
+                buildCloudPayload(latestStateRef.current),
+              );
+            } else {
+              replaceState(nextState);
+            }
+          }
+          return;
+        }
+
+        const serverData = await fetchServerUserData(activeToken);
         if (cancelled) return;
-        // O currículo de exemplo guardado no servidor NÃO
-        // é dado do usuário: trata como vazio e o substitui pelo que está
-        // no navegador (já sem exemplo) — assim ele some da conta.
-        // O exemplo LEGADO (identidade antiga, guardado antes de
-        // 2026-12-10) é neutralizado na carga: vira o exemplo genérico
-        // atual e, se o navegador não tem currículo de verdade, é
-        // carregado assim (com o conteúdo de demonstração) em vez de
-        // sumir — o nome antigo nunca aparece.
-        const serverResumeRaw = serverData.resume as never;
-        const serverLegacyMigrated =
-          serverResumeRaw && isLegacySampleResume(serverResumeRaw)
-            ? migrateLegacySampleResume(serverResumeRaw)
-            : null;
-        const serverResumeIsSample = isSampleResume(
-          (serverLegacyMigrated ?? serverResumeRaw) as never,
+        const { nextState, shouldUploadLocal } = mergeCloudPayloadIntoState(
+          {
+            resume: serverData.resume,
+            adaptedResumes: serverData.adaptedResumes,
+            coverLetters: serverData.coverLetters,
+            applications: serverData.applications,
+          },
+          latestStateRef.current,
         );
-        const serverResume = (serverLegacyMigrated ?? serverResumeRaw) as {
-          contact?: { fullName?: string };
-          content?: { summary?: string; experiences?: unknown[] };
-        };
-        const serverHasContent =
-          !serverResumeIsSample &&
-          Boolean(
-            serverResume?.contact?.fullName ||
-              serverResume?.content?.summary ||
-              (Array.isArray(serverResume?.content?.experiences) &&
-                serverResume.content.experiences.length > 0),
-          );
-        // Conteúdo real no navegador: quando o servidor só tem o
-        // exemplo legado e o navegador tem o currículo de verdade, o
-        // de verdade vence — o exemplo nunca apaga o dado da pessoa.
-        const localHasContent =
-          !isSampleResume(state.resume) &&
-          Boolean(
-            state.resume.contact.fullName ||
-              state.resume.content.summary ||
-              state.resume.content.experiences.length > 0,
-          );
-        if (serverHasContent || (serverLegacyMigrated && !localHasContent)) {
-          // Dados antigos guardados com empresas juntadas num item só
-          // são repartidos ao carregar — o usuário não precisa
-          // reimportar o PDF; o salvamento com debounce persiste a
-          // versão separada no servidor.
-          const loadedResume = {
-            ...(serverLegacyMigrated ?? serverResumeRaw),
-            content: {
-              ...((serverResume.content ?? {}) as Record<string, unknown>),
-              experiences: normalizeExperiences(
-                ((serverResume.content ?? {}) as Record<string, unknown>)
-                  .experiences as never[] ?? [],
-              ),
-            },
-          } as never;
-          const loadedAdapted = (
-            (serverData.adaptedResumes as never[]) ?? []
-          ).map((adapted) => {
-            const raw = adapted as unknown as Record<string, unknown>;
-            const tailored = (raw.tailoredContent ?? {}) as Record<
-              string,
-              unknown
-            >;
-            return {
-              ...raw,
-              tailoredContent: {
-                ...tailored,
-                experiences: normalizeExperiences(
-                  (tailored.experiences as never[] | undefined) ?? [],
-                ),
-              },
-            };
-          }) as never;
-          replaceState({
-            resume: loadedResume,
-            analysis: null,
-            adaptedResumes: loadedAdapted,
-            coverLetters: serverData.coverLetters as never,
-            applications: withoutSampleApplications(
-              serverData.applications as never,
-            ) as never,
-            savedJobs: state.savedJobs,
-            alerts: state.alerts,
-            aiSettings: state.aiSettings,
+        if (shouldUploadLocal) {
+          const payload = buildCloudPayload(latestStateRef.current);
+          await saveServerUserData(activeToken, {
+            resume: payload.resume,
+            adaptedResumes: payload.adaptedResumes,
+            coverLetters: payload.coverLetters,
+            applications: payload.applications,
           });
         } else {
-          await saveServerUserData(auth.token as string, {
-            resume: isSampleResume(state.resume) ? EMPTY_RESUME : state.resume,
-            adaptedResumes: state.adaptedResumes,
-            coverLetters: state.coverLetters,
-            applications: withoutSampleApplications(state.applications),
-          });
+          replaceState(nextState);
         }
-        // Vagas salvas e alertas: o servidor manda quando tem; se o
-        // servidor está vazio e o navegador tem, sobe o que está local.
+        // Vagas salvas e alertas: no modo Express o servidor mantém tabelas próprias.
         try {
           const [serverSaved, serverAlerts] = await Promise.all([
-            fetchSavedJobs(auth.token as string),
-            fetchAlerts(auth.token as string),
+            fetchSavedJobs(activeToken),
+            fetchAlerts(activeToken),
           ]);
           if (serverSaved.savedJobs.length > 0) {
             setSavedJobs(serverSaved.savedJobs);
           } else {
-            for (const s of state.savedJobs) {
-              await saveJobServer(auth.token as string, s.job).catch(() => {});
+            for (const s of latestStateRef.current.savedJobs) {
+              await saveJobServer(activeToken, s.job).catch(() => {});
             }
           }
           if (serverAlerts.alerts.length > 0) {
             setAlerts(serverAlerts.alerts);
           } else {
-            for (const a of state.alerts) {
-              await createAlert(auth.token as string, {
+            for (const a of latestStateRef.current.alerts) {
+              await createAlert(activeToken, {
                 query: a.query,
                 location: a.location,
                 minSalary: a.minSalary,
@@ -319,7 +273,7 @@ export function App() {
           // sem servidor: segue só com os dados locais da conta
         }
       } catch {
-        // sem servidor de dados: segue só com os dados locais da conta
+        // falha de rede na sincronização inicial: segue com os dados locais da conta
       } finally {
         if (!cancelled) serverSyncedRef.current = true;
       }
@@ -328,26 +282,35 @@ export function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.status, auth.user?.id]);
+  }, [auth.status, auth.user?.id, auth.authMode]);
 
   useEffect(() => {
-    if (auth.status !== 'logged-in' || !auth.token || !serverSyncedRef.current) {
+    if (
+      auth.status !== 'logged-in' ||
+      !auth.user ||
+      !auth.token ||
+      !serverSyncedRef.current
+    ) {
       return;
     }
-    // A edição já está no estado (e no navegador); o envio ao servidor
+    const activeUserId = auth.user.id;
+    const activeToken = auth.token;
+    const isSupabaseCloud = auth.authMode === 'supabase';
+    // A edição já está no estado (e no navegador); o envio à nuvem/servidor
     // é debounced. O status fica visível perto do editor do currículo.
     setServerSave((prev) => ({ state: 'saving', at: prev.at }));
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      // O currículo de exemplo (e suas candidaturas de exemplo) nunca vão
-      // para o servidor como dado do usuário — testar com o exemplo não
-      // suja a conta; importar o PDF de verdade salva normalmente.
-      void saveServerUserData(auth.token as string, {
-        resume: isSampleResume(state.resume) ? EMPTY_RESUME : state.resume,
-        adaptedResumes: state.adaptedResumes,
-        coverLetters: state.coverLetters,
-        applications: withoutSampleApplications(state.applications),
-      })
+      const payload = buildCloudPayload(state);
+      const savePromise = isSupabaseCloud
+        ? saveCloudUserData(activeUserId, payload)
+        : saveServerUserData(activeToken, {
+            resume: payload.resume,
+            adaptedResumes: payload.adaptedResumes,
+            coverLetters: payload.coverLetters,
+            applications: payload.applications,
+          });
+      void savePromise
         .then(() => {
           setServerSave({ state: 'saved', at: new Date().toISOString() });
         })
@@ -360,23 +323,19 @@ export function App() {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [state, auth.status, auth.token]);
+  }, [state, auth.status, auth.user, auth.token, auth.authMode]);
 
   // "Aplicar" do editor manual: salva AGORA, sem esperar o debounce de
   // 1,5 s. Cancela o timer pendente (para não salvar duas vezes),
-  // descarrega o salvamento local e envia o estado atual ao servidor.
-  // O salvamento automático continua como rede de segurança; o botão é
-  // um acréscimo, não um substituto. O currículo de exemplo continua
-  // sem ir para o servidor (mesmo guarda do salvamento automático).
+  // descarrega o salvamento local e envia o estado atual ao servidor/nuvem.
   const saveNow = useCallback(() => {
     flushLocalSave();
     if (
       auth.status !== 'logged-in' ||
+      !auth.user ||
       !auth.token ||
       !serverSyncedRef.current
     ) {
-      // Sem login (ou sincronização inicial ainda em andamento): só o
-      // salvamento local, confirmado na hora.
       setServerSave({ state: 'saved', at: new Date().toISOString() });
       return;
     }
@@ -385,20 +344,25 @@ export function App() {
       saveTimerRef.current = null;
     }
     const snap = latestStateRef.current;
+    const payload = buildCloudPayload(snap);
+    const savePromise =
+      auth.authMode === 'supabase'
+        ? saveCloudUserData(auth.user.id, payload)
+        : saveServerUserData(auth.token, {
+            resume: payload.resume,
+            adaptedResumes: payload.adaptedResumes,
+            coverLetters: payload.coverLetters,
+            applications: payload.applications,
+          });
     setServerSave((prev) => ({ state: 'saving', at: prev.at }));
-    void saveServerUserData(auth.token as string, {
-      resume: isSampleResume(snap.resume) ? EMPTY_RESUME : snap.resume,
-      adaptedResumes: snap.adaptedResumes,
-      coverLetters: snap.coverLetters,
-      applications: withoutSampleApplications(snap.applications),
-    })
+    void savePromise
       .then(() => {
         setServerSave({ state: 'saved', at: new Date().toISOString() });
       })
       .catch(() => {
         setServerSave((prev) => ({ state: 'error', at: prev.at }));
       });
-  }, [auth.status, auth.token, flushLocalSave]);
+  }, [auth.status, auth.user, auth.token, auth.authMode, flushLocalSave]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -558,7 +522,7 @@ export function App() {
         'success',
         already ? 'Vaga removida das salvas.' : 'Vaga salva! Veja na aba Salvas.',
       );
-      if (!auth.token) return; // modo local: fica só no navegador
+      if (auth.authMode !== 'backend' || !auth.token) return;
       try {
         if (already) {
           await removeSavedJobServer(auth.token, job.id);
@@ -572,15 +536,15 @@ export function App() {
         );
       }
     },
-    [state.savedJobs, auth.token, toggleSavedJob, notify],
+    [state.savedJobs, auth.authMode, auth.token, toggleSavedJob, notify],
   );
 
   const handleCreateAlert = useCallback(
     async (payload: { query: string; location: string; minSalary: number }) => {
-      if (!auth.token) {
-        // Modo local: alerta só neste navegador (sem envio de e-mail).
+      if (auth.authMode !== 'backend' || !auth.token) {
+        // Modo local ou nuvem Supabase: salvo no estado (e sincronizado em payload no Supabase).
         upsertAlert({
-          id: `alr-local-${Date.now().toString(36)}`,
+          id: `alr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           ...payload,
           active: true,
           createdAt: new Date().toISOString(),
@@ -591,14 +555,14 @@ export function App() {
       const { alert } = await createAlert(auth.token, payload);
       upsertAlert(alert);
     },
-    [auth.token, upsertAlert],
+    [auth.authMode, auth.token, upsertAlert],
   );
 
   const handleToggleAlert = useCallback(
     async (alert: JobAlert) => {
-      const next = { ...alert, active: !alert.active };
+      const next = { ...alert, active: !alert.active, updatedAt: new Date().toISOString() };
       upsertAlert(next);
-      if (!auth.token) return;
+      if (auth.authMode !== 'backend' || !auth.token) return;
       try {
         const { alert: saved } = await updateAlert(auth.token, alert.id, {
           active: next.active,
@@ -609,29 +573,33 @@ export function App() {
         notify('error', 'Não foi possível atualizar o alerta no servidor.');
       }
     },
-    [auth.token, upsertAlert, notify],
+    [auth.authMode, auth.token, upsertAlert, notify],
   );
 
   const handleDeleteAlert = useCallback(
     async (id: string) => {
       removeAlert(id);
-      if (!auth.token) return;
+      if (auth.authMode !== 'backend' || !auth.token) return;
       try {
         await deleteAlert(auth.token, id);
       } catch {
         notify('error', 'Não foi possível excluir o alerta no servidor.');
       }
     },
-    [auth.token, removeAlert, notify],
+    [auth.authMode, auth.token, removeAlert, notify],
   );
 
   const handleCheckAlerts = useCallback(async (): Promise<string> => {
-    if (!auth.token) {
-      throw new Error('Entre com uma conta para verificar alertas por e-mail.');
+    if (auth.authMode !== 'backend' || !auth.token) {
+      throw new Error(
+        auth.status === 'logged-in'
+          ? 'Seus alertas estão salvos na sua conta na nuvem. O disparo automático por e-mail requer o servidor com SendGrid/SMTP ativo.'
+          : 'Entre com uma conta para sincronizar seus alertas.',
+      );
     }
     const result = await checkMyAlerts(auth.token);
     return result.message;
-  }, [auth.token]);
+  }, [auth.authMode, auth.status, auth.token]);
 
   const handleExportBackup = () => {
     const json = exportBackupJson();
@@ -772,14 +740,20 @@ export function App() {
     );
   }
 
-  // Sem sessão: só a tela de login (o resto do site fica bloqueado).
-  if (auth.status === 'logged-out') {
+  // Sem sessão (ou redefinindo senha via link do Supabase): mostra a tela de login.
+  if (auth.status === 'logged-out' || auth.passwordRecovery) {
     return (
       <LoginPage
         backendAvailable={auth.backendAvailable}
+        authMode={auth.authMode}
+        passwordRecovery={auth.passwordRecovery}
+        onPasswordRecoveryDone={() => {
+          auth.clearPasswordRecovery();
+          notify('success', 'Senha atualizada com sucesso!');
+        }}
         googleError={auth.googleError}
         googleConfigured={googleConfigured}
-        onAuthenticated={(user, token) => auth.signIn(user, token)}
+        onAuthenticated={(user, token, mode) => auth.signIn(user, token, mode)}
         onEnterLocalMode={auth.enterLocalMode}
       />
     );
@@ -951,6 +925,7 @@ export function App() {
           <AlertsPage
             alerts={state.alerts}
             storageKey={storageKey}
+            cloudOnly={auth.authMode === 'supabase'}
             onCreateAlert={handleCreateAlert}
             onToggleAlert={handleToggleAlert}
             onDeleteAlert={handleDeleteAlert}
@@ -1047,7 +1022,9 @@ export function App() {
             </a>{' '}
             ·{' '}
             {auth.status === 'logged-in' && auth.user
-              ? `Conta: ${auth.user.email} · seus dados ficam separados por conta.`
+              ? auth.authMode === 'supabase'
+                ? `Conta: ${auth.user.email} · dados sincronizados na nuvem (isolados por conta).`
+                : `Conta: ${auth.user.email} · seus dados ficam separados por conta.`
               : 'Modo local: seus dados ficam salvos localmente no navegador.'}
           </p>
           <div className="flex flex-wrap items-center gap-4">

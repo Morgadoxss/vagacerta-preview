@@ -34,8 +34,55 @@
  * Sem Supabase configurado no servidor, estas funções lançam ApiError
  * e o login usa o caminho do app (código via SendGrid/SMTP).
  */
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { ApiError, apiUrl, fetchWithTimeout } from './auth';
+import { createClient, type AuthChangeEvent, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { ApiError, apiUrl, fetchWithTimeout, type AuthUserClient } from './auth';
+
+const viteEnv =
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
+
+/**
+ * Configuração pública do projeto Supabase usada quando o app roda em modo
+ * estático (GitHub Pages) ou quando o backend Express local não está ativo.
+ * A chave publishable é pública por desenho do Supabase; a tabela
+ * `public.vagacerta_user_data` é protegida por RLS (`auth.uid() = user_id`)
+ * com acesso `anon` revogado. Nenhuma service_role/secret key entra aqui.
+ */
+export const CLOUD_SUPABASE_URL =
+  viteEnv.VITE_SUPABASE_URL?.trim() || 'https://igyzounaknumtjqaxhjj.supabase.co';
+export const CLOUD_SUPABASE_PUBLISHABLE_KEY =
+  viteEnv.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+  'sb_publishable_qgJFyQ2JhUTzqp_tbLfuEQ_L8IlF6ax';
+
+export const CLOUD_USER_DATA_TABLE = 'vagacerta_user_data';
+
+let cloudClient: SupabaseClient | null = null;
+
+function getCloudSupabaseClient(): SupabaseClient {
+  if (!cloudClient) {
+    cloudClient = createClient(CLOUD_SUPABASE_URL, CLOUD_SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    });
+  }
+  return cloudClient;
+}
+
+function getEmailRedirectUrl(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function mapSupabaseSessionUser(session: Session): AuthUserClient {
+  return {
+    id: session.user.id,
+    email: session.user.email ?? '',
+    // Autorização admin nunca é concedida no cliente estático.
+    isAdmin: false,
+  };
+}
 
 interface SupabaseConfig {
   configured: boolean;
@@ -86,27 +133,52 @@ async function getSupabaseClient(): Promise<SupabaseClient> {
  */
 export function translateSupabaseError(err: unknown): ApiError {
   const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/invalid login credentials|invalid credentials/i.test(msg)) {
+    return new ApiError('E-mail ou senha incorretos.');
+  }
+  if (/user already registered|already exists|email already/i.test(msg)) {
+    return new ApiError(
+      'Este e-mail já tem conta. Tente entrar ou recuperar a senha.',
+    );
+  }
+  if (/password should be at least|weak password|password.*characters/i.test(msg)) {
+    return new ApiError('A senha deve ter pelo menos 8 caracteres.');
+  }
+  if (/new password should be different/i.test(msg)) {
+    return new ApiError('A nova senha precisa ser diferente da atual.');
+  }
+  if (/unable to validate email|invalid email/i.test(msg)) {
+    return new ApiError('Informe um endereço de e-mail válido.');
+  }
+  if (/signup is disabled|signups not allowed/i.test(msg)) {
+    return new ApiError('O cadastro de novas contas está desativado no momento.');
+  }
   if (/rate limit|too many requests|429/i.test(msg)) {
     return new ApiError(
-      'Você já pediu vários códigos. Aguarde alguns minutos e tente novamente.',
+      'Você fez várias tentativas seguidas. Aguarde alguns minutos e tente novamente.',
     );
   }
   if (/expired|expirado/i.test(msg)) {
-    return new ApiError('Código expirado. Peça um novo código.');
+    return new ApiError('Código ou link expirado. Solicite um novo.');
   }
   if (/invalid|incorrect|token/i.test(msg)) {
     return new ApiError('Código incorreto ou expirado.');
   }
   if (/email.*not.*confirm|not confirmed/i.test(msg)) {
     return new ApiError(
-      'Confirme seu e-mail antes de entrar. Verifique a caixa de entrada.',
+      'Confirme seu e-mail antes de entrar. Verifique a caixa de entrada (e o spam).',
     );
   }
   if (/user not found|not found/i.test(msg)) {
     return new ApiError('Não há conta com esse e-mail. Crie sua conta.');
   }
+  if (/failed to fetch|network|timeout/i.test(msg)) {
+    return new ApiError(
+      'Não foi possível conectar ao serviço de autenticação. Verifique sua internet e tente novamente.',
+    );
+  }
   return new ApiError(
-    'Não foi possível enviar o código. Verifique a conexão e tente novamente.',
+    'Não foi possível concluir a autenticação. Verifique os dados e tente novamente.',
   );
 }
 
@@ -194,4 +266,232 @@ export async function supabaseVerifyCode(
 export async function supabaseSignOut(): Promise<void> {
   if (!client) return;
   await client.auth.signOut().catch(() => undefined);
+}
+
+// ===========================================================================
+// Modo estático / nuvem direta via Supabase Auth + Postgres RLS
+// (usado no GitHub Pages ou quando o backend Express local não responde)
+// ===========================================================================
+
+export interface CloudAuthSession {
+  user: AuthUserClient;
+  token: string;
+}
+
+export interface CloudSignUpResult {
+  user: AuthUserClient | null;
+  token: string | null;
+  needsEmailConfirmation: boolean;
+  alreadyExistsHint: boolean;
+  message: string;
+}
+
+export async function cloudGetSession(): Promise<CloudAuthSession | null> {
+  const sb = getCloudSupabaseClient();
+  const { data, error } = await sb.auth.getSession();
+  if (error || !data.session) return null;
+  return {
+    user: mapSupabaseSessionUser(data.session),
+    token: data.session.access_token,
+  };
+}
+
+export function cloudOnAuthStateChange(
+  callback: (event: AuthChangeEvent, session: CloudAuthSession | null) => void,
+): () => void {
+  const sb = getCloudSupabaseClient();
+  const { data } = sb.auth.onAuthStateChange((event, session) => {
+    callback(
+      event,
+      session
+        ? { user: mapSupabaseSessionUser(session), token: session.access_token }
+        : null,
+    );
+  });
+  return () => data.subscription.unsubscribe();
+}
+
+export async function cloudSignInWithPassword(
+  email: string,
+  password: string,
+): Promise<CloudAuthSession> {
+  const sb = getCloudSupabaseClient();
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw translateSupabaseError(error);
+  if (!data.session) {
+    throw new ApiError(
+      'Confirme seu e-mail antes de entrar. Verifique a caixa de entrada (e o spam).',
+    );
+  }
+  return {
+    user: mapSupabaseSessionUser(data.session),
+    token: data.session.access_token,
+  };
+}
+
+export async function cloudSignUp(
+  email: string,
+  password: string,
+): Promise<CloudSignUpResult> {
+  const cleanEmail = email.trim();
+  const sb = getCloudSupabaseClient();
+  const { data, error } = await sb.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: {
+      emailRedirectTo: getEmailRedirectUrl(),
+    },
+  });
+  if (error) throw translateSupabaseError(error);
+
+  if (data.session) {
+    return {
+      user: mapSupabaseSessionUser(data.session),
+      token: data.session.access_token,
+      needsEmailConfirmation: false,
+      alreadyExistsHint: false,
+      message: 'Conta criada e conectada com sucesso!',
+    };
+  }
+
+  const identities = data.user?.identities;
+  if (Array.isArray(identities) && identities.length === 0) {
+    return {
+      user: null,
+      token: null,
+      needsEmailConfirmation: true,
+      alreadyExistsHint: true,
+      message:
+        'Se esse e-mail ainda não estiver cadastrado, enviamos um link de confirmação. Se já tiver conta, tente entrar ou recuperar a senha.',
+    };
+  }
+
+  return {
+    user: null,
+    token: null,
+    needsEmailConfirmation: true,
+    alreadyExistsHint: false,
+    message: `Conta criada! Enviamos um link de confirmação para ${cleanEmail}. Abra seu e-mail (confira também o spam) e clique no link antes de entrar.`,
+  };
+}
+
+export async function cloudRequestPasswordReset(
+  email: string,
+): Promise<{ message: string }> {
+  const cleanEmail = email.trim();
+  const sb = getCloudSupabaseClient();
+  const { error } = await sb.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: getEmailRedirectUrl(),
+  });
+  if (error) throw translateSupabaseError(error);
+  return {
+    message: `Se houver uma conta para ${cleanEmail}, enviamos um link de redefinição para o seu e-mail. Confira a caixa de entrada (e o spam).`,
+  };
+}
+
+export async function cloudUpdatePassword(newPassword: string): Promise<void> {
+  const sb = getCloudSupabaseClient();
+  const { error } = await sb.auth.updateUser({ password: newPassword });
+  if (error) throw translateSupabaseError(error);
+}
+
+export async function cloudSignOut(): Promise<void> {
+  const sb = getCloudSupabaseClient();
+  await sb.auth.signOut().catch(() => undefined);
+}
+
+export interface CloudUserDataPayload {
+  resume: Record<string, unknown>;
+  adaptedResumes: unknown[];
+  coverLetters: unknown[];
+  applications: unknown[];
+  savedJobs?: unknown[];
+  alerts?: unknown[];
+  aiSettings?: {
+    model?: string;
+    apiKey?: '';
+  };
+}
+
+/**
+ * Remove qualquer chave secreta do Gemini antes de enviar o estado à nuvem.
+ * A chave pessoal fica exclusivamente no localStorage do navegador.
+ */
+export function stripSecretsFromCloudPayload(
+  payload: CloudUserDataPayload,
+): CloudUserDataPayload {
+  const clean: CloudUserDataPayload = {
+    resume: payload.resume ?? {},
+    adaptedResumes: Array.isArray(payload.adaptedResumes) ? payload.adaptedResumes : [],
+    coverLetters: Array.isArray(payload.coverLetters) ? payload.coverLetters : [],
+    applications: Array.isArray(payload.applications) ? payload.applications : [],
+    ...(Array.isArray(payload.savedJobs) ? { savedJobs: payload.savedJobs } : {}),
+    ...(Array.isArray(payload.alerts) ? { alerts: payload.alerts } : {}),
+  };
+  if (payload.aiSettings?.model) {
+    clean.aiSettings = { model: payload.aiSettings.model, apiKey: '' };
+  }
+  return clean;
+}
+
+function translateSupabaseDataError(err: unknown): ApiError {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/jwt|session|auth|401/i.test(msg)) {
+    return new ApiError(
+      'Sua sessão expirou. Entre novamente para sincronizar seus dados na nuvem.',
+    );
+  }
+  return new ApiError(
+    'Não foi possível sincronizar seus dados na nuvem agora. Eles continuam salvos neste navegador.',
+  );
+}
+
+export async function loadCloudUserData(
+  userId: string,
+): Promise<CloudUserDataPayload | null> {
+  const sb = getCloudSupabaseClient();
+  const { data, error } = await sb
+    .from(CLOUD_USER_DATA_TABLE)
+    .select('payload')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw translateSupabaseDataError(error);
+  const raw = data?.payload;
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<CloudUserDataPayload>;
+  return {
+    resume: obj.resume && typeof obj.resume === 'object' ? obj.resume : {},
+    adaptedResumes: Array.isArray(obj.adaptedResumes) ? obj.adaptedResumes : [],
+    coverLetters: Array.isArray(obj.coverLetters) ? obj.coverLetters : [],
+    applications: Array.isArray(obj.applications) ? obj.applications : [],
+    savedJobs: Array.isArray(obj.savedJobs) ? obj.savedJobs : [],
+    alerts: Array.isArray(obj.alerts) ? obj.alerts : [],
+    ...(obj.aiSettings?.model
+      ? { aiSettings: { model: obj.aiSettings.model, apiKey: '' } }
+      : {}),
+  };
+}
+
+export async function saveCloudUserData(
+  userId: string,
+  payload: CloudUserDataPayload,
+): Promise<{ ok: boolean; updatedAt: string }> {
+  const sb = getCloudSupabaseClient();
+  const updatedAt = new Date().toISOString();
+  const cleanPayload = stripSecretsFromCloudPayload(payload);
+  const { error } = await sb
+    .from(CLOUD_USER_DATA_TABLE)
+    .upsert(
+      {
+        user_id: userId,
+        payload: cleanPayload,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'user_id' },
+    );
+  if (error) throw translateSupabaseDataError(error);
+  return { ok: true, updatedAt };
 }
