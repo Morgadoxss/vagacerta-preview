@@ -48,6 +48,18 @@ check(
   await rejects(assertSafePublicUrl('http://169.254.169.254/latest/meta-data/')),
 );
 check(
+  'assertSafePublicUrl rejeita http://[::1]/',
+  await rejects(assertSafePublicUrl('http://[::1]/')),
+);
+check(
+  'assertSafePublicUrl rejeita http://[::ffff:127.0.0.1]/',
+  await rejects(assertSafePublicUrl('http://[::ffff:127.0.0.1]/')),
+);
+check(
+  'assertSafePublicUrl rejeita http://[::ffff:169.254.169.254]/',
+  await rejects(assertSafePublicUrl('http://[::ffff:169.254.169.254]/')),
+);
+check(
   'assertSafePublicUrl rejeita http://localhost/',
   await rejects(assertSafePublicUrl('http://localhost:3001/api/health')),
 );
