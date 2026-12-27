@@ -1,6 +1,6 @@
 # VagaCerta — Currículos Sob Medida & Vagas Reais com IA
 
-> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://vagacerta-preview.onrender.com
+> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://morgadoxss.github.io/vagacerta-preview/ (backend opcional no Render)
 
 Aplicação web em português (PT-BR) para importar ou editar seu currículo base, buscar vagas reais abertas em portais externos, adaptar automaticamente seu currículo para cada vaga e acompanhar suas candidaturas.
 
@@ -24,7 +24,7 @@ O site ficará disponível em **http://localhost:5173** (e a API em `http://loca
 
 O **VagaCerta** funciona imediatamente sem chave externa usando o **Modo Local inteligente** (extração de palavras-chave PT/EN, análise ATS, adaptação estrutural e busca direta nos portais abertos).
 
-Para potencializar com o **Google Gemini** (`gemini-4-hydrogen`, `gemini-4-argon` ou `gemini-3.5-flash-lite`) e habilitar também pesquisa via Google Search no **Indeed Brasil** e **CIEE**:
+Para potencializar com o **Google Gemini** (`gemini-4-hydrogen`, `gemini-4-carbon` ou `gemini-3.5-flash-lite`) e habilitar também pesquisa via Google Search no **Indeed Brasil** e **CIEE**:
 
 - **Direto no site**: clique no botão **"Modo Local · IA"** no topo do site, cole sua `GEMINI_API_KEY` e clique em **Testar chave Gemini**.
 - **Ou via arquivo `.env`**: copie `.env.example` para `.env` na raiz do projeto e preencha `GEMINI_API_KEY=...`.

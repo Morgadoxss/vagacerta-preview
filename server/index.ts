@@ -109,6 +109,29 @@ app.use((_req, res, next) => {
 });
 app.use(express.json({ limit: '2mb' }));
 
+const FETCH_RATE_WINDOW_MS = 15 * 60 * 1000;
+const fetchRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkFetchRateLimit(req: Request, bucketName: string, maxRequests = 25): boolean {
+  const now = Date.now();
+  if (fetchRateBuckets.size > 500) {
+    for (const [k, b] of fetchRateBuckets.entries()) {
+      if (now > b.resetAt) fetchRateBuckets.delete(k);
+    }
+  }
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = fwd || req.socket.remoteAddress || 'unknown';
+  const key = `${bucketName}:${ip}`;
+  const bucket = fetchRateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    fetchRateBuckets.set(key, { count: 1, resetAt: now + FETCH_RATE_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= maxRequests) return false;
+  bucket.count += 1;
+  return true;
+}
+
 // Login com código por e-mail + dados por usuário + painel do dono.
 registerAuthRoutes(app);
 registerGoogleAuthRoutes(app);
@@ -334,6 +357,11 @@ app.post('/api/ai/test-key', requireAuth, async (req, res) => {
 });
 
 app.post('/api/fetch-job-url', async (req, res) => {
+  if (!checkFetchRateLimit(req, 'fetch-job-url', 25)) {
+    return res.status(429).json({
+      error: 'Muitas consultas de link em sequência. Aguarde alguns minutos e tente novamente.',
+    });
+  }
   const url = String(req.body?.url ?? '').trim();
   if (!url) {
     return res.status(400).json({ error: 'Informe o link da vaga.' });
@@ -543,6 +571,11 @@ app.post('/api/jobs/search', optionalAuth, async (req: AuthedRequest, res) => {
 });
 
 app.post('/api/jobs/details', async (req, res) => {
+  if (!checkFetchRateLimit(req, 'job-details', 25)) {
+    return res.status(429).json({
+      error: 'Muitas consultas de detalhes em sequência. Aguarde alguns minutos e tente novamente.',
+    });
+  }
   const source = String(req.body?.source ?? '');
   const externalId = String(req.body?.externalId ?? '');
   const url = String(req.body?.url ?? '').trim();
