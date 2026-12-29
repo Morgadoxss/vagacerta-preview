@@ -38,10 +38,14 @@ secret key nunca sai de lá.
 
 ## Passo 2 — Banco: migration + Vault
 
-1. **SQL Editor** do Supabase → cole o conteúdo de
+1. **SQL Editor** do Supabase → cole o conteúdo **inteiro** de
    `supabase/migrations/20261229160913_vagacerta_edge.sql` → **Run**.
-   Isso cria as 3 tabelas de apoio, a função de limites diários e o
-   agendamento diário (11:17 UTC = 08:17 em São Paulo).
+   Isso garante a tabela `vagacerta_user_data` (onde mora tudo de
+   cada usuário, num JSON por conta — não existem tabelas
+   `profiles`/`candidaturas`/`alertas`; se o erro citar uma dessas,
+   o SQL colado não é este arquivo), cria as 3 tabelas de apoio, a
+   função de limites diários e o agendamento diário (11:17 UTC =
+   08:17 em São Paulo).
 2. Ainda no SQL Editor, crie os dois segredos do Vault (os comandos
    estão comentados no fim da migration, com placeholders):
    - `vagacerta_project_url` = `https://SEU-PROJETO.supabase.co`

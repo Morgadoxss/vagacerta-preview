@@ -1,7 +1,17 @@
 -- =====================================================================
 -- VagaCerta — tabelas e agendamento das Edge Functions
 -- =====================================================================
+-- Schema real do VagaCerta (conferido no código em 29/12/2026):
+-- NÃO existem tabelas profiles/candidaturas/alertas. Tudo de cada
+-- usuário (currículo, adaptações, cartas, candidaturas, vagas
+-- salvas e alertas) mora num único JSON: payload de
+-- public.vagacerta_user_data, uma linha por usuário. Login é o
+-- Supabase Auth. Se o SQL Editor acusar uma tabela dessas como
+-- inexistente, o SQL colado não é este arquivo.
+--
 -- O que esta migration faz:
+--   0. Garante public.vagacerta_user_data (cria se não existir) com
+--      RLS: cada usuário só lê/escreve a própria linha.
 --   1. Cria 3 tabelas de apoio (uso de IA, antiduplicação de alertas
 --      e registro de execuções), todas com RLS ligada e SEM policy
 --      pública: só as Edge Functions (secret key) acessam. Usuário
@@ -24,6 +34,55 @@
 -- A migration é idempotente onde dá: rodar de novo não duplica
 -- tabelas nem o agendamento.
 -- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- 0) Dados de cada usuário: uma linha por conta, tudo num JSON.
+--    payload = { resume, adaptedResumes, coverLetters, applications,
+--                savedJobs, alerts, aiSettings: { model } }
+--    (a chave pessoal do Gemini NUNCA entra no payload — o frontend
+--    remove antes de gravar). O frontend lê/grava com upsert em
+--    user_id; as Edge Functions leem com a secret key.
+-- ---------------------------------------------------------------------
+create table if not exists public.vagacerta_user_data (
+  user_id uuid primary key,
+  payload jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+comment on table public.vagacerta_user_data is
+  'Dados de cada usuário do VagaCerta num único JSON (currículo, adaptações, cartas, candidaturas, vagas salvas, alertas). RLS: cada um só acessa a própria linha.';
+
+alter table public.vagacerta_user_data enable row level security;
+
+-- Visitante (anon) não acessa nada; usuário logado só a própria linha.
+revoke all on public.vagacerta_user_data from anon;
+grant select, insert, update, delete on public.vagacerta_user_data to authenticated;
+
+drop policy if exists vagacerta_user_data_select_own on public.vagacerta_user_data;
+create policy vagacerta_user_data_select_own
+  on public.vagacerta_user_data
+  for select to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists vagacerta_user_data_insert_own on public.vagacerta_user_data;
+create policy vagacerta_user_data_insert_own
+  on public.vagacerta_user_data
+  for insert to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists vagacerta_user_data_update_own on public.vagacerta_user_data;
+create policy vagacerta_user_data_update_own
+  on public.vagacerta_user_data
+  for update to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists vagacerta_user_data_delete_own on public.vagacerta_user_data;
+create policy vagacerta_user_data_delete_own
+  on public.vagacerta_user_data
+  for delete to authenticated
+  using (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------
 -- 1) Uso diário (limites anti-abuso da chave automática do Gemini e
@@ -258,4 +317,17 @@ select cron.schedule(
 --    seguinte:
 --      delete from public.vagacerta_alert_runs
 --       where scope = 'scheduled' and run_date = current_date;
+-- =====================================================================
+
+-- 5) Diagnóstico (só se algum erro citar tabela que não existe, ex.
+--    "relation public.candidaturas does not exist"): este arquivo
+--    não referencia nenhuma tabela além das vagacerta_* acima. Para
+--    achar um objeto antigo no banco que referencie algo assim:
+--      select schemaname, viewname from pg_views
+--       where definition ilike '%candidaturas%';
+--      select event_object_table, trigger_name
+--        from information_schema.triggers
+--       where trigger_schema = 'public';
+--      select table_name from information_schema.tables
+--       where table_schema = 'public' order by 1;
 -- =====================================================================
