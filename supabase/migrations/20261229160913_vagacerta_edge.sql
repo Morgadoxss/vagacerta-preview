@@ -50,6 +50,13 @@ create table if not exists public.vagacerta_user_data (
   updated_at timestamptz not null default now()
 );
 
+-- Se a tabela já existia (é o caso no projeto atual), garante as
+-- colunas que o código usa, sem tocar nos dados.
+alter table public.vagacerta_user_data
+  add column if not exists payload jsonb not null default '{}'::jsonb;
+alter table public.vagacerta_user_data
+  add column if not exists updated_at timestamptz not null default now();
+
 comment on table public.vagacerta_user_data is
   'Dados de cada usuário do VagaCerta num único JSON (currículo, adaptações, cartas, candidaturas, vagas salvas, alertas). RLS: cada um só acessa a própria linha.';
 
