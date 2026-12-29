@@ -11,13 +11,17 @@
  * fins privilegiados. O segredo do cron só dispara alertas — não é a
  * secret key do banco.
  *
- * Idempotência: a linha do dia em vagacerta_alert_runs (escopo
- * 'scheduled') é inserida antes de começar; se o cron disparar duas
- * vezes, a segunda sai sem enviar nada. Se uma execução morrer no
- * meio, a linha fica sem finished_at — para rodar de novo no mesmo
- * dia, apague essa linha no SQL Editor (ver supabase/README.md).
+ * Idempotência: a tabela de execuções não distingue escopo, então
+ * quem impede e-mail repetido se o cron disparar duas vezes é o
+ * antiduplicação por vaga (vagacerta_alert_notified) — a segunda
+ * execução não encontra vaga nova para avisar. Cada execução fica
+ * registrada em vagacerta_alert_runs.
  */
-import { runAlerts } from '../_shared/alerts.ts';
+import {
+  finishAlertRun,
+  runAlerts,
+  startAlertRun,
+} from '../_shared/alerts.ts';
 import { errorResponse, jsonResponse, preflightResponse } from '../_shared/cors.ts';
 import { envValue, serveFunction } from '../_shared/env.ts';
 import { isAlertEmailConfigured } from '../_shared/email.ts';
@@ -53,49 +57,21 @@ serveFunction(async (req) => {
   }
 
   const admin = adminClient();
-  const runDate = new Date().toISOString().slice(0, 10);
-  const { error: insertError } = await admin
-    .from('vagacerta_alert_runs')
-    .insert({ run_date: runDate, scope: 'scheduled' });
-  if (insertError) {
-    // Conflito de chave = já rodou (ou está rodando) hoje.
-    if (insertError.code === '23505') {
-      return jsonResponse(req, 200, {
-        checked: 0,
-        sent: 0,
-        matches: 0,
-        users: 0,
-        skippedReason: 'already-ran-today',
-      });
-    }
-    return errorResponse(
-      req,
-      500,
-      'Não foi possível registrar a execução dos alertas.',
-    );
-  }
+  const runId = await startAlertRun(admin);
 
   try {
     const stats = await runAlerts(admin);
-    await admin
-      .from('vagacerta_alert_runs')
-      .update({ finished_at: new Date().toISOString(), stats })
-      .eq('run_date', runDate)
-      .eq('scope', 'scheduled');
+    await finishAlertRun(admin, runId, stats);
     console.log(
       `[alertas] Execução agendada concluída: ${stats.checked} alerta(s), ${stats.sent} e-mail(s), ${stats.matches} vaga(s).`,
     );
     return jsonResponse(req, 200, stats);
   } catch (error) {
     const code = (error as { code?: string }).code;
-    await admin
-      .from('vagacerta_alert_runs')
-      .update({
-        finished_at: new Date().toISOString(),
-        stats: { error: code ?? 'ALERTS_FAILED' },
-      })
-      .eq('run_date', runDate)
-      .eq('scope', 'scheduled');
+    console.error(
+      `[alertas] Verificação agendada falhou: ${(error as Error)?.message ?? code ?? 'erro desconhecido'}`,
+    );
+    await finishAlertRun(admin, runId, null, code ?? 'ALERTS_FAILED');
     return errorResponse(req, 500, 'Falha na verificação agendada de alertas.');
   }
 });

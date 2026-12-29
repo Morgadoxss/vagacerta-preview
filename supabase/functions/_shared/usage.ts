@@ -67,11 +67,54 @@ const LIMITS: Record<
   },
 };
 
+/** Janela dos tetos: 1 dia (window_start da tabela é o início dela). */
+const WINDOW_SECONDS = 24 * 60 * 60;
+/** Identidade do teto de todo mundo (bucket = tipo de uso). */
+const GLOBAL_IDENTITY = 'global';
+
+interface ConsumeRow {
+  allowed?: boolean;
+  used_count?: number;
+  usage_limit?: number;
+  resets_at?: string;
+}
+
 /**
- * Reserva 1 uso do teto. Se o banco de uso estiver indisponível,
- * falha FECHADA para a chave do servidor (allowed=false): é melhor o
- * usuário cair para o Modo Local do que a chave do dono ficar sem
- * trava. Quem usa chave pessoal nem passa por aqui.
+ * Reserva 1 uso de um teto chamando a função do banco
+ * vagacerta_consume_usage(p_identity, p_bucket, p_window_seconds,
+ * p_limit) — assinatura da migration. Devolve null se o banco de
+ * uso estiver indisponível.
+ */
+async function consumeBucket(
+  admin: SupabaseClient,
+  identity: string,
+  kind: UsageKind,
+  limit: number,
+): Promise<ConsumeRow | null> {
+  const { data, error } = await admin.rpc('vagacerta_consume_usage', {
+    p_identity: identity,
+    p_bucket: kind,
+    p_window_seconds: WINDOW_SECONDS,
+    p_limit: limit,
+  });
+  if (error || !data) {
+    console.error(
+      `[usage] Falha ao registrar uso (${kind}, identidade ${identity === GLOBAL_IDENTITY ? 'global' : 'usuário'}): ${error?.message ?? 'sem resposta'}`,
+    );
+    return null;
+  }
+  return (Array.isArray(data) ? data[0] : data) as ConsumeRow;
+}
+
+/**
+ * Reserva 1 uso do teto do usuário e, quando houver, do teto global
+ * (duas identidades no mesmo bucket: o id do usuário e 'global').
+ * O teto do usuário é conferido primeiro: tentativa de conta já no
+ * limite não drena o teto de todo mundo. Se o banco de uso estiver
+ * indisponível, falha FECHADA para a chave do servidor
+ * (allowed=false): é melhor o usuário cair para o Modo Local do que
+ * a chave do dono ficar sem trava. Quem usa chave pessoal nem passa
+ * por aqui.
  */
 export async function consumeUsage(
   admin: SupabaseClient,
@@ -79,35 +122,31 @@ export async function consumeUsage(
   kind: UsageKind,
 ): Promise<UsageDecision> {
   const limits = LIMITS[kind];
-  const { data, error } = await admin.rpc('vagacerta_consume_usage', {
-    p_user_id: userId,
-    p_kind: kind,
-    p_user_limit: limits.perUser,
-    p_global_limit: limits.global,
-  });
-  if (error || !data) {
-    console.error(
-      `[usage] Falha ao registrar uso (${kind}): ${error?.message ?? 'sem resposta'}`,
-    );
+  const userRow = await consumeBucket(admin, userId, kind, limits.perUser);
+  if (!userRow) {
     return { allowed: false, blockedBy: 'global', userCalls: 0, globalCalls: 0 };
   }
-  const row = (Array.isArray(data) ? data[0] : data) as {
-    allowed?: boolean;
-    blocked_by?: string | null;
-    user_calls?: number;
-    global_calls?: number;
-  };
-  return {
-    allowed: Boolean(row?.allowed),
-    blockedBy:
-      row?.blocked_by === 'user'
-        ? 'user'
-        : row?.blocked_by === 'global'
-          ? 'global'
-          : undefined,
-    userCalls: Number(row?.user_calls ?? 0),
-    globalCalls: Number(row?.global_calls ?? 0),
-  };
+  const userCalls = Number(userRow.used_count ?? 0);
+  if (!userRow.allowed) {
+    return { allowed: false, blockedBy: 'user', userCalls, globalCalls: 0 };
+  }
+  if (limits.global === null) {
+    return { allowed: true, userCalls, globalCalls: 0 };
+  }
+  const globalRow = await consumeBucket(
+    admin,
+    GLOBAL_IDENTITY,
+    kind,
+    limits.global,
+  );
+  if (!globalRow) {
+    return { allowed: false, blockedBy: 'global', userCalls, globalCalls: 0 };
+  }
+  const globalCalls = Number(globalRow.used_count ?? 0);
+  if (!globalRow.allowed) {
+    return { allowed: false, blockedBy: 'global', userCalls, globalCalls };
+  }
+  return { allowed: true, userCalls, globalCalls };
 }
 
 /** Como consumeUsage, mas lança UsageLimitError quando bloqueado. */

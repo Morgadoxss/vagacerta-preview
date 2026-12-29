@@ -302,6 +302,9 @@ serveFunction(async (req) => {
         return errorResponse(req, 400, 'Ação de IA desconhecida.');
     }
   } catch (error) {
+    console.error(
+      `[ai] Falha na função: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+    );
     return aiErrorResponse(req, error);
   }
 });

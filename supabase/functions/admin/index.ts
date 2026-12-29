@@ -214,26 +214,39 @@ serveFunction(async (req) => {
 
       // Uso de IA de hoje e última execução de alertas (se as tabelas
       // da migration já existirem; sem elas, devolve zero).
-      const today = new Date().toISOString().slice(0, 10);
-      const { data: usageRows } = await admin
+      const todayStart = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+      const { data: usageRows, error: usageError } = await admin
         .from('vagacerta_ai_usage')
-        .select('server_key_calls, job_search_calls')
-        .eq('day', today);
-      const aiCallsToday = (usageRows ?? []).reduce(
-        (sum: number, r: { server_key_calls: number }) =>
-          sum + Number(r.server_key_calls ?? 0),
-        0,
-      );
-      const jobSearchesToday = (usageRows ?? []).reduce(
-        (sum: number, r: { job_search_calls: number }) =>
-          sum + Number(r.job_search_calls ?? 0),
-        0,
-      );
-      const { data: lastRunRows } = await admin
+        .select('identity, bucket, count')
+        .gte('window_start', todayStart);
+      if (usageError) {
+        console.error(`[admin] Falha ao ler uso de hoje: ${usageError.message}`);
+      }
+      const usage = (usageRows ?? []) as Array<{
+        identity: string;
+        bucket: string;
+        count: number;
+      }>;
+      // IA de hoje = contador global do bucket 'ai'; buscas = soma
+      // dos contadores por usuário do bucket 'job-search'.
+      const aiCallsToday = usage
+        .filter((r) => r.bucket === 'ai' && r.identity === 'global')
+        .reduce((sum, r) => sum + Number(r.count ?? 0), 0);
+      const jobSearchesToday = usage
+        .filter((r) => r.bucket === 'job-search' && r.identity !== 'global')
+        .reduce((sum, r) => sum + Number(r.count ?? 0), 0);
+      const { data: lastRunRows, error: lastRunError } = await admin
         .from('vagacerta_alert_runs')
-        .select('run_date, scope, started_at, finished_at, stats')
+        .select(
+          'id, started_at, finished_at, users_scanned, alerts_checked, emails_sent, jobs_found, errors',
+        )
         .order('started_at', { ascending: false })
         .limit(1);
+      if (lastRunError) {
+        console.error(
+          `[admin] Falha ao ler última execução de alertas: ${lastRunError.message}`,
+        );
+      }
       const lastRun = lastRunRows?.[0] ?? null;
 
       return jsonResponse(req, 200, {
@@ -245,18 +258,26 @@ serveFunction(async (req) => {
         jobSearchesToday,
         lastAlertRun: lastRun
           ? {
-              runDate: lastRun.run_date,
-              scope: lastRun.scope,
+              runDate: String(lastRun.started_at ?? '').slice(0, 10),
               startedAt: lastRun.started_at,
               finishedAt: lastRun.finished_at,
-              stats: lastRun.stats,
+              stats: {
+                users: lastRun.users_scanned,
+                checked: lastRun.alerts_checked,
+                sent: lastRun.emails_sent,
+                matches: lastRun.jobs_found,
+                errors: lastRun.errors,
+              },
             }
           : null,
       });
     }
 
     return errorResponse(req, 400, 'Ação do painel desconhecida.');
-  } catch {
+  } catch (error) {
+    console.error(
+      `[admin] Falha na função: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+    );
     return errorResponse(
       req,
       502,

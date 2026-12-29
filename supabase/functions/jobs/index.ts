@@ -226,6 +226,9 @@ serveFunction(async (req) => {
     if (error instanceof UsageLimitError) {
       return errorResponse(req, 429, error.message, error.code);
     }
+    console.error(
+      `[jobs] Falha na função: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+    );
     return errorResponse(
       req,
       502,

@@ -365,15 +365,15 @@ export async function runAlerts(
     // Vagas já avisadas para esta conta (todos os alertas de uma vez).
     const { data: notifiedRows, error: notifiedError } = await admin
       .from('vagacerta_alert_notified')
-      .select('alert_id, job_id')
+      .select('alert_id, job_key')
       .eq('user_id', user.userId);
     if (notifiedError) {
-      console.error('[alertas] Falha ao ler vagas já avisadas; usuário pulado.');
+      console.error(`[alertas] Falha ao ler vagas já avisadas; usuário pulado: ${notifiedError.message}`);
       continue;
     }
     const notified = new Set(
       (notifiedRows ?? []).map(
-        (r: { alert_id: string; job_id: string }) => `${r.alert_id}|${r.job_id}`,
+        (r: { alert_id: string; job_key: string }) => `${r.alert_id}|${r.job_key}`,
       ),
     );
 
@@ -426,13 +426,13 @@ export async function runAlerts(
         toRecord.map((r) => ({
           user_id: user.userId,
           alert_id: r.alertId,
-          job_id: r.jobId,
+          job_key: r.jobId,
         })),
-        { onConflict: 'user_id,alert_id,job_id', ignoreDuplicates: true },
+        { onConflict: 'user_id,alert_id,job_key', ignoreDuplicates: true },
       );
     if (insertError) {
       console.error(
-        '[alertas] E-mail enviado, mas falhou gravar o antiduplicação.',
+        `[alertas] E-mail enviado, mas falhou gravar o antiduplicação: ${insertError.message}`,
       );
     }
   }
@@ -453,4 +453,50 @@ export function alertsResultMessage(stats: AlertsRunStats, scope: 'mine' | 'all'
       : 'Nenhum usuário com alertas ativos para verificar.';
   }
   return 'Verificação concluída: nenhuma vaga nova para os alertas.';
+}
+
+/**
+ * Registro da execução em vagacerta_alert_runs (colunas da migration:
+ * id, started_at, finished_at, users_scanned, alerts_checked,
+ * emails_sent, jobs_found, errors). Registrar nunca pode derrubar a
+ * verificação: falha aqui só vira log com a causa.
+ */
+export async function startAlertRun(
+  admin: SupabaseClient,
+): Promise<number | string | null> {
+  const { data, error } = await admin
+    .from('vagacerta_alert_runs')
+    .insert({ started_at: new Date().toISOString() })
+    .select('id')
+    .single();
+  if (error) {
+    console.error(`[alertas] Falha ao registrar início da execução: ${error.message}`);
+    return null;
+  }
+  return (data as { id: number | string }).id;
+}
+
+export async function finishAlertRun(
+  admin: SupabaseClient,
+  runId: number | string | null,
+  stats: AlertsRunStats | null,
+  errorCode?: string,
+): Promise<void> {
+  if (runId === null) return;
+  const { error } = await admin
+    .from('vagacerta_alert_runs')
+    .update({
+      finished_at: new Date().toISOString(),
+      users_scanned: stats?.users ?? 0,
+      alerts_checked: stats?.checked ?? 0,
+      emails_sent: stats?.sent ?? 0,
+      jobs_found: stats?.matches ?? 0,
+      errors: stats ? stats.searchErrors : 1,
+    })
+    .eq('id', runId);
+  if (error) {
+    console.error(
+      `[alertas] Falha ao registrar fim da execução${errorCode ? ` (erro da verificação: ${errorCode})` : ''}: ${error.message}`,
+    );
+  }
 }

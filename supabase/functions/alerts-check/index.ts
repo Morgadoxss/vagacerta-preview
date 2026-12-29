@@ -7,10 +7,15 @@
  * 'mine' verifica os alertas da própria conta; 'all' (todos os
  * usuários) só para o dono (secret ADMIN_EMAIL). Devolve só
  * contagens e a mensagem em português — nunca conteúdo alheio.
- * A execução fica registrada em vagacerta_alert_runs com escopo
- * manual, sem bloquear a execução agendada do dia.
+ * A execução fica registrada em vagacerta_alert_runs; o
+ * antiduplicação por vaga impede e-mail repetido entre execuções.
  */
-import { alertsResultMessage, runAlerts } from '../_shared/alerts.ts';
+import {
+  alertsResultMessage,
+  finishAlertRun,
+  runAlerts,
+  startAlertRun,
+} from '../_shared/alerts.ts';
 import { errorResponse, jsonResponse, preflightResponse, readJsonBody } from '../_shared/cors.ts';
 import { serveFunction } from '../_shared/env.ts';
 import {
@@ -41,40 +46,24 @@ serveFunction(async (req) => {
   }
 
   const admin = adminClient();
-  const runScope =
-    scope === 'all'
-      ? `manual-admin:${new Date().toISOString()}`
-      : `manual:${user.id}:${new Date().toISOString()}`;
-  const runDate = new Date().toISOString().slice(0, 10);
-  await admin.from('vagacerta_alert_runs').insert({
-    run_date: runDate,
-    scope: runScope,
-  });
+  const runId = await startAlertRun(admin);
 
   try {
     const stats = await runAlerts(
       admin,
       scope === 'mine' ? { id: user.id, email: user.email } : undefined,
     );
-    await admin
-      .from('vagacerta_alert_runs')
-      .update({ finished_at: new Date().toISOString(), stats })
-      .eq('run_date', runDate)
-      .eq('scope', runScope);
+    await finishAlertRun(admin, runId, stats);
     return jsonResponse(req, 200, {
       ...stats,
       message: alertsResultMessage(stats, scope),
     });
   } catch (error) {
     const code = (error as { code?: string }).code;
-    await admin
-      .from('vagacerta_alert_runs')
-      .update({
-        finished_at: new Date().toISOString(),
-        stats: { error: code ?? 'ALERTS_FAILED' },
-      })
-      .eq('run_date', runDate)
-      .eq('scope', runScope);
+    console.error(
+      `[alertas] Verificação manual falhou (${scope}): ${(error as Error)?.message ?? code ?? 'erro desconhecido'}`,
+    );
+    await finishAlertRun(admin, runId, null, code ?? 'ALERTS_FAILED');
     if (code === 'EMAIL_NOT_CONFIGURED') {
       return errorResponse(
         req,
