@@ -1,8 +1,16 @@
 # VagaCerta — Currículos Sob Medida & Vagas Reais com IA
 
-> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://morgadoxss.github.io/vagacerta-preview/
+> **No ar, testável agora (GitHub Pages + Supabase):** https://morgadoxss.github.io/vagacerta-preview/ · **Portfólio:** https://morgadoxss.github.io/portfolio/ · **Autor:** Guilherme Broggio Sousa ([@Morgadoxss](https://github.com/Morgadoxss))
+
+![Tela real do VagaCerta](docs/preview.jpg)
 
 Aplicação web em português (PT-BR) para importar ou editar seu currículo base, buscar vagas reais abertas em portais externos, adaptar automaticamente seu currículo para cada vaga e acompanhar suas candidaturas.
+
+## Estudo de caso
+
+- **Problema:** adaptar o currículo para cada vaga consome tempo e as oportunidades ficam espalhadas em vários portais. Sem ajustar o conteúdo à descrição da vaga, a candidatura perde aderência logo na triagem.
+- **O que eu fiz:** construí a plataforma em React, TypeScript e Supabase (Auth, Postgres com RLS e Edge Functions) com adaptação automática de currículo por IA, prévia fiel ao PDF, busca de vagas reais (incluindo PCD), treino de entrevista e alertas por e-mail.
+- **Resultado:** no ar no GitHub Pages com backend serverless no Supabase, testável agora sem servidor dormindo: importa currículo, adapta com IA automática e envia alertas de vagas com dados isolados por conta (RLS).
 
 ## Arquitetura atual (sem servidor próprio)
 
@@ -176,7 +184,7 @@ O site fica em `http://localhost:5173` e a API em `http://localhost:3001`.
 - **Backend:** Node.js + Express + TypeScript
 - **Banco de dados:** PostgreSQL (produção) / SQLite (local)
 - **IA do produto:** Google Gemini (opcional, com chave do usuário) + modo local inteligente sem chave
-- **Deploy:** Render
+- **Deploy:** GitHub Pages + Supabase (Auth, Postgres RLS e Edge Functions)
 
 ## Autor
 
