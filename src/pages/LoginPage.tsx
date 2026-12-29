@@ -129,6 +129,9 @@ export function LoginPage({
   // deixar o usuário olhando para um botão parado.
   const [slowRequest, setSlowRequest] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Depois de uma falha de login no modo nuvem, destaca o botão de
+  // criar conta (e-mail sem conta e senha errada são indistinguíveis).
+  const [showRegisterHint, setShowRegisterHint] = useState(false);
   // Documento legal aberto no rodapé (null = nenhum): Termos de Uso ou
   // Política de Privacidade, com conteúdo de verdade (ver LegalModal).
   const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
@@ -224,8 +227,26 @@ export function LoginPage({
   const handleLogin = (e: FormEvent) =>
     submit(e, async () => {
       if (isCloudAuth) {
-        const res = await cloudSignInWithPassword(email, password);
-        onAuthenticated(res.user, res.token, 'supabase');
+        try {
+          const res = await cloudSignInWithPassword(email, password);
+          onAuthenticated(res.user, res.token, 'supabase');
+        } catch (err) {
+          // No Supabase, e-mail sem conta e senha errada devolvem o
+          // mesmo erro genérico (de propósito). Em vez de deixar a
+          // pessoa presa, mostramos o caminho: conferir a senha ou
+          // criar a conta — contas da versão antiga não vieram
+          // automaticamente para esta.
+          if (
+            err instanceof Error &&
+            /incorretos/i.test(err.message)
+          ) {
+            setShowRegisterHint(true);
+            throw new Error(
+              'E-mail ou senha incorretos. Se você ainda não criou conta nesta versão do VagaCerta, crie a sua no botão verde abaixo — leva segundos.',
+            );
+          }
+          throw err;
+        }
         return;
       }
       try {
@@ -273,8 +294,10 @@ export function LoginPage({
     submit(e, async () => {
       if (isCloudAuth) {
         const res = await cloudRequestPasswordReset(email);
+        // Fica nesta tela: a mensagem explica o que fazer se o link
+        // não chegar, e o botão de criar conta fica logo abaixo.
         setInfo(res.message);
-        setMode('login');
+        setShowRegisterHint(true);
         return;
       }
       try {
@@ -484,7 +507,11 @@ export function LoginPage({
               <button
                 type="button"
                 onClick={() => switchMode('register')}
-                className="btn-soft w-full"
+                className={
+                  showRegisterHint
+                    ? 'btn-primary w-full !bg-success hover:!bg-success-strong'
+                    : 'btn-soft w-full'
+                }
               >
                 <UserPlus className="h-4 w-4" />
                 Não tenho conta — criar a minha
@@ -645,6 +672,16 @@ export function LoginPage({
                       : 'Enviar código'}
                 </button>
               </form>
+              {isCloudAuth && showRegisterHint && (
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className="btn-primary w-full !bg-success hover:!bg-success-strong"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Não chegou nada — criar minha conta
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => switchMode('login')}

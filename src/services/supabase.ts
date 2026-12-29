@@ -75,12 +75,21 @@ function getEmailRedirectUrl(): string | undefined {
   return `${window.location.origin}${window.location.pathname}`;
 }
 
+/**
+ * E-mail da conta dona do site. Serve só para mostrar a aba "Usuários"
+ * e o selo "dono" para a pessoa certa: nenhum dado de outro usuário é
+ * liberado por isto — a proteção real é o RLS no Postgres (cada conta
+ * só lê a própria linha) e a listagem de usuários exige a função de
+ * servidor com service role (ver supabase/functions/admin).
+ */
+export const OWNER_EMAIL = 'guibroggio@gmail.com';
+
 function mapSupabaseSessionUser(session: Session): AuthUserClient {
+  const email = session.user.email ?? '';
   return {
     id: session.user.id,
-    email: session.user.email ?? '',
-    // Autorização admin nunca é concedida no cliente estático.
-    isAdmin: false,
+    email,
+    isAdmin: email.trim().toLowerCase() === OWNER_EMAIL,
   };
 }
 
@@ -388,7 +397,13 @@ export async function cloudRequestPasswordReset(
   });
   if (error) throw translateSupabaseError(error);
   return {
-    message: `Se houver uma conta para ${cleanEmail}, enviamos um link de redefinição para o seu e-mail. Confira a caixa de entrada (e o spam).`,
+    message:
+      `Se houver uma conta para ${cleanEmail} nesta versão do VagaCerta, ` +
+      'enviamos um link de redefinição para o seu e-mail — confira a ' +
+      'caixa de entrada e o spam. Se nada chegar em alguns minutos, ' +
+      'provavelmente esse e-mail ainda não tem conta aqui (contas da ' +
+      'versão antiga do site não vieram automaticamente): crie sua ' +
+      'conta com o mesmo e-mail no botão abaixo.',
   };
 }
 
@@ -494,4 +509,101 @@ export async function saveCloudUserData(
     );
   if (error) throw translateSupabaseDataError(error);
   return { ok: true, updatedAt };
+}
+
+// ===========================================================================
+// Edge Functions (substituem o servidor antigo sem depender dele)
+// ===========================================================================
+
+/**
+ * Chama uma Edge Function do projeto Supabase com a sessão do usuário.
+ * Se a função ainda não foi publicada (ou falhar), lança ApiError e quem
+ * chama cai para o comportamento local — o site nunca quebra por isso.
+ */
+export async function invokeEdgeFunction<T>(
+  name: string,
+  body: Record<string, unknown>,
+  headers?: Record<string, string>,
+): Promise<T> {
+  const sb = getCloudSupabaseClient();
+  const { data, error } = await sb.functions.invoke(name, {
+    body,
+    ...(headers ? { headers } : {}),
+  });
+  if (error) {
+    // Erro HTTP da função: tenta aproveitar a mensagem em pt-BR dela.
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      const payload = (await ctx.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (payload?.error) throw new ApiError(payload.error);
+    }
+    throw new ApiError('Serviço na nuvem indisponível no momento.');
+  }
+  return data as T;
+}
+
+/** IA automática na nuvem (chave do site) com fallback para a chave pessoal. */
+export async function cloudAiAction<T>(
+  action: string,
+  payload: Record<string, unknown>,
+  aiSettings: { apiKey: string; model: string },
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (aiSettings.apiKey.trim()) {
+    headers['x-gemini-api-key'] = aiSettings.apiKey.trim();
+  }
+  if (aiSettings.model) headers['x-gemini-model'] = aiSettings.model;
+  return invokeEdgeFunction<T>('ai', { action, ...payload }, headers);
+}
+
+/** Busca/detalhes de vagas na nuvem (portais brasileiros). */
+export async function cloudJobsAction<T>(
+  action: string,
+  payload: Record<string, unknown>,
+  aiSettings?: { apiKey: string; model: string },
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (aiSettings?.apiKey.trim()) {
+    headers['x-gemini-api-key'] = aiSettings.apiKey.trim();
+  }
+  if (aiSettings?.model) headers['x-gemini-model'] = aiSettings.model;
+  return invokeEdgeFunction<T>('jobs', { action, ...payload }, headers);
+}
+
+export interface CloudAdminUserRow {
+  id: string;
+  email: string;
+  isAdmin: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  hasResume: boolean;
+  adaptedCount: number;
+  lettersCount: number;
+  applicationsCount: number;
+  savedJobsCount?: number;
+  alertsCount?: number;
+  activeAlertsCount?: number;
+}
+
+export async function cloudAdminUsers(): Promise<{
+  users: CloudAdminUserRow[];
+}> {
+  return invokeEdgeFunction('admin', { action: 'users' });
+}
+
+export async function cloudAdminStats(): Promise<{
+  totalUsers: number;
+  loginsLast7Days: number;
+  usersWithData: number;
+}> {
+  return invokeEdgeFunction('admin', { action: 'stats' });
+}
+
+/** Verifica os alertas do próprio usuário (ou de todos, se for o dono). */
+export async function cloudCheckAlerts(
+  scope: 'mine' | 'all' = 'mine',
+): Promise<{ message: string }> {
+  return invokeEdgeFunction('alerts-check', { scope });
 }

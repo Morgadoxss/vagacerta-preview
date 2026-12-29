@@ -63,6 +63,7 @@ import {
 import { SearchSequenceGate } from '@shared/searchRace';
 import { SectionHelpButton } from '../components/ui/HelpModal';
 import { searchExternalJobs } from '../services/api';
+import { isStaticHost } from '../services/auth';
 
 interface JobsPageProps {
   resume: ResumeDocument;
@@ -1935,7 +1936,9 @@ export function JobsPage({
                       </p>
                       {!job.hasFullDescription && (
                         <p className="mt-1.5 text-[11px] text-muted">
-                          Ao clicar em “Adaptar currículo”, buscamos os detalhes completos ou abrimos a vaga para você colar requisitos extras.
+                          {isStaticHost()
+                            ? 'Ao clicar em “Adaptar currículo”, usamos esta descrição — abra a vaga no portal para ver os requisitos completos e colar o que faltar.'
+                            : 'Ao clicar em “Adaptar currículo”, buscamos os detalhes completos ou abrimos a vaga para você colar requisitos extras.'}
                         </p>
                       )}
 
@@ -2043,7 +2046,10 @@ export function JobsPage({
               </button>
               <p className="text-[11px] text-muted">
                 Mostrando {visibleJobs.length} de {jobsWithDistance.length}{' '}
-                encontradas — carrega até 100 vagas por portal.
+                encontradas
+                {isStaticHost()
+                  ? ' nas fontes que respondem direto no navegador.'
+                  : ' — carrega até 100 vagas por portal.'}
               </p>
             </div>
           )}

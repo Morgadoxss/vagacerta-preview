@@ -1,0 +1,25 @@
+# Configuração das Edge Functions do VagaCerta.
+#
+# verify_jwt = true: a plataforma rejeita requisição sem JWT válido
+# antes do código rodar. Atenção: isso sozinho NÃO autentica o
+# usuário (aceita também a chave publishable) — cada função confirma
+# o usuário com auth.getUser() no código.
+#
+# alerts-run é a exceção: quem chama é o cron (pg_cron + pg_net), que
+# não tem JWT de usuário. Ela confere o cabeçalho x-cron-secret contra
+# o secret ALERTS_CRON_SECRET antes de tocar em qualquer dado.
+
+[functions.ai]
+verify_jwt = true
+
+[functions.jobs]
+verify_jwt = true
+
+[functions.admin]
+verify_jwt = true
+
+[functions.alerts-check]
+verify_jwt = true
+
+[functions.alerts-run]
+verify_jwt = false

@@ -60,12 +60,12 @@ const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
         body: 'E-mail e senha (a senha fica guardada só como hash — ninguém, nem o dono do site, vê a sua senha), currículo, cartas, candidaturas, vagas salvas, alertas e preferências do site.',
       },
       {
-        heading: 'Login por código',
-        body: 'Depois da senha, enviamos um código para o seu e-mail. O código é enviado e verificado pelo Supabase Auth: ele expira e só vale uma vez.',
+        heading: 'Conta e senha',
+        body: 'Sua conta fica no Supabase Auth: ao criar a conta, você confirma o e-mail por um link; se esquecer a senha, enviamos um link de redefinição que expira e só vale uma vez.',
       },
       {
         heading: 'Alertas por e-mail',
-        body: 'Os e-mails de alerta de vagas são enviados pelo SendGrid, só para quem criou um alerta ativo. Você pode pausar ou apagar o alerta quando quiser, na aba Alertas.',
+        body: 'Seus alertas ficam salvos na sua conta e as vagas que combinam ganham o selo “Alerta” na aba Vagas. O envio automático por e-mail está sendo religado nesta versão; quando ativo, vai só para quem criou um alerta ativo. Você pode pausar ou apagar o alerta quando quiser, na aba Alertas.',
       },
       {
         heading: 'Inteligência artificial',

@@ -6,6 +6,12 @@ import {
   type AdminUserRow,
 } from '../services/auth';
 import { checkAllAlertsAdmin } from '../services/jobsData';
+import { isStaticHost } from '../services/auth';
+import {
+  cloudAdminStats,
+  cloudAdminUsers,
+  cloudCheckAlerts,
+} from '../services/supabase';
 
 interface AdminPageProps {
   token: string;
@@ -40,7 +46,9 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
   const handleCheckAllAlerts = async () => {
     setCheckingAlerts(true);
     try {
-      const result = await checkAllAlertsAdmin(token);
+      const result = isStaticHost()
+        ? await cloudCheckAlerts('all')
+        : await checkAllAlertsAdmin(token);
       setAlertsResult(result.message);
       onNotify('success', result.message);
     } catch (err) {
@@ -56,16 +64,19 @@ export function AdminPage({ token, onNotify }: AdminPageProps) {
     let cancelled = false;
     (async () => {
       try {
-        const [u, s] = await Promise.all([
-          fetchAdminUsers(token),
-          fetchAdminStats(token),
-        ]);
+        const [u, s] = isStaticHost()
+          ? await Promise.all([cloudAdminUsers(), cloudAdminStats()])
+          : await Promise.all([fetchAdminUsers(token), fetchAdminStats(token)]);
         if (cancelled) return;
         setUsers(u.users);
         setStats(s);
       } catch (err) {
         if (cancelled) return;
-        const msg = err instanceof Error ? err.message : 'Não foi possível carregar os usuários.';
+        const msg = isStaticHost()
+          ? 'O painel do dono na nuvem ainda não foi ativado (função admin do Supabase). Siga o passo a passo em supabase/README.md no repositório para publicar as funções e os segredos — nenhum dado de usuário é exposto enquanto isso.'
+          : err instanceof Error
+            ? err.message
+            : 'Não foi possível carregar os usuários.';
         setError(msg);
         onNotify('error', msg);
       } finally {

@@ -1,8 +1,30 @@
 # VagaCerta — Currículos Sob Medida & Vagas Reais com IA
 
-> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://vagacerta-preview.onrender.com
+> Projeto desenvolvido por **Guilherme Broggio Sousa** ([@Morgadoxss](https://github.com/Morgadoxss)) · Site no ar: https://morgadoxss.github.io/vagacerta-preview/
 
 Aplicação web em português (PT-BR) para importar ou editar seu currículo base, buscar vagas reais abertas em portais externos, adaptar automaticamente seu currículo para cada vaga e acompanhar suas candidaturas.
+
+## Arquitetura atual (sem servidor próprio)
+
+O site no ar roda **sem o servidor do Render**: o frontend fica no
+GitHub Pages e o backend é o **Supabase** — Auth (conta, confirmação de
+e-mail e redefinição de senha por link), Postgres com RLS (cada pessoa
+só lê/escreve a própria linha em `vagacerta_user_data`) e Edge Functions
+para o que precisa de segredo (IA automática com a chave do site, busca
+completa de vagas, alertas por e-mail e painel do dono). O código das
+funções e o passo a passo de publicação ficam em
+[`supabase/README.md`](supabase/README.md). Sem as funções publicadas, o
+site continua funcionando com chave pessoal do Gemini ou Modo Local e
+busca direta do navegador.
+
+Contas criadas na versão antiga (servidor próprio) não foram migradas
+automaticamente: quem usava o site antes cria a conta de novo com o
+mesmo e-mail nesta versão. Os dados que estavam no navegador sobem para
+a nuvem no primeiro login.
+
+O servidor Express em `server/` continua no repositório para
+desenvolvimento local (`npm run dev`) e como referência da lógica que
+foi portada para as Edge Functions.
 
 ## Como executar localmente
 

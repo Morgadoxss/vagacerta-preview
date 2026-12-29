@@ -170,9 +170,9 @@ export function AiConfigModal({
             </div>
           ) : (
             <div className="rounded-field border border-line bg-track/50 px-3.5 py-2.5 text-xs leading-relaxed text-ink">
-              O Gemini automático do site ainda não está ligado — o dono do
-              site liga uma vez só nas configurações do servidor. Enquanto
-              isso, quem quiser já pode colar a própria chave aqui (grátis).
+              O Gemini automático do site ainda não está ligado nesta
+              versão. Enquanto isso, quem quiser já pode colar a própria
+              chave aqui (grátis) — ou usar o Modo Local, sem chave.
             </div>
           )}
 
@@ -192,9 +192,8 @@ export function AiConfigModal({
                 </>
               ) : (
                 <>
-                  O site também pode ter uma chave automática para todo mundo
-                  (o dono do site liga uma vez só); enquanto isso, a chave
-                  aqui embaixo é para quem quiser usar a própria.
+                  Nesta versão, cada pessoa usa a própria chave gratuita
+                  aqui embaixo para ligar a IA completa.
                 </>
               )}{' '}
               Com a chave, a IA fica mais esperta: melhora e adapta melhor o

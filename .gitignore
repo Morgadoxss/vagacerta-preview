@@ -5,3 +5,5 @@ dist
 *.log
 server/data/
 .env.test
+supabase/functions/.env
+supabase/.temp/

@@ -118,7 +118,12 @@ export function AlertsPage({
       setQuery('');
       setLocation('');
       setMinSalary('');
-      onNotify('success', 'Alerta criado! Você recebe um e-mail quando aparecer vaga nova.');
+      onNotify(
+        'success',
+        cloudOnly && emailStatus !== 'ready'
+          ? 'Alerta criado e salvo na sua conta! As vagas que combinam ganham o selo “Alerta” na aba Vagas.'
+          : 'Alerta criado! Você recebe um e-mail quando aparecer vaga nova.',
+      );
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Não foi possível criar o alerta.');
     } finally {
@@ -147,8 +152,9 @@ export function AlertsPage({
           <SectionHelpButton section="alertas" />
         </div>
         <p className="mt-1 text-sm text-muted">
-          Receba um e-mail quando aparecer uma vaga nova com o seu perfil. Cada
-          vaga só é avisada uma vez — sem spam.
+          {cloudOnly && emailStatus !== 'ready'
+            ? 'Crie alertas com o seu perfil: as vagas que combinam aparecem na aba Vagas com o selo “Alerta”.'
+            : 'Receba um e-mail quando aparecer uma vaga nova com o seu perfil. Cada vaga só é avisada uma vez — sem spam.'}
         </p>
       </div>
 

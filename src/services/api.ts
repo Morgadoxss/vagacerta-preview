@@ -22,6 +22,7 @@ import {
 } from './clientEngine';
 import { withTimeout } from '@shared/withTimeout';
 import { apiUrl, getStoredToken, isStaticHost } from './auth';
+import { cloudAiAction, cloudGetSession, cloudJobsAction } from './supabase';
 
 /**
  * O /api/health é consultado uma única vez por carregamento da página.
@@ -89,6 +90,38 @@ async function hasServerAi(): Promise<boolean> {
   return (await isBackendAvailable()) && Boolean(getStoredToken());
 }
 
+/**
+ * true quando há sessão na nuvem (Supabase) para usar as Edge Functions
+ * de IA/vagas. Sem sessão, o site segue no motor local/chave pessoal.
+ */
+async function hasCloudSession(): Promise<boolean> {
+  if (!isStaticHost()) return false;
+  try {
+    return Boolean(await cloudGetSession());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * IA na nuvem com fallback: se a função ainda não foi publicada ou
+ * falhar, usa o motor do navegador (chave pessoal ou Modo Local) —
+ * o usuário nunca fica sem resposta por causa da migração.
+ */
+async function cloudAiOrFallback<T>(
+  action: string,
+  payload: Record<string, unknown>,
+  aiSettings: AiSettings,
+  fallback: () => Promise<T>,
+): Promise<T> {
+  if (!(await hasCloudSession())) return fallback();
+  try {
+    return await cloudAiAction<T>(action, payload, aiSettings);
+  } catch {
+    return fallback();
+  }
+}
+
 async function requestJson<T>(
   url: string,
   options: RequestInit,
@@ -135,6 +168,38 @@ export async function checkApiHealth(): Promise<{
   alertsEmailConfigured?: boolean;
   alertsCheckConfigured?: boolean;
 }> {
+  // No GitHub Pages não há /api/health: quem responde é a função `ai`
+  // do Supabase (só booleanos de configuração, sem consumir cota).
+  // Sem sessão ou sem a função publicada, vale o estado desligado.
+  if (isStaticHost()) {
+    if (await hasCloudSession()) {
+      try {
+        const status = await cloudAiAction<HealthPayload>(
+          'status',
+          {},
+          { apiKey: '', model: 'gemini-4-hydrogen' },
+        );
+        return {
+          ok: true,
+          envKeyConfigured: Boolean(status.envKeyConfigured),
+          googleConfigured: false,
+          defaultModel: status.defaultModel ?? 'gemini-4-hydrogen',
+          alertsEmailConfigured: Boolean(status.alertsEmailConfigured),
+          alertsCheckConfigured: Boolean(status.alertsCheckConfigured),
+        };
+      } catch {
+        // função ainda não publicada: segue para o estado desligado
+      }
+    }
+    return {
+      ok: true,
+      envKeyConfigured: false,
+      googleConfigured: false,
+      defaultModel: 'gemini-4-hydrogen',
+      alertsEmailConfigured: false,
+      alertsCheckConfigured: false,
+    };
+  }
   // Reutiliza a única consulta ao /api/health feita na abertura (ver
   // fetchHealth acima) — não busca o endpoint de novo.
   const health = await fetchHealth();
@@ -171,7 +236,9 @@ export async function testGeminiConnection(aiSettings: AiSettings): Promise<{
       body: JSON.stringify({}),
     });
   }
-  return clientTestGeminiKey(aiSettings);
+  return cloudAiOrFallback('test-key', {}, aiSettings, () =>
+    clientTestGeminiKey(aiSettings),
+  );
 }
 
 export async function fetchJobFromUrl(url: string): Promise<{
@@ -179,8 +246,18 @@ export async function fetchJobFromUrl(url: string): Promise<{
   text: string;
 }> {
   if (!(await isBackendAvailable())) {
+    if (await hasCloudSession()) {
+      try {
+        return await cloudJobsAction<{ title: string; text: string }>(
+          'fetch-url',
+          { url },
+        );
+      } catch {
+        // cai para a orientação manual abaixo
+      }
+    }
     throw new Error(
-      'Na versão estática online, abra o link da vaga e copie/cole a descrição no campo abaixo.',
+      'Abra o link da vaga e copie/cole a descrição no campo abaixo.',
     );
   }
   return requestJson('/api/fetch-job-url', {
@@ -208,7 +285,9 @@ export async function parseResumeText(
       body: JSON.stringify({ rawText }),
     });
   }
-  return clientParseResume(rawText, aiSettings);
+  return cloudAiOrFallback('parse-resume', { rawText }, aiSettings, () =>
+    clientParseResume(rawText, aiSettings),
+  );
 }
 
 export async function analyzeResume(
@@ -222,7 +301,9 @@ export async function analyzeResume(
       body: JSON.stringify({ content }),
     });
   }
-  return clientAnalyzeResume(content, aiSettings);
+  return cloudAiOrFallback('analyze-resume', { content }, aiSettings, () =>
+    clientAnalyzeResume(content, aiSettings),
+  );
 }
 
 export async function adaptResumeForJob(
@@ -237,7 +318,9 @@ export async function adaptResumeForJob(
       body: JSON.stringify({ content, job }),
     });
   }
-  return clientAdaptResume(content, job, aiSettings);
+  return cloudAiOrFallback('adapt-resume', { content, job }, aiSettings, () =>
+    clientAdaptResume(content, job, aiSettings),
+  );
 }
 
 export async function improveResumeSection(
@@ -262,7 +345,12 @@ export async function improveResumeSection(
       body: JSON.stringify({ section, text, instruction, length, content }),
     });
   }
-  return clientImproveSection(section, text, instruction, aiSettings, length, content);
+  return cloudAiOrFallback(
+    'improve-section',
+    { section, text, instruction, length, content },
+    aiSettings,
+    () => clientImproveSection(section, text, instruction, aiSettings, length, content),
+  );
 }
 
 export async function generateCoverLetter(
@@ -278,7 +366,12 @@ export async function generateCoverLetter(
       body: JSON.stringify({ content, job, tone }),
     });
   }
-  return clientGenerateLetter(content, job, tone, aiSettings);
+  return cloudAiOrFallback(
+    'generate-letter',
+    { content, job, tone },
+    aiSettings,
+    () => clientGenerateLetter(content, job, tone, aiSettings),
+  );
 }
 
 export async function searchExternalJobs(
@@ -303,6 +396,19 @@ export async function searchExternalJobs(
       { ms: JOB_SEARCH_TIMEOUT_MS, message: JOB_SEARCH_TIMEOUT_MESSAGE },
     );
   }
+  // Na nuvem (logado), a busca completa roda na Edge Function; se ela
+  // ainda não foi publicada ou falhar, cai para a busca do navegador.
+  if (await hasCloudSession()) {
+    try {
+      return await withTimeout(
+        cloudJobsAction<JobSearchResponse>('search', { ...params }, aiSettings),
+        JOB_SEARCH_TIMEOUT_MS,
+        JOB_SEARCH_TIMEOUT_MESSAGE,
+      );
+    } catch {
+      // segue para a busca local abaixo
+    }
+  }
   // Modo local (sem servidor) também tem teto: nunca gira para sempre.
   return withTimeout(
     clientSearchJobs(params, aiSettings),
@@ -317,6 +423,11 @@ export async function fetchExternalJobDetails(params: {
   url: string;
 }): Promise<{ description: string }> {
   if (!(await isBackendAvailable())) {
+    if (await hasCloudSession()) {
+      return cloudJobsAction<{ description: string }>('details', {
+        ...params,
+      });
+    }
     throw new Error('Detalhes completos disponíveis no link oficial da vaga.');
   }
   return requestJson('/api/jobs/details', {

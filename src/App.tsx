@@ -59,7 +59,7 @@ import { LegalModal, type LegalDocId } from './components/ui/LegalModal';
 import { ResumePage } from './pages/ResumePage';
 import { checkApiHealth, fetchExternalJobDetails } from './services/api';
 import { fetchServerUserData, saveServerUserData } from './services/auth';
-import { loadCloudUserData, saveCloudUserData } from './services/supabase';
+import { cloudCheckAlerts, loadCloudUserData, saveCloudUserData } from './services/supabase';
 import {
   checkMyAlerts,
   createAlert,
@@ -174,16 +174,21 @@ export function App() {
   }, [state]);
 
   useEffect(() => {
+    let cancelled = false;
     checkApiHealth()
       .then((res) => {
+        if (cancelled) return;
         setEnvKeyConfigured(Boolean(res.envKeyConfigured));
         setGoogleConfigured(Boolean(res.googleConfigured));
       })
       .catch(() => {
         // servidor pode ainda estar iniciando
-        setGoogleConfigured(false);
+        if (!cancelled) setGoogleConfigured(false);
       });
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.status, auth.authMode, auth.user?.id]);
 
   // Sincronização com a nuvem (Supabase RLS no GitHub Pages) ou com o
   // servidor Express local quando há conta logada. A chave pessoal do
@@ -590,12 +595,18 @@ export function App() {
   );
 
   const handleCheckAlerts = useCallback(async (): Promise<string> => {
+    if (auth.authMode === 'supabase' && auth.status === 'logged-in') {
+      try {
+        const result = await cloudCheckAlerts('mine');
+        return result.message;
+      } catch {
+        throw new Error(
+          'Seus alertas estão salvos na sua conta na nuvem e as vagas que combinam ganham o selo “Alerta” na aba Vagas. O disparo por e-mail está sendo religado nesta versão.',
+        );
+      }
+    }
     if (auth.authMode !== 'backend' || !auth.token) {
-      throw new Error(
-        auth.status === 'logged-in'
-          ? 'Seus alertas estão salvos na sua conta na nuvem. O disparo automático por e-mail requer o servidor com SendGrid/SMTP ativo.'
-          : 'Entre com uma conta para sincronizar seus alertas.',
-      );
+      throw new Error('Entre com uma conta para sincronizar seus alertas.');
     }
     const result = await checkMyAlerts(auth.token);
     return result.message;
