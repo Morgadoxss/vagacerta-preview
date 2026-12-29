@@ -1,0 +1,47 @@
+# Publica as Edge Functions do VagaCerta no Supabase.
+#
+# Roda manualmente (aba Actions → "Deploy Supabase Edge Functions" →
+# Run workflow) e sozinho a cada push na main que altere
+# supabase/functions/**.
+#
+# A autenticação usa só o secret do repositório SUPABASE_ACCESS_TOKEN
+# (Settings → Secrets and variables → Actions). Nenhum token ou chave
+# fica neste arquivo.
+#
+# O verify_jwt de cada função vem do supabase/config.toml: ligado em
+# ai, jobs, admin e alerts-check; desligado em alerts-run (quem chama
+# é o cron, com segredo próprio).
+
+name: Deploy Supabase Edge Functions
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/functions/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-supabase-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar a Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Publicar as Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy ai jobs admin alerts-check alerts-run --project-ref igyzounaknumtjqaxhjj
