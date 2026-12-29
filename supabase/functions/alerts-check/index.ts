@@ -62,6 +62,7 @@ serveFunction(async (req) => {
     const code = (error as { code?: string }).code;
     console.error(
       `[alertas] Verificação manual falhou (${scope}): ${(error as Error)?.message ?? code ?? 'erro desconhecido'}`,
+      (error as Error)?.stack ?? '',
     );
     await finishAlertRun(admin, runId, null, code ?? 'ALERTS_FAILED');
     if (code === 'EMAIL_NOT_CONFIGURED') {

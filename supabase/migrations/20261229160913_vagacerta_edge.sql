@@ -138,7 +138,9 @@ create table if not exists public.vagacerta_alert_runs (
   alerts_checked integer not null default 0,
   emails_sent integer not null default 0,
   jobs_found integer not null default 0,
-  errors integer not null default 0
+  -- jsonb (lista de {code, count}), igual à tabela real do projeto:
+  -- o código grava errors como lista, nunca número solto.
+  errors jsonb not null default '[]'::jsonb
 );
 
 comment on table public.vagacerta_alert_runs is
@@ -156,6 +158,40 @@ alter table public.vagacerta_alert_runs enable row level security;
 revoke all on public.vagacerta_ai_usage from anon, authenticated;
 revoke all on public.vagacerta_alert_notified from anon, authenticated;
 revoke all on public.vagacerta_alert_runs from anon, authenticated;
+
+-- A secret key (service_role) ignora RLS, mas ainda precisa de
+-- privilégio de tabela. Se as tabelas nasceram de outro SQL sem
+-- grant, insert/select direto das funções falha com 42501 mesmo com
+-- RLS ignorada — garante aqui, idempotente.
+grant all on public.vagacerta_user_data to service_role;
+grant all on public.vagacerta_ai_usage to service_role;
+grant all on public.vagacerta_alert_notified to service_role;
+grant all on public.vagacerta_alert_runs to service_role;
+
+-- Se vagacerta_alert_runs já existia com errors integer (versão
+-- anterior desta migration), converte para jsonb: o código grava
+-- lista de {code, count}. Se já é jsonb, não faz nada.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'vagacerta_alert_runs'
+      and column_name = 'errors'
+      and data_type <> 'jsonb'
+  ) then
+    alter table public.vagacerta_alert_runs
+      alter column errors drop default;
+    alter table public.vagacerta_alert_runs
+      alter column errors type jsonb
+      using case
+        when errors is null or errors = 0 then '[]'::jsonb
+        else jsonb_build_array(jsonb_build_object('code', 'LEGACY', 'count', errors))
+      end;
+    alter table public.vagacerta_alert_runs
+      alter column errors set default '[]'::jsonb;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Incremento atômico de um contador de uso.

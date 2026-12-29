@@ -70,6 +70,7 @@ serveFunction(async (req) => {
     const code = (error as { code?: string }).code;
     console.error(
       `[alertas] Verificação agendada falhou: ${(error as Error)?.message ?? code ?? 'erro desconhecido'}`,
+      (error as Error)?.stack ?? '',
     );
     await finishAlertRun(admin, runId, null, code ?? 'ALERTS_FAILED');
     return errorResponse(req, 500, 'Falha na verificação agendada de alertas.');

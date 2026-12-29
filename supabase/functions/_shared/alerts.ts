@@ -120,7 +120,13 @@ async function listAllUserEmails(
       page,
       perPage: 100,
     });
-    if (error) throw new Error('Não foi possível listar os usuários.');
+    if (error) {
+      // A causa vai na mensagem: quem chama loga o erro inteiro, e sem
+      // a causa o log do painel não diz onde quebrou.
+      throw new Error(
+        `Não foi possível listar os usuários: ${error.message} (${error.code ?? error.status ?? 'sem código'})`,
+      );
+    }
     const users = data?.users ?? [];
     for (const user of users) {
       if (user.email) emails.set(user.id, user.email);
@@ -145,7 +151,11 @@ async function listUserDataRows(
       .range(from, from + pageSize - 1);
     if (onlyUserId) query = query.eq('user_id', onlyUserId);
     const { data, error } = await query;
-    if (error) throw new Error('Não foi possível ler os alertas salvos.');
+    if (error) {
+      throw new Error(
+        `Não foi possível ler os alertas salvos: ${error.message} (${error.code ?? 'sem código'})`,
+      );
+    }
     const page = (data ?? []) as Array<{ user_id: string; payload: unknown }>;
     rows.push(...page);
     if (page.length < pageSize) break;
@@ -352,6 +362,9 @@ export async function runAlerts(
       jobsByGroup.set(key, settled.value);
     } else {
       stats.searchErrors += 1;
+      console.error(
+        `[alertas] Busca nos portais falhou (${groupList[index][1].query}): ${(settled.reason as Error)?.message ?? 'erro desconhecido'}`,
+      );
       jobsByGroup.set(key, []);
     }
   });
@@ -413,6 +426,9 @@ export async function runAlerts(
       if ((error as { code?: string }).code === 'EMAIL_NOT_CONFIGURED') {
         throw error;
       }
+      console.error(
+        `[alertas] Envio de e-mail falhou; usuário pulado e nada gravado como avisado: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+      );
       continue;
     }
     stats.sent += 1;
@@ -420,21 +436,7 @@ export async function runAlerts(
 
     // Grava DEPOIS do aceite do SendGrid: se gravar falhar, no pior
     // caso a vaga repete uma vez — preferível a perder o aviso.
-    const { error: insertError } = await admin
-      .from('vagacerta_alert_notified')
-      .upsert(
-        toRecord.map((r) => ({
-          user_id: user.userId,
-          alert_id: r.alertId,
-          job_key: r.jobId,
-        })),
-        { onConflict: 'user_id,alert_id,job_key', ignoreDuplicates: true },
-      );
-    if (insertError) {
-      console.error(
-        `[alertas] E-mail enviado, mas falhou gravar o antiduplicação: ${insertError.message}`,
-      );
-    }
+    await recordNotified(admin, user.userId, toRecord);
   }
 
   return stats;
@@ -456,24 +458,84 @@ export function alertsResultMessage(stats: AlertsRunStats, scope: 'mine' | 'all'
 }
 
 /**
- * Registro da execução em vagacerta_alert_runs (colunas da migration:
- * id, started_at, finished_at, users_scanned, alerts_checked,
- * emails_sent, jobs_found, errors). Registrar nunca pode derrubar a
- * verificação: falha aqui só vira log com a causa.
+ * Grava as vagas avisadas no antiduplicação, DEPOIS do aceite do
+ * SendGrid. Não usa upsert/onConflict: a tabela real pode não ter a
+ * constraint única (user_id, alert_id, job_key) que o onConflict
+ * exige — sem ela o PostgREST recusa o lote inteiro. As vagas já
+ * foram filtradas pela leitura prévia dos avisados; aqui é insert
+ * simples, e se o lote falhar (ex.: corrida com outra execução),
+ * tenta linha a linha, ignorando duplicada (23505). Nunca lança:
+ * se gravar falhar, no pior caso a vaga repete uma vez.
+ */
+async function recordNotified(
+  admin: SupabaseClient,
+  userId: string,
+  toRecord: Array<{ alertId: string; jobId: string }>,
+): Promise<void> {
+  const rows = toRecord.map((r) => ({
+    user_id: userId,
+    alert_id: r.alertId,
+    job_key: r.jobId,
+  }));
+  try {
+    const { error } = await admin.from('vagacerta_alert_notified').insert(rows);
+    if (!error) return;
+    console.error(
+      `[alertas] E-mail enviado, mas o lote do antiduplicação falhou (${error.message} — ${error.code ?? 'sem código'}); tentando linha a linha.`,
+    );
+  } catch (error) {
+    console.error(
+      `[alertas] E-mail enviado, mas o lote do antiduplicação lançou exceção: ${(error as Error)?.message ?? 'erro desconhecido'}; tentando linha a linha.`,
+    );
+  }
+  for (const row of rows) {
+    try {
+      const { error } = await admin.from('vagacerta_alert_notified').insert(row);
+      // 23505 = já existia (corrida com outra execução): é o
+      // antiduplicação funcionando, não é falha.
+      if (error && error.code !== '23505') {
+        console.error(
+          `[alertas] Falha ao gravar vaga avisada no antiduplicação: ${error.message} (${error.code ?? 'sem código'})`,
+        );
+      }
+    } catch (error) {
+      console.error(
+        `[alertas] Exceção ao gravar vaga avisada no antiduplicação: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+      );
+    }
+  }
+}
+
+/**
+ * Registro da execução em vagacerta_alert_runs (colunas reais: id,
+ * started_at, finished_at, users_scanned, alerts_checked,
+ * emails_sent, jobs_found, errors jsonb). Registrar NUNCA pode
+ * derrubar a verificação: qualquer falha — erro devolvido pelo
+ * PostgREST ou exceção lançada (rede, schema divergente, id sem
+ * default) — só vira log com a causa e a verificação continua.
  */
 export async function startAlertRun(
   admin: SupabaseClient,
 ): Promise<number | string | null> {
-  const { data, error } = await admin
-    .from('vagacerta_alert_runs')
-    .insert({ started_at: new Date().toISOString() })
-    .select('id')
-    .single();
-  if (error) {
-    console.error(`[alertas] Falha ao registrar início da execução: ${error.message}`);
+  try {
+    const { data, error } = await admin
+      .from('vagacerta_alert_runs')
+      .insert({ started_at: new Date().toISOString() })
+      .select('id')
+      .single();
+    if (error) {
+      console.error(
+        `[alertas] Falha ao registrar início da execução: ${error.message} (${error.code ?? 'sem código'})`,
+      );
+      return null;
+    }
+    return (data as { id: number | string }).id;
+  } catch (error) {
+    console.error(
+      `[alertas] Exceção ao registrar início da execução: ${(error as Error)?.message ?? 'erro desconhecido'}`,
+    );
     return null;
   }
-  return (data as { id: number | string }).id;
 }
 
 export async function finishAlertRun(
@@ -483,20 +545,33 @@ export async function finishAlertRun(
   errorCode?: string,
 ): Promise<void> {
   if (runId === null) return;
-  const { error } = await admin
-    .from('vagacerta_alert_runs')
-    .update({
-      finished_at: new Date().toISOString(),
-      users_scanned: stats?.users ?? 0,
-      alerts_checked: stats?.checked ?? 0,
-      emails_sent: stats?.sent ?? 0,
-      jobs_found: stats?.matches ?? 0,
-      errors: stats ? stats.searchErrors : 1,
-    })
-    .eq('id', runId);
-  if (error) {
+  // errors é jsonb na tabela real: grava lista de objetos, nunca
+  // número solto (e nunca derruba a verificação se recusar).
+  const errors = stats
+    ? stats.searchErrors > 0
+      ? [{ code: 'SEARCH_ERRORS', count: stats.searchErrors }]
+      : []
+    : [{ code: errorCode ?? 'ALERTS_FAILED' }];
+  try {
+    const { error } = await admin
+      .from('vagacerta_alert_runs')
+      .update({
+        finished_at: new Date().toISOString(),
+        users_scanned: stats?.users ?? 0,
+        alerts_checked: stats?.checked ?? 0,
+        emails_sent: stats?.sent ?? 0,
+        jobs_found: stats?.matches ?? 0,
+        errors,
+      })
+      .eq('id', runId);
+    if (error) {
+      console.error(
+        `[alertas] Falha ao registrar fim da execução${errorCode ? ` (erro da verificação: ${errorCode})` : ''}: ${error.message} (${error.code ?? 'sem código'})`,
+      );
+    }
+  } catch (error) {
     console.error(
-      `[alertas] Falha ao registrar fim da execução${errorCode ? ` (erro da verificação: ${errorCode})` : ''}: ${error.message}`,
+      `[alertas] Exceção ao registrar fim da execução${errorCode ? ` (erro da verificação: ${errorCode})` : ''}: ${(error as Error)?.message ?? 'erro desconhecido'}`,
     );
   }
 }
