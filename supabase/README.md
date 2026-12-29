@@ -61,11 +61,32 @@ Rodar a migration de novo não duplica tabelas nem o agendamento.
 
 ## Passo 3 — Publicar as funções
 
-Escolha **uma** via. A CLI mantém o repositório igual à produção e é
-a recomendada (as funções compartilham a pasta `_shared`, que é chata
-de colar no editor do painel).
+O deploy é pelo **GitHub Actions**, com o workflow
+`.github/workflows/deploy-supabase-functions.yml`. As funções
+compartilham a pasta `_shared`, que o editor do painel do Supabase
+não resolve — por isso nada de colar código função por função no
+painel.
 
-### Via CLI (recomendada)
+1. Gere um token de acesso no Supabase: painel → **Account →
+   Access Tokens** → **Generate new token**.
+2. No GitHub, no repositório: **Settings → Secrets and variables →
+   Actions → New repository secret**. Nome: `SUPABASE_ACCESS_TOKEN`.
+   Valor: o token gerado. Ele fica só lá — nunca no código nem no
+   chat.
+3. Rode o workflow: aba **Actions** → **Deploy Supabase Edge
+   Functions** → **Run workflow**.
+
+Daí em diante, todo push na `main` que altere
+`supabase/functions/**` republica as cinco funções sozinho; o botão
+**Run workflow** serve para republicar sem mudar código.
+
+O `supabase/config.toml` já diz qual função exige JWT
+(`alerts-run` é a única sem, porque quem chama é o cron com segredo
+próprio), e o deploy respeita isso. Confira no painel, em cada
+função, se **Verify JWT** ficou ligado nas quatro primeiras e
+desligado na `alerts-run`.
+
+### Via CLI local (alternativa)
 
 Instale a [Supabase CLI](https://supabase.com/docs/guides/cli), depois,
 na raiz do projeto:
@@ -73,20 +94,8 @@ na raiz do projeto:
 ```bash
 supabase login
 supabase link --project-ref SEU-PROJETO
-supabase functions deploy ai jobs admin alerts-check alerts-run
+supabase functions deploy ai jobs admin alerts-check alerts-run --yes
 ```
-
-O `supabase/config.toml` já diz qual função exige JWT
-(`alerts-run` é a única sem, porque quem chama é o cron com segredo
-próprio). Confira no painel, em cada função, se **Verify JWT** ficou
-ligado nas quatro primeiras e desligado na `alerts-run`.
-
-### Via painel (alternativa)
-
-**Edge Functions → Deploy a new function → Via Editor**, uma função
-por vez, copiando o código do repositório. Atenção: o editor do
-painel não tem versionamento — se editar lá, copie de volta para o
-repositório, senão painel e repo divergem.
 
 ## Passo 4 — Auth: URLs e e-mail
 
